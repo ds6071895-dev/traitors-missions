@@ -99,11 +99,19 @@ class HillScene {
       ? ((Session.myPrivate() || {}).partners || []).map(id => Session.playerById(id)).filter(Boolean)
       : [];
 
+    // the opening titles: tonight's cast, one name a bar, over the welcome
+    const castNames = s.players.map(p => (p.local ? 'You' : p.name));
     Scenes.run([
+      { then: () => { if (typeof Titles !== 'undefined') this._castTitles = Titles.cast(castNames, { kicker: 'Tonight in the castle' }); } },
       ...speak('welcome', { count }, ['grass', 'rise', 'loch']),
       ...(count >= Session.MIN_PLAYERS ? speak('theRules', {}, ['claudia', null, null]) : []),
       ...speak(intro, { count }, ['claudiaTight', null, null]),
 
+      /* The build into the card: the same for everybody (it is chosen
+         from the night's seed, never the role), so a room full of open
+         microphones hears one crescendo, not who drew what. */
+      { then: () => { this._roleBuild = Scenes.Drama.build(this.stage, this.music, 'role', { secs: 3.2, camera: false }); },
+        wait: 3.2 },
       // the one card that only you ever see
       { shot: 'claudiaTight',
         card: () => ({
@@ -116,12 +124,17 @@ class HillScene {
           tone: role === 'traitor' ? 'traitor' : 'faithful',
         }),
         // and a sting that only you hear: a braam, or bells
-        then: () => { if (this.music) this.music.stinger('role-' + (role === 'traitor' ? 'traitor' : 'faithful'), { at: 'beat' }); },
+        then: () => {
+          const sting = 'role-' + (role === 'traitor' ? 'traitor' : 'faithful');
+          const b = this._roleBuild; this._roleBuild = null;
+          if (b && b.live) b.release(sting, { breath: 0 });
+          else if (this.music) this.music.stinger(sting, { at: 'beat' });
+        },
         wait: 1.5 },
       ...speak(role === 'traitor' ? 'roleTraitor' : 'roleFaithful'),
       // she has said it: now, and not before, a Traitor gets their chat button
       { then: () => { if (typeof VoiceChat !== 'undefined' && VoiceChat.setRoleTold) VoiceChat.setRoleTold(true); } },
-      { card: null, wait: 0.5 },
+      { card: null, wait: 0.5, then: () => Scenes.Drama.end(this.stage, null) },
       // the other Traitor, if there is one: only the Traitors see this
       ...(partners.length ? [
         { shot: 'claudiaTight',
@@ -319,6 +332,7 @@ class HillScene {
   }
 
   dispose() {
+    if (this._castTitles) { this._castTitles(); this._castTitles = null; }
     this._choosing = false;
     this._counting = false;
     if (this._untilOff) this._untilOff();

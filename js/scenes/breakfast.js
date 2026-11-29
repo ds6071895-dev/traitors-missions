@@ -171,6 +171,7 @@ class BreakfastScene extends CastleScene {
     const s = Session.state;
     // back in the day's key, as if nothing had happened
     this.music = Music.murder('dawn', Music.sceneMusic('breakfast', s.seed, s.day));
+    if (typeof Titles !== 'undefined') Titles.slam('BREAKFAST', { kicker: 'Day ' + ((s.day | 0) + 2) + ' · Morning', sub: 'Not everyone will come down.' });
     await this._say(s.breakfast && s.breakfast.style === 'rollcall' ? 'rollcallOpen' : 'breakfastOpen', {}, null);
     if (!this._alive) return;
     if (this.music) this.music.section('breakfast', { at: 'bar', glide: 3 });

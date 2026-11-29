@@ -287,6 +287,24 @@ const Show = (() => {
            + '</div>';
     }).join('');
 
+    /* The end credits: the same cards, as a film tells them — each
+       name, what they were, and how it ended for them. All of it is
+       face up on the panel above already. */
+    if (typeof Titles !== 'undefined' && el('verdict-credits')) {
+      const st = Session.state || {};
+      const when = (list, id) => { const x = (list || []).find(b => b.id === id); return x ? (x.day | 0) + 1 : null; };
+      Titles.credits(el('verdict-credits'), o.roles.map(p => {
+        const you = !!(me && p.id === me.id);
+        const n = when(p.out === 'murdered' ? st.murdered : st.banished, p.id);
+        const fate = p.winner ? 'won ' + U.money(p.payout)
+          : p.out === 'murdered' ? 'murdered' + (n ? ' on night ' + n : '')
+          : p.out === 'exposed' ? 'exposed' + (n ? ' on day ' + n : '')
+          : p.out === 'banished' ? 'banished' + (n ? ' on day ' + n : '')
+          : p.out === 'left' ? 'left the castle' : 'survived';
+        return { name: you ? 'You' : p.name, role: p.role, fate };
+      }));
+    }
+
     el('verdict-pot').textContent = U.money(o.pot);
     el('verdict-banked').textContent = won ? '+' + U.money(o.banked) : 'lost';
     el('verdict-banked').className = 'verdict-banked ' + (won ? 'win' : 'lose');

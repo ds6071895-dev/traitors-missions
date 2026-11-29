@@ -354,7 +354,13 @@ const Scenes = (() => {
       if (typeof Input !== 'undefined' && Input.haptic) Input.haptic(o.haptic || 30);
     },
     shot(stage, shot, o = {}) {
-      if (stage && stage.setShot) stage.setShot(shot, { speed: o.speed || 1.6, cut: !!o.cut, push: o.push });
+      if (!stage || !stage.setShot) return;
+      const go = () => stage.setShot(shot, { speed: o.speed || 1.6, cut: !!o.cut, push: o.push });
+      /* A cut is a film's beat: with the recorded score playing, a hard
+         cut waits for the next beat if it is under a quarter-second away.
+         Staging only — nothing a rule waits on goes through here. */
+      const d = o.cut && typeof Titles !== 'undefined' ? Titles.untilBeat('beat', 0.25) : null;
+      if (d != null && d > 0.02) setTimeout(go, Math.round(d * 1000)); else go();
     },
     /* The long breath before an answer, which `hush` is the short one
        of: the bars and the dark edges as before, the camera if asked

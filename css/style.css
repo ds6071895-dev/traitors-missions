@@ -3870,3 +3870,60 @@ body:not(.touch) #mute-btn[data-kbd]::after{
   .cg-ledger{background:repeating-linear-gradient(#f4ecd8 0 21px, #c9d6e8 21px 22px), #f4ecd8}
   .cg-wheel{width:min(130px, 40dvh)} .cg-shaft{min-height:120px}
 }
+
+/* ---------------- titles.js: the film's lettering ----------------
+   A title slammed on the downbeat, the cast as lower thirds over the
+   opening, and an end-credits roll on the verdict. Above the interlude
+   (z 89), like a film title over its establishing shot. */
+#title-slam{position:fixed; inset:0; z-index:92; pointer-events:none; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; text-align:center; opacity:0; color:var(--paper)}
+#title-slam.on{opacity:1; animation:ts-slam .55s cubic-bezier(.12,.9,.2,1) both}
+#title-slam.off{opacity:0; transition:opacity .7s ease-in}
+#title-slam .ts-kicker{font-size:clamp(11px,1.4vw,15px); letter-spacing:.42em; text-transform:uppercase;
+  color:var(--gold); margin-bottom:.6em; text-shadow:0 2px 12px rgba(0,0,0,.8)}
+#title-slam .ts-title{font-family:'Cinzel', var(--display); font-weight:800; font-size:clamp(40px,9vw,120px);
+  letter-spacing:.14em; line-height:1; text-shadow:0 6px 40px rgba(0,0,0,.85), 0 0 60px rgba(242,193,78,.25)}
+#title-slam .ts-sub{margin-top:.9em; font-size:clamp(12px,1.6vw,17px); letter-spacing:.08em; color:rgba(238,244,251,.8);
+  text-shadow:0 2px 10px rgba(0,0,0,.9)}
+#title-slam.blood .ts-title{color:#ffd9d9; text-shadow:0 6px 40px rgba(0,0,0,.85), 0 0 70px rgba(220,20,40,.45)}
+@keyframes ts-slam{
+  0%{opacity:0; transform:scale(1.55); filter:blur(14px)}
+  35%{opacity:1; transform:scale(.97); filter:blur(0)}
+  55%{transform:scale(1.015) translateY(1px)}
+  100%{opacity:1; transform:scale(1)}
+}
+#title-cast{position:fixed; left:max(24px,6vw); bottom:max(70px,14vh); z-index:91; pointer-events:none;
+  opacity:0; color:var(--paper)}
+#title-cast.on{animation:tc-in 1.15s ease-out both}
+#title-cast.off{opacity:0; transition:opacity .5s}
+#title-cast .tc-kicker{font-size:11px; letter-spacing:.38em; text-transform:uppercase; color:var(--gold);
+  margin-bottom:6px; text-shadow:0 2px 8px rgba(0,0,0,.85)}
+#title-cast .tc-name{font-family:'Cinzel', var(--display); font-weight:700; font-size:clamp(24px,4.2vw,52px);
+  letter-spacing:.12em; text-transform:uppercase; text-shadow:0 4px 24px rgba(0,0,0,.9)}
+@keyframes tc-in{
+  0%{opacity:0; transform:translateX(-18px); letter-spacing:.3em}
+  18%{opacity:1; transform:none; letter-spacing:.12em}
+  82%{opacity:1}
+  100%{opacity:0}
+}
+.verdict-credits{position:relative; height:clamp(120px,22vh,200px); overflow:hidden; margin:0 auto 18px;
+  width:min(440px,100%); text-align:center;
+  -webkit-mask-image:linear-gradient(transparent, #000 18%, #000 82%, transparent);
+          mask-image:linear-gradient(transparent, #000 18%, #000 82%, transparent)}
+.verdict-credits .cr-roll{animation:cr-roll 20s linear .6s both}
+.verdict-credits .cr-head{font-family:'Cinzel', var(--display); font-size:20px; letter-spacing:.3em; color:var(--gold);
+  margin:8px 0 14px}
+.verdict-credits .cr-group{font-size:10px; letter-spacing:.38em; text-transform:uppercase; color:var(--muted, #9fb0c4);
+  margin:16px 0 6px}
+.verdict-credits .cr-group.traitor{color:#ff8a8a}
+.verdict-credits .cr-group.faithful{color:#9fd0ff}
+.verdict-credits .cr-row{display:flex; justify-content:center; gap:12px; font-size:14px; line-height:1.9}
+.verdict-credits .cr-name{font-weight:800; letter-spacing:.06em; text-transform:uppercase}
+.verdict-credits .cr-fate{color:rgba(238,244,251,.7)}
+.verdict-credits .cr-end{font-family:'Cinzel', var(--display); font-size:22px; letter-spacing:.4em; margin:26px 0 8px}
+@keyframes cr-roll{from{transform:translateY(clamp(120px,22vh,200px))} to{transform:translateY(calc(-100% + clamp(120px,22vh,200px)))}}
+@media (prefers-reduced-motion: reduce){
+  #title-slam.on{animation:none}
+  .verdict-credits .cr-roll{animation:none}
+  .verdict-credits{height:auto; -webkit-mask-image:none; mask-image:none}
+}

@@ -67,6 +67,7 @@ class RoundtableScene extends CastleScene {
     // a fourth up from home: the table is not the castle, and it is not the fire
     this.music = Music.roundtable(Music.sceneMusic('table', Session.state.seed, Session.state.day));
     this._quietCues = false;
+    if (typeof Titles !== 'undefined') Titles.slam('THE ROUND TABLE', { kicker: 'Day ' + ((Session.state.day | 0) + 1) });
 
     await this._gather();
     if (!this._alive) return;

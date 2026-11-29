@@ -72,6 +72,7 @@ class NightScene extends CastleScene {
     const s0 = Session.state;
     // the night is in a key of its own, a long way down from the day's
     this.music = Music.murder('nightfall', Music.sceneMusic('night', s0.seed, s0.day));
+    if (typeof Titles !== 'undefined') Titles.slam('NIGHT FALLS', { kicker: 'Night ' + ((s0.day | 0) + 1), tone: 'blood' });
     this._quietCues = true;
     this._told = { offer: false, fate: false, recruited: false };
 

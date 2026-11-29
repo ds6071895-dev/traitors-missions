@@ -43,6 +43,11 @@
              padding: 6px; font: inherit; }
     #status { font-family: ui-monospace, Menlo, monospace; font-size: 13px; color: var(--dim);
               white-space: pre-wrap; }
+    .trk { display: grid; grid-template-columns: 150px 1fr auto; gap: 10px; align-items: center;
+           padding: 6px 0; border-top: 1px solid var(--line); }
+    .trk b { font-weight: normal; color: var(--gold); }
+    .trk small { color: var(--dim); display: block; font-size: 12px; }
+    .trk canvas { width: 100%; height: 34px; background: #0d1118; border-radius: 4px; }
     #script { font-family: ui-monospace, Menlo, monospace; font-size: 13px; color: var(--gold); min-height: 1.4em; }
   </style>
 </head>
@@ -59,6 +64,15 @@
       <button id="stop" class="big red">Stop</button>
     </div>
     <div id="script"></div>
+  </section>
+
+  <section>
+    <h2>Recorded score (ACE-Step 1.5)</h2>
+    <p class="sub" id="trk-status">Loading assets/music/manifest.json…</p>
+    <div class="row">
+      <label><input type="checkbox" id="trk-on" checked> Use the recorded tracks (off = the synth)</label>
+    </div>
+    <div id="trk-list"></div>
   </section>
 
   <section>
@@ -162,6 +176,8 @@
 <script src="js/core/music/themes.js"></script>
 <script src="js/core/music/stingers.js"></script>
 <script src="js/core/music/cues.js"></script>
+<script src="js/core/music/track-map.js"></script>
+<script src="js/core/music/tracks.js"></script>
 <script src="js/core/music.js"></script>
 <script>
 (() => {
@@ -510,6 +526,65 @@
   }, 200);
 
   paintCues(); paintSections(); paintStingers();
+})();
+</script>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let el = null, seamTimer = null;
+  const stopAll = () => { if (el) { el.pause(); el = null; } clearInterval(seamTimer); };
+  function preview(m, from, loop) {
+    AudioBus.resume();
+    stopAll();
+    el = new Audio(MusicTracks.url(m.id));
+    el.currentTime = Math.max(0, from);
+    el.play();
+    if (loop && m.loopEnd) {
+      // jump from three seconds before the loop's end back to its start, as the game does
+      el.currentTime = Math.max(0, m.loopEnd - 3);
+      seamTimer = setInterval(() => { if (el && el.currentTime >= m.loopEnd) el.currentTime = m.loopStart + (el.currentTime - m.loopEnd); }, 15);
+    }
+  }
+  function draw(cv, m) {
+    const w = cv.width = cv.clientWidth * 2, h = cv.height = 68, g = cv.getContext('2d');
+    const e = m.energy || [], d = m.duration || 1;
+    const lo = Math.min(...e, -50), hi = Math.max(...e, -5);
+    g.fillStyle = '#3a4a66';
+    e.forEach((v, i) => { const x = i / e.length * w, y = h * (1 - (v - lo) / (hi - lo + 1e-6)); g.fillRect(x, y, Math.max(1, w / e.length), h - y); });
+    const mark = (t, col) => { g.fillStyle = col; g.fillRect(t / d * w - 1, 0, 3, h); };
+    if (m.loopStart != null) { mark(m.loopStart, '#3ddc84'); mark(m.loopEnd, '#3ddc84'); }
+    if (m.topAt != null) mark(m.topAt, '#d9b45a');
+    if (m.hitAt != null) mark(m.hitAt, '#e5133f');
+  }
+  function paint() {
+    const man = MusicTracks.manifest;
+    if (!man) {
+      $('trk-status').textContent = MusicTracks.status === 'loading' ? 'Loading…'
+        : 'No recorded score yet (assets/music/manifest.json): the synth plays everything.';
+      if (MusicTracks.status === 'loading') setTimeout(paint, 400);
+      return;
+    }
+    const ids = Object.keys(man.tracks);
+    $('trk-status').textContent = ids.length + ' tracks. Red: the hit. Gold: the top of the build. Green: the loop.';
+    const root = $('trk-list'); root.innerHTML = '';
+    for (const id of ids) {
+      const m = Object.assign({ id }, man.tracks[id]);
+      const row = document.createElement('div'); row.className = 'trk';
+      row.innerHTML = `<div><b>${id}</b><small>${m.kind} · ${Math.round(m.bpm)} bpm · ${m.key} · ${m.duration.toFixed(0)} s</small></div><canvas></canvas><div class="row"></div>`;
+      const btns = row.lastChild;
+      const add = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; btns.appendChild(b); };
+      add('▶', () => preview(m, 0));
+      if (m.hitAt != null) add('hit', () => preview(m, Math.max(0, (m.topAt || m.hitAt) - 4)));
+      if (m.loopEnd != null) add('seam', () => preview(m, 0, true));
+      add('■', stopAll);
+      root.appendChild(row);
+      draw(row.querySelector('canvas'), m);
+    }
+  }
+  $('trk-on').addEventListener('change', (e) => MusicTracks.disable(!e.target.checked));
+  $('stop').addEventListener('click', stopAll);
+  paint();
 })();
 </script>
 </body>
