@@ -427,7 +427,7 @@ class CastleScene {
       if (voter.alive) {
         Scenes.Drama.shot(this.stage, 'on:' + voter.id, { cut: true, push: 0.06, speed: 0.4 });
         // she asks the voter about the name on their slate — by name, even when it is yours
-        await Scenes.run([{ line: { text: (voter.local ? 'You' : voter.name) + '. Why ' + target.name + '?' }, hold: 0.1 }], this);
+        await Scenes.run([{ line: { text: (voter.local ? 'You' : voter.name) + '. Why ' + (target.local ? 'you' : target.name) + '?' }, hold: 0.1 }], this);
         if (!this._alive) return;
         await this._turnFloor(voter.id, voter.bot ? BOT_WHY_SECONDS : WHY_SECONDS);
         if (!this._alive) return;
