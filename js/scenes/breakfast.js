@@ -126,10 +126,22 @@ class BreakfastScene extends CastleScene {
     ids = ids.filter(id => !this._here.has(id));
     if (!ids.length) return;
     ids.forEach(id => this._here.add(id));
-    const knockAt = e.carFirst ? 2.0 : 0.9;
-    const openAt = knockAt + 1.15;
+    /* The last one in is the show's slowest moment: everybody watching
+       the door, the band climbing, and then nothing at all — the knock
+       in dead silence, and a long second before the door. Every screen
+       stages it the same, whoever it is and whatever chair stays empty. */
+    const final = !!e.last;
+    const knockAt = (e.carFirst ? 2.0 : 0.9) + (final ? 2.4 : 0);
+    const openAt = knockAt + (final ? 1.9 : 1.15);
     if (e.carFirst) AudioBus.play('bf-car');
+    let build = null;
+    if (final) {
+      this.stage.setGaze(new THREE.Vector3(6.2, 1.5, 3.5));
+      build = Scenes.Drama.build(this.stage, this.music, 'letter', { secs: knockAt, camera: false });
+      if (this.stage.aim) this.stage.aim(new THREE.Vector3(0.6, 1.6, -0.4), new THREE.Vector3(6.2, 1.5, 3.5), { fov: 42, speed: 0.35 });
+    }
     this._later(knockAt, () => {
+      if (build) { build.cancel(0.05); if (this.music && this.music.silence) this.music.silence(true); }
       AudioBus.play('bf-knock');
       // everybody at the table looks at the door
       this.stage.setGaze(new THREE.Vector3(6.2, 1.5, 3.5));
@@ -144,6 +156,7 @@ class BreakfastScene extends CastleScene {
       }
     });
     this._later(openAt, () => {
+      if (final) { Scenes.Drama.end(this.stage, this.music); if (this.stage.setCinematic) this.stage.setCinematic(false); }
       this._openDoor(3.4);
       /* Each one through the door adds a note to a chord that will not
          resolve — it cannot know yet whether a chair stays empty, so it
@@ -203,14 +216,28 @@ class BreakfastScene extends CastleScene {
       // the poison was in them, and the shield held: everybody looks at them
       const saved = Session.playerById(b.shielded);
       const chair = this.stage && this.stage.seats.find(x => x.id === b.shielded);
-      if (chair && this.stage) this.stage.setGaze(chair.home.clone().setY(1.2));
-      Scenes.Drama.hit(this.stage, this.music, 'shield-held', { shake: 0.2, flash: 'rgba(150,200,255,.35)' });
-      if (this.music) this.music.section('saved', { at: 'bar', glide: 2 });
+      /* Two beats, the way she would play it: every chair full — and yet
+         somebody was meant to die. The band out, the room looking round
+         at each other; and only then the name. */
+      await this._say('breakfastSomebody', {}, 'claudiaTight');
+      if (!this._alive) return;
+      const wait = this.music && this.music.ok ? this.music.strike('shield-held', { then: 'saved', breath: 1.5 }) : 1.5;
+      const faces = this.stage ? this.stage.seats.filter(x => !x.local && this.stage.figureOf(x.id)).map(x => x.id)
+        .sort(() => Math.random() - 0.5).slice(0, 2) : [];
+      const t0 = Date.now();
+      Scenes.Drama.hush(this.stage, null, null, { hold: 0, silent: false });
+      AudioBus.play('held-breath', { secs: wait });
+      await Scenes.Drama.faces(this.stage, faces, { each: Math.max(0.5, wait / Math.max(1, faces.length)), acts: ['glance', 'think'], alive: () => this._alive });
+      await this._sleep(Math.max(0, wait - (Date.now() - t0) / 1000));
+      if (!this._alive) return;
+      if (chair && this.stage) { this.stage.setGaze(chair.home.clone().setY(1.2)); if (!saved.local) Scenes.Drama.shot(this.stage, 'on:' + saved.id, { cut: true, push: 0.12 }); }
+      Scenes.Drama.hit(this.stage, null, null, { shake: 0.25, flash: 'rgba(150,200,255,.45)', haptic: 40 });
       Scenes.Cine.card({ kicker: 'Poisoned — and the shield held', title: saved && saved.local ? 'YOU' : (b.shieldName || '').toUpperCase(),
                          tone: 'shield', sub: 'Somebody here put it in them.' });
       this._react(['gasp', 'relief', 'shake', 'handsFace'], b.shielded);
       await this._say(this._setFor('breakfastShield', saved), { name: b.shieldName }, null);
       Scenes.Cine.card(null);
+      Scenes.Drama.end(this.stage, this.music);
       if (this.stage) this.stage.setGaze(null);
     } else {
       if (this.music) { this.music.stinger('all-here'); this.music.section('saved', { at: 'bar', glide: 2 }); }
@@ -247,7 +274,8 @@ class BreakfastScene extends CastleScene {
     if (!this._alive || !Session.state.breakfast || Session.state.breakfast.revealed) return;
     /* Everybody who is coming has come. Let the last of them sit down,
        and then a quiet look at the chair nobody is in. */
-    await this._sleep(5.5);
+    // (the last one in takes longer: see `_arrive`)
+    await this._sleep(5.5 + 3.2);
     const b = Session.state.breakfast;
     if (b && b.arrived.length < Session.alive().length) {
       await this._say('breakfastWait', {}, null);

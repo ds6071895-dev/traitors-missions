@@ -308,7 +308,7 @@ const AIDirector = (() => {
     }
     const b = s.breakfast;
     if (b && b.day === s.day && b.shielded && (s.phase === 'breakfast' || s.phase === 'table')) {
-      out.push('Yesterday the poison went into ' + b.shieldName + ', but they held the shield and survived. Whoever handed them something is the likely Traitor.');
+      out.push('Yesterday the poison went into ' + b.shieldName + ', but they held the shield and survived. Whoever handed them something is the likely Traitor. This is the talk of the morning: argue about it — why would the Traitors go for ' + b.shieldName + '? What did ' + b.shieldName + ' know, or who were they getting close to? And did the Traitors know about the shield and do it on purpose, to look clean?');
     }
     const f = s.finale;
     if (s.wise && s.wise.used) {
