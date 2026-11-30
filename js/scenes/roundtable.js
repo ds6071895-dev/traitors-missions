@@ -67,9 +67,17 @@ class RoundtableScene extends CastleScene {
     // a fourth up from home: the table is not the castle, and it is not the fire
     this.music = Music.roundtable(Music.sceneMusic('table', Session.state.seed, Session.state.day));
     this._quietCues = false;
-    if (typeof Titles !== 'undefined') Titles.slam('THE ROUND TABLE', { kicker: 'Day ' + ((Session.state.day | 0) + 1) });
+    /* She comes in last, through the same door, once they are finding
+       their seats — and the title lands as she reaches her place. */
+    const st0 = this.stage;
+    const enter = st0 && st0.claudiaEnter ? st0.claudiaEnter(new THREE.Vector3(-0.7, 0, 7.6), 1.7) : 0;
 
     await this._gather();
+    if (!this._alive) return;
+    if (enter) await this._waitFor(() => !this.stage || !this.stage.claudiaWalking, Math.min(10000, enter * 1000 + 1500));
+    if (!this._alive) return;
+    if (typeof Titles !== 'undefined') Titles.slam('THE ROUND TABLE', { kicker: 'Day ' + ((Session.state.day | 0) + 1) });
+    await Scenes.Drama.still(0.8, { tone: false });
     if (!this._alive) return;
 
     /* A carrier who never used the poison: Claudia deals with that

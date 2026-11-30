@@ -1504,4 +1504,27 @@ test('an AI Traitor who voted out its partner explains itself in the chat next d
   ok(/You wrote Fergus's name at the round table — a fellow Traitor/.test(q), 'Morag explains: ' + q.slice(0, 200));
 });
 
+test('walk in on two AIs talking quietly, and they stop — once, and only on your screen', () => {
+  const W = world({ n: 4 });
+  W.phase = 'tasks';
+  const sent = [];
+  W.ctx.Net.send = (m) => sent.push(m);
+  W.ctx.CastleBots = { running: true, company: () => null, canApproach: () => false };
+  const N = W.ctx.CastleNet;
+  N.start('d0');
+  N.publish('p1', 0, -22, 0);        // Ana in the turret
+  N.publish('p2', 16, 13.5, 0);      // Bo in the corridor
+  N.publish('m', -16, 7, 0); N.publish('f', -15, 7.5, 0);   // two AIs, heads together in the great hall
+  W.step(40);
+  eq(sent.filter(m => m.type === 'cue' && m.set === 'huddleHush').length, 0, 'nobody walked in yet');
+  N.publish('p1', -14, 6, 0);        // Ana walks into the hall
+  W.step(2);
+  const hush = sent.filter(m => m.type === 'cue' && m.set === 'huddleHush');
+  eq(hush.length, 1, 'they stop');
+  eq([hush[0].vars.a, hush[0].vars.c].sort(), ['f', 'm'], 'the two of them');
+  eq(hush[0].vars.to, 'p1', 'and it is Ana who saw it');
+  W.step(5);
+  eq(sent.filter(m => m.type === 'cue' && m.set === 'huddleHush').length, 1, 'once');
+});
+
 H.report();

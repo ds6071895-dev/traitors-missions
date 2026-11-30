@@ -815,14 +815,44 @@ const Stage = (() => {
       cWalk.dir = d <= Math.PI ? 1 : -1;
       cWalk.mode = 'home';
     }
+    /* Her entrance: in at a door (`from`), straight to the ring of the
+       table, and round it to her place, at a walk that means business.
+       Returns about how long it will take. */
+    function claudiaEnter(from, speed = 1.6) {
+      if (!claudia.visible || !from) return 0;
+      const a = Math.atan2(from.z, from.x);
+      const to = new THREE.Vector3(Math.cos(a) * C_R, 0, Math.sin(a) * C_R);
+      claudia.position.set(from.x, land.heightAt(from.x, from.z), from.z);
+      claudia.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
+      cWalk = { a, dir: 1, mode: 'approach', to, speed, v: speed * 0.7 };
+      const TAU = Math.PI * 2;
+      const round = Math.min(((C_HOME - a) % TAU + TAU) % TAU, ((a - C_HOME) % TAU + TAU) % TAU) * C_R;
+      return (Math.hypot(to.x - from.x, to.z - from.z) + round) / speed + 0.8;
+    }
     function stepClaudia(dt) {
       const w = cWalk;
       if (!w) return;
       const TAU = Math.PI * 2;
+      if (w.mode === 'approach') {
+        const dx = w.to.x - claudia.position.x, dz = w.to.z - claudia.position.z, d = Math.hypot(dx, dz);
+        const step = Math.min(d, w.speed * dt);
+        if (d < 0.05) {
+          const fwd = ((C_HOME - w.a) % TAU + TAU) % TAU;
+          w.dir = fwd <= Math.PI ? 1 : -1;
+          w.mode = 'home';
+          return;
+        }
+        const x = claudia.position.x + dx / d * step, z = claudia.position.z + dz / d * step;
+        claudia.position.set(x, land.heightAt(x, z), z);
+        claudia.rotation.y = U.angLerp(claudia.rotation.y, Math.atan2(dx, dz), 1 - Math.exp(-8 * dt));
+        Figure.setLocomotion(claudia, w.speed, 0);
+        return;
+      }
       if (w.mode === 'home') {
         const left = w.dir > 0 ? ((C_HOME - w.a) % TAU + TAU) % TAU : ((w.a - C_HOME) % TAU + TAU) % TAU;
-        const step = Math.min(left, (C_BACK / C_R) * dt);
-        w.v = U.damp(w.v, C_BACK, 4, dt);
+        const pace = w.speed || C_BACK;
+        const step = Math.min(left, (pace / C_R) * dt);
+        w.v = U.damp(w.v, pace, 4, dt);
         w.a += w.dir * step;
         if (left - step < 1e-3) {
           // there: back on her mark, turning to the table
@@ -865,7 +895,7 @@ const Stage = (() => {
       summitY, claudiaPos: cPos, indoors,
       mySeat,
       setShot, setSpeaking, setControls, setCinematic, shotOn, update, dispose,
-      walkIn, walkPath, hideFigure, setSeated: setSeatedAll, setWalk, claudiaCircle,
+      walkIn, walkPath, hideFigure, setSeated: setSeatedAll, setWalk, claudiaCircle, claudiaEnter,
       get claudiaWalking() { return !!cWalk; },
       // point everybody's eyes at something: a door, a chair, a name
       setGaze(v) { gaze = v || null; },

@@ -191,6 +191,7 @@ const AIDirector = (() => {
     callbacks.clear();
     owed.clear();
     pushedBack.clear();
+    huddles.length = 0;
     soldOut.clear();
     allyAsks.clear();
     plans.clear();
@@ -1856,10 +1857,40 @@ const AIDirector = (() => {
     return true;
   }
 
+  /* A word in private, caught: two AIs who were talking quietly, and a
+     person who walks into earshot of them. They stop, and look at you —
+     the host tells that person's screen (a 'huddleHush' cue, which only
+     their screen stages), once per huddle. Only while it is fresh, and
+     only while the two are still together in that room. */
+  const HUDDLE_MS = 45000;
+  const huddles = [];
+  function huddleTick(s) {
+    const now = Date.now();
+    for (let i = huddles.length - 1; i >= 0; i--) {
+      const h = huddles[i];
+      const pa = CastleNet.get(h.a), pc = CastleNet.get(h.c);
+      if (now > h.until || h.day !== s.day || !pa || !pc || pa.room !== h.room || pc.room !== h.room
+          || !(Session.playerById(h.a) || {}).alive || !(Session.playerById(h.c) || {}).alive) { huddles.splice(i, 1); continue; }
+      const walker = s.players.find(p => !p.bot && p.alive && !h.near.has(p.id) && (inEarshot(p.id, h.a) || inEarshot(p.id, h.c)));
+      if (!walker) continue;
+      huddles.splice(i, 1);
+      Net.send({ type: 'cue', set: 'huddleHush', vars: { a: h.a, c: h.c, to: walker.id, room: h.room } });
+      remember(h.a, null, walker.name + ' walked in on you and ' + nameOf(h.c) + ' talking quietly, and you both stopped.');
+      remember(h.c, null, walker.name + ' walked in on you and ' + nameOf(h.a) + ' talking quietly, and you both stopped.');
+    }
+  }
+
   function quietWord(a, c, s) {
     const room = roomWords((CastleNet.get(a.id) || {}).room);
     const ta = (Session.privateView(a.id) || {}).role === 'traitor', tc = (Session.privateView(c.id) || {}).role === 'traitor';
     if (ta && tc) return;          // partners keep the real talk for the turret
+    // the two of them, heads together, for a while: anybody who walks in on it sees them stop
+    const pa = CastleNet.get(a.id);
+    if (pa && pa.room) {
+      const near = new Set(s.players.filter(p => !p.bot && p.alive && (inEarshot(p.id, a.id) || inEarshot(p.id, c.id))).map(p => p.id));
+      huddles.push({ a: a.id, c: c.id, room: pa.room, day: s.day, until: Date.now() + HUDDLE_MS, near });
+      if (huddles.length > 6) huddles.shift();
+    }
     const tell = (from, to, traitor) => {
       const top = suspicion(from.id, traitor).find(x => x.id !== to.id && x.score > 0);
       if (!top) return;
@@ -2131,6 +2162,7 @@ const AIDirector = (() => {
     }
     if (speaking && Date.now() - speaking.since > TURN_TIMEOUT * 1000) finishTurn(speaking.id);
     if (s.phase === 'hill') wiseTick(s);
+    if (s.phase === 'tasks') huddleTick(s);
     if (voiceNow()) lastHuman = Date.now();
     const quiet = humansQuietFor();
     // the chat is written: nothing the room is hearing holds a reply in it back
