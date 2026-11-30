@@ -45,7 +45,7 @@ const Scenes = (() => {
   /* Letterbox up means a ceremony is on: a slate, a body, a name, a
      colour. The AIs read it as "the room is not yours" (see
      AIDirector's claudiaBusy), so they never chat across one. */
-  let barsOn = false;
+  let barsOn = false, cardWait = 0;
   const Cine = {
     get barsOn() { return barsOn; },
     on(v = true) {
@@ -63,7 +63,11 @@ const Scenes = (() => {
     card(spec) {
       cache();
       if (!dom.card) return;
+      clearTimeout(cardWait); cardWait = 0;
       if (!spec) { dom.card.classList.remove('on'); return; }
+      // a title is still up in the middle of the screen: the card comes in as it goes
+      const busy = typeof Titles !== 'undefined' && Titles.busyMs ? Titles.busyMs() : 0;
+      if (busy > 0) { cardWait = setTimeout(() => { cardWait = 0; Cine.card(spec); }, busy); return; }
       dom.card.className = 'cine-card' + (spec.tone ? ' t-' + spec.tone : '') + (spec.cls ? ' ' + spec.cls : '');
       // restart its entrance even when the last card had the same tone
       void dom.card.offsetWidth;

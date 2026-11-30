@@ -147,7 +147,7 @@ const Reveal = (() => {
       const then = nextFor(m, role, o.after);
       wait = o.build && o.build.live
         ? o.build.release('reveal-' + role, { then })
-        : m.strike('reveal-' + role, { then, breath: o.breath != null ? o.breath : 0.4 });
+        : m.strike('reveal-' + role, { then, breath: o.breath != null ? o.breath : 1.2 });
     } else if (o.build) o.build.cancel();
     if (wait > 0) await new Promise(r => setTimeout(r, wait * 1000));
     if (o.alive && !o.alive()) return { embers: null, settle: null, tone: toneFor(role) };

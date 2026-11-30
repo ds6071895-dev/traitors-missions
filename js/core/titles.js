@@ -52,12 +52,20 @@ const Titles = (() => {
     setTimeout(fn, Math.round(1000 * (d != null ? d : (o.fallback || 0))));
   }
 
-  let slamTok = 0;
+  /* A title owns the middle of the screen while it is up: a card asked
+     for meanwhile waits for it (see `Scenes.Cine.card`), instead of the
+     two sitting on top of each other. `busyMs` is how long is left. */
+  let slamTok = 0, slamUntil = 0;
+  function busyMs() { return Math.max(0, slamUntil - Date.now()); }
   function slam(title, o = {}) {
     const el = layer('title-slam');
     if (!el) return;
     const tok = ++slamTok;
+    const holdMs = (o.hold != null ? o.hold : 2.4) * 1000;
+    // until it lands we do not know the beat: assume the latest it can be
+    slamUntil = Date.now() + 1800 + holdMs + 500;
     onBeat(() => {
+      if (tok === slamTok) slamUntil = Date.now() + holdMs + 500;
       if (tok !== slamTok) return;
       el.className = '';
       el.innerHTML = (o.kicker ? `<div class="ts-kicker">${esc(o.kicker)}</div>` : '')
@@ -66,8 +74,7 @@ const Titles = (() => {
       void el.offsetWidth;                    // restart the animation
       el.className = 'on' + (o.tone ? ' ' + o.tone : '');
       if (typeof Input !== 'undefined' && Input.haptic) Input.haptic(25);
-      const hold = (o.hold != null ? o.hold : 2.4) * 1000;
-      setTimeout(() => { if (tok === slamTok) el.className = 'off'; }, hold);
+      setTimeout(() => { if (tok === slamTok) el.className = 'off'; }, holdMs);
     }, { fallback: o.delay || 0.2 });
   }
 
@@ -123,5 +130,5 @@ const Titles = (() => {
     container.hidden = false;
   }
 
-  return { slam, cast, credits, untilBeat, onBeat };
+  return { slam, cast, credits, untilBeat, onBeat, busyMs };
 })();

@@ -189,7 +189,7 @@ class BreakfastScene extends CastleScene {
       const empty = this.stage && this.stage.seats.find(x => x.id === b.victim);
       if (empty && this.stage) this.stage.setGaze(empty.home.clone().setY(1.0));
       // the breath is the band's: cut, held, and the hit with the lament under it on bar one
-      const wait = this.music && this.music.ok ? this.music.strike('breakfast-absent', { then: 'absence', breath: 0.7 }) : 0.7;
+      const wait = this.music && this.music.ok ? this.music.strike('breakfast-absent', { then: 'absence', breath: 1.6 }) : 1.6;
       await Scenes.Drama.hush(this.stage, null, 'on:' + b.victim, { hold: wait, silent: false });
       if (!this._alive) return;
       Scenes.Drama.hit(this.stage, null, null, { shake: 0.35, flash: 'rgba(150,10,20,.5)' });

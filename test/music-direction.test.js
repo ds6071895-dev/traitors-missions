@@ -63,7 +63,7 @@ test('release is a breath of nothing, then the hit and the new section together'
   const at = ac.currentTime;
   const wait = b.release('reveal-traitor', { then: 'banishTraitor' });
   const T = at + wait;
-  ok(wait > 0.3 && wait < 0.6, 'the breath is ' + wait);
+  ok(wait > 1.2 && wait < 2.2, 'the breath is ' + wait);
   ok(!b.live && s._build === null, 'the build is over');
   eq(oldPre.gain.value, 0, 'everything that was sounding is cut');
   eq(oldSend.gain.value, 0, 'and its reverb send with it');
@@ -1072,7 +1072,7 @@ test('a twist builds, holds its breath, hits with brass and choir, and returns t
   const at = ac.currentTime, from = ac.log.starts.length;
   const wait = b.release('twist', { then: 'twist' });
   const T = at + wait;
-  ok(wait > 0.3 && wait < 0.5, 'breath before the twist: ' + wait);
+  ok(wait > 0.8 && wait < 1.2, 'breath before the twist: ' + wait);
   eq(m.sectionName, 'twist', 'entered the twist section');
   run([m], ac, 1.5);
   const after = ac.log.starts.slice(from);

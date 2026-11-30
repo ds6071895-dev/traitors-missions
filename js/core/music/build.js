@@ -38,19 +38,19 @@ const MusicBuild = (() => {
      `v` is the velocity at the bottom and at the top. */
   const SHAPES = {
     // "I am…" — the round table. Timpani, the whole choir, the horns.
-    banish: { ramp: 5.2, breath: 0.42, bpm: 92, pulse: 'timpani', accent: 'taiko', snare: 0.5,
+    banish: { ramp: 5.2, breath: 1.8, bpm: 92, pulse: 'timpani', accent: 'taiko', snare: 0.5,
               ladder: [0, 2, 3, 5, 7, 8, 10, 11], stages: [0.28, 0.52, 0.76], v: [0.3, 1.05],
               choir: 0.75, brass: 0.8, brassAt: 0.45, riser: 0.9, tone: [600, 15000] },
     // the pouch in her hand: a heart that runs away with itself
-    pouch:  { ramp: 3.2, breath: 0.0, bpm: 76, pulse: 'heartbeat', accent: 'timpani',
+    pouch:  { ramp: 3.2, breath: 0.9, bpm: 76, pulse: 'heartbeat', accent: 'timpani',
               ladder: [0, 3, 5, 7, 8, 10, 11], stages: [0.4, 0.68, 0.88], v: [0.45, 1.0],
               choir: 0.6, brass: 0, riser: 1.0, tone: [500, 12000] },
     // the last slate: short, dry, a clock that trips over itself
-    slate:  { ramp: 1.6, breath: 0.25, bpm: 100, pulse: 'tom', accent: 'timpani',
+    slate:  { ramp: 1.6, breath: 0.45, bpm: 100, pulse: 'tom', accent: 'timpani',
               ladder: [7, 8, 10, 11], stages: [0.3, 0.6, 0.85], v: [0.4, 0.9],
               choir: 0, brass: 0, riser: 0.6, tone: [900, 12000] },
     // Claudia reads the count and it could go anywhere: a heart, the timpani, the whole choir holding its breath
-    count:  { ramp: 3.0, breath: 0.4, bpm: 84, pulse: 'heartbeat', accent: 'timpani', snare: 0.35,
+    count:  { ramp: 3.0, breath: 1.3, bpm: 84, pulse: 'heartbeat', accent: 'timpani', snare: 0.35,
               ladder: [0, 1, 3, 5, 7, 8, 10, 11], stages: [0.3, 0.6, 0.85], v: [0.4, 1.05],
               choir: 0.8, brass: 0.6, brassAt: 0.55, riser: 0.95, tone: [500, 14000] },
     // the hill, into the card that tells you what you are: the same for every role
@@ -58,7 +58,7 @@ const MusicBuild = (() => {
               ladder: [0, 2, 3, 5, 7, 8, 10, 11], stages: [0.3, 0.55, 0.8], v: [0.3, 1.05],
               choir: 0.8, brass: 0.75, brassAt: 0.45, riser: 0.9, tone: [600, 15000] },
     // the Wise One: bells in it, and the climb is brighter
-    wise:   { ramp: 3.4, breath: 0.35, bpm: 88, pulse: 'timpani', accent: 'bell', horns: true,
+    wise:   { ramp: 3.4, breath: 0.9, bpm: 88, pulse: 'timpani', accent: 'bell', horns: true,
               ladder: [0, 2, 5, 7, 9, 10, 11], stages: [0.3, 0.55, 0.8], v: [0.3, 1.0],
               choir: 0.7, brass: 0.5, brassAt: 0.6, riser: 0.8, tone: [700, 15000] },
     // the last seconds of the day: one tick a second, then two, then all of them
@@ -66,11 +66,11 @@ const MusicBuild = (() => {
               ladder: [0, 2, 3, 5, 7, 8, 10, 11], stages: [0.5, 0.75, 0.9], v: [0.5, 1.0],
               choir: 0.4, brass: 0.6, brassAt: 0.7, riser: 0.7, tone: [1200, 15000] },
     // a letter under the door: low, slow, and it never gets loud
-    letter: { ramp: 3.0, breath: 0.5, bpm: 66, pulse: 'heartbeat', accent: 'tom',
+    letter: { ramp: 3.0, breath: 1.4, bpm: 66, pulse: 'heartbeat', accent: 'tom',
               ladder: [0, 1, 3, 5, 6, 7, 8], stages: [0.45, 0.75, 0.95], v: [0.35, 0.8],
               choir: 0.5, brass: 0, riser: 0.45, tone: [400, 5000], vowel: 'mm' },
     // today's twist: timpani climbing into a dark omen roll with choir and brass
-    twist:  { ramp: 1.8, breath: 0.36, bpm: 96, pulse: 'timpani', accent: 'taiko', snare: 0.45,
+    twist:  { ramp: 1.8, breath: 1.0, bpm: 96, pulse: 'timpani', accent: 'taiko', snare: 0.45,
               ladder: [0, 2, 3, 5, 7, 8, 10, 11], stages: [0.25, 0.5, 0.78], v: [0.35, 1.05],
               choir: 0.75, brass: 0.75, brassAt: 0.4, riser: 0.9, tone: [650, 15000] },
   };

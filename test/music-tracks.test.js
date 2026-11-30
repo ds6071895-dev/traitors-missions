@@ -277,7 +277,7 @@ await atest('a timed build is seeked so its top lands on the second the scene as
   const hit = srcsSince(r.ac, from2)[0];
   ok(hit && hit.buffer === e.buf, 'a release with no answer of its own lands on the build\'s own impact');
   ok(Math.abs(hit.offset - (m.hitAt - e.off0 - 0.004)) < 1e-6, 'from the impact');
-  ok(Math.abs(wait - 0.02) < 1e-9, 'the pouch has no breath: ' + wait);
+  ok(Math.abs(wait - 0.92) < 1e-9, 'the pouch holds its breath: ' + wait);
   s.stop(0.1);
 });
 
