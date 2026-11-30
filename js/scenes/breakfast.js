@@ -230,7 +230,7 @@ class BreakfastScene extends CastleScene {
       await Scenes.Drama.faces(this.stage, faces, { each: Math.max(0.5, wait / Math.max(1, faces.length)), acts: ['glance', 'think'], alive: () => this._alive });
       await this._sleep(Math.max(0, wait - (Date.now() - t0) / 1000));
       if (!this._alive) return;
-      if (chair && this.stage) { this.stage.setGaze(chair.home.clone().setY(1.2)); if (!saved.local) Scenes.Drama.shot(this.stage, 'on:' + saved.id, { cut: true, push: 0.12 }); }
+      if (chair && this.stage) { this.stage.setGaze(chair.home.clone().setY(1.2)); if (saved && !saved.local) Scenes.Drama.shot(this.stage, 'on:' + saved.id, { cut: true, push: 0.12 }); }
       Scenes.Drama.hit(this.stage, null, null, { shake: 0.25, flash: 'rgba(150,200,255,.45)', haptic: 40 });
       Scenes.Cine.card({ kicker: 'Poisoned — and the shield held', title: saved && saved.local ? 'YOU' : (b.shieldName || '').toUpperCase(),
                          tone: 'shield', sub: 'Somebody here put it in them.' });
