@@ -431,6 +431,23 @@ class FinaleScene {
     if (this.music) this.music.setIntensity(1);
     await this._say('fireOfTruth', {}, 'claudia');
     if (!this._alive || Session.state.finale.stage !== 'decide') return;
+    /* Look before you throw: the band goes, and the camera goes slowly
+       round every face at the fire — a second each, with the room in the
+       silence — and then she asks if you are sure. Only staging: the
+       pouches are already open to the AIs, and yours opens after it. */
+    {
+      const st = this.stage;
+      const faces = Session.alive().filter(p => !p.local && st && st.figureOf && st.figureOf(p.id)).map(p => p.id);
+      if (faces.length) {
+        Scenes.Drama.hush(st, this.music, null, { hold: 0, push: 0.1 });
+        AudioBus.play('held-breath', { secs: Math.min(8, faces.length * 1.0 + 0.6) });
+        await Scenes.Drama.faces(st, faces, { each: 1.0, push: 0.1, speed: 0.4, alive: () => this._alive });
+        if (!this._alive || Session.state.finale.stage !== 'decide') { Scenes.Drama.end(st, this.music); return; }
+        await this._say('lookBeforeThrow', {}, 'claudia');
+        Scenes.Drama.end(st, this.music);
+        if (!this._alive || Session.state.finale.stage !== 'decide') return;
+      }
+    }
     this._tallyCount = 0;
     const you = Session.state.players.find(p => p.local);
     if (you && you.alive) {
