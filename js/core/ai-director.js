@@ -191,6 +191,7 @@ const AIDirector = (() => {
     callbacks.clear();
     owed.clear();
     pushedBack.clear();
+    thoughtsDone.clear();
     huddles.length = 0;
     soldOut.clear();
     allyAsks.clear();
@@ -3100,7 +3101,34 @@ const AIDirector = (() => {
 
   /* ---------------- the night ---------------- */
 
+  /* At nightfall, what each AI really thought that day — for the end of
+     the game, where it is read out with everything else. Its own read
+     (see `suspicion`), in a sentence, with no extra call to the model. */
+  const thoughtsDone = new Set();
+  function noteThoughts(s) {
+    if (thoughtsDone.has(s.day) || !Session.recordThought) return;
+    thoughtsDone.add(s.day);
+    for (const b of bots) {
+      const me = Session.playerById(b.id);
+      if (!me || !me.alive) continue;
+      const v = Session.privateView(b.id) || {};
+      const traitor = v.role === 'traitor';
+      const read = suspicion(b.id, traitor).filter(x => x.score > 0 && x.score > -50);
+      const top = read[0];
+      let text;
+      if (traitor) {
+        text = top ? 'Wanted ' + top.name + ' gone: ' + (top.why[0] || 'too sharp by half') + '.'
+                   : 'Nobody was close. Kept smiling.';
+      } else {
+        text = top ? 'Suspected ' + top.name + (top.why.length ? ' — ' + top.why[0] : '') + '.'
+                   : 'Had no idea who it was.';
+      }
+      Session.recordThought(b.id, text);
+    }
+  }
+
   function nightTick(s) {
+    noteThoughts(s);
     for (const b of bots) {
       const v = Session.privateView(b.id);
       if (!v) continue;

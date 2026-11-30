@@ -93,5 +93,31 @@ function world() {
     ok(W.el('cine-card-title').textContent !== 'LATE', 'a cleared card stays cleared');
   });
 
+  await atest('what really happened: in the order it happened, by name, and you are "You"', async () => {
+    const ctx = H.load(['js/core/history-replay.js'], {});
+    const h = {
+      traitors: ['Morag', 'Ana'],
+      wise: { name: 'Bo', by: 'Morag' },
+      poisonings: [{ day: 0, by: 'Morag', target: 'Isla', shield: false }, { day: 1, by: 'Ana', target: null, shield: false }],
+      slates: [{ day: 0, kind: 'table', round: 0, votes: [{ voter: 'Bo', target: 'Morag' }, { voter: 'Ana', target: 'Bo' }] }],
+      nights: [{ day: 0, alone: false, carrier: 'Ana', offer: null, split: true }],
+      thoughts: [{ day: 0, name: 'Fergus', text: 'Suspected Bo.' }],
+      closest: [{ traitor: 'Morag', by: 'Bo', day: 0 }],
+    };
+    const c = ctx.HistoryReplay.cards(h, { you: 'Ana' });
+    eq(c[0].title, 'MORAG & YOU', 'the Traitors first, and you are you');
+    eq(c.map(x => x.kicker), [
+      'The Traitors were', 'On the hill',
+      'Day 1 · in the castle', 'Day 1 · the round table', 'Day 1 · what they were really thinking', 'Night 1 · the turret',
+      'Day 2 · in the castle', 'Closest to the truth'], 'day by day');
+    eq(c[2].lines[0], 'Morag slipped the poison to Isla.');
+    eq(c[3].lines, ['Bo → Morag', 'You → Bo'], 'every slate');
+    ok(c[5].lines.some(l => /could not agree/.test(l)) && c[5].lines.some(l => /You would carry/.test(l)), 'the turret, split');
+    eq(c[6].lines[0], 'You carried the poison, and never used it.');
+    eq(c[7].title, 'BO', 'and who got there first');
+    const none = ctx.HistoryReplay.cards({ traitors: [], nights: [], poisonings: [], slates: [], thoughts: [], closest: [] });
+    eq(none[0].title, 'NOBODY', 'a game with no Traitor says so');
+  });
+
   H.report();
 })();

@@ -3927,3 +3927,27 @@ body:not(.touch) #mute-btn[data-kbd]::after{
   .verdict-credits .cr-roll{animation:none}
   .verdict-credits{height:auto; -webkit-mask-image:none; mask-image:none}
 }
+
+/* ---------------- history-replay.js: what really happened ----------------
+   A card at a time over the verdict's music, before the panel. Above the
+   titles (z 92), below the system toasts. */
+#history-replay{position:fixed; inset:0; z-index:93; display:none; align-items:center; justify-content:center;
+  padding:16px; background:radial-gradient(ellipse at 50% 45%, rgba(10,14,22,.82), rgba(3,5,9,.96)); color:var(--paper)}
+#history-replay.on{display:flex; animation:hr-fade .6s ease-out both}
+#history-replay.off{display:none}
+#history-replay .hr-card{max-width:min(640px,100%); text-align:center; opacity:0}
+#history-replay .hr-card.in{animation:ts-slam .55s cubic-bezier(.12,.9,.2,1) both}
+#history-replay .hr-kicker{font-size:clamp(11px,1.4vw,14px); letter-spacing:.38em; text-transform:uppercase;
+  color:var(--gold); margin-bottom:.7em}
+#history-replay .hr-title{font-family:'Cinzel', var(--display); font-weight:800; font-size:clamp(28px,6.5vw,72px);
+  letter-spacing:.1em; line-height:1.05; overflow-wrap:anywhere; text-shadow:0 6px 40px rgba(0,0,0,.85)}
+#history-replay .hr-card.traitor .hr-title{color:#ffd0d0; text-shadow:0 6px 40px rgba(0,0,0,.85), 0 0 60px rgba(220,20,40,.4)}
+#history-replay .hr-card.faithful .hr-title{color:#d4ffe6; text-shadow:0 6px 40px rgba(0,0,0,.85), 0 0 60px rgba(92,255,160,.3)}
+#history-replay .hr-card.wise .hr-title{color:#ffe7a8}
+#history-replay .hr-lines{margin-top:1.1em; font-size:clamp(14px,1.9vw,18px); line-height:1.6; color:rgba(238,244,251,.88)}
+#history-replay .hr-lines p{margin:.2em 0}
+#history-replay .hr-card.chalk .hr-lines{font-family:'Cinzel', var(--display); letter-spacing:.06em;
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:2px 18px}
+#history-replay .hr-skip{position:absolute; right:max(16px,env(safe-area-inset-right)); bottom:max(16px,env(safe-area-inset-bottom))}
+@keyframes hr-fade{from{opacity:0} to{opacity:1}}
+@media (prefers-reduced-motion: reduce){ #history-replay .hr-card.in{animation:none; opacity:1} #history-replay.on{animation:none} }
