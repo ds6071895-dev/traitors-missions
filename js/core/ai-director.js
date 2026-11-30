@@ -190,6 +190,8 @@ const AIDirector = (() => {
     pacts.length = 0;
     callbacks.clear();
     owed.clear();
+    pushedBack.clear();
+    soldOut.clear();
     allyAsks.clear();
     plans.clear();
     stances.length = 0;
@@ -1295,10 +1297,27 @@ const AIDirector = (() => {
     const o = liveOrder();
     const fresh = o && o.by === w.id && Date.now() - o.at < 20000;
     const tCue = s.phase === 'night' ? turretOrderCue(liveTurretOrder(), b.id) : '';
+    /* A partner with a mind of its own: told to go after somebody when its
+       own read says somebody else is far more dangerous, it argues — once
+       per name a day. Said again, the order stands, and it goes along. */
+    let push = null;
+    if (fresh && o.how !== 'recruit' && o.how !== 'vote') {
+      const key = s.day + ':' + o.target;
+      const read = suspicion(b.id, true).filter(x => x.score > 0);
+      const top = read[0], theirs = read.find(x => x.id === o.target);
+      if (top && top.id !== o.target && top.score >= (theirs ? theirs.score : 0) + 3 && !pushedBack.has(key)) {
+        pushedBack.add(key);
+        push = top;
+      }
+    }
     const cue = '[THE TRAITORS\' CHAT: a private written chat that only the Traitors can read — no Faithful, nobody else. '
       + phaseWords(s) + '. You are TYPING a reply, not speaking: plain text, no stage directions, at most two short sentences.] '
       + 'Your fellow Traitor ' + w.name + ' just wrote to you: "' + w.text + '". '
-      + (fresh
+      + (push
+        ? 'They want the Traitors to go after ' + nameOf(o.target) + ', but you think ' + push.name + ' is far more dangerous to you both ('
+          + push.why.slice(0, 2).join('; ') + '). Push back, once, in one or two short sentences: name ' + push.name + ' and why. Say you will go along with '
+          + nameOf(o.target) + ' if they insist.'
+        : fresh
         ? 'They want the Traitors to go after ' + nameOf(o.target) + '. Agree clearly, and lay out a concrete plan in one or two short sentences: '
           + (o.how === 'recruit' ? 'confirm offering them the seat'
             : (o.how !== 'vote' ? 'go after ' + nameOf(o.target) + ' with the poison right away' : '')
@@ -1318,22 +1337,28 @@ const AIDirector = (() => {
   /* Once a day, a little way into the jobs, a Traitor AI writes first:
      a name, a plan. A chat only ever answered is a chat a person
      forgets is there. */
-  let chatDayAt = null;              // { day, at } — when this day's jobs were first seen
+  let chatDayAt = null;
+  const pushedBack = new Set();     // 'day:targetId' — a partner argues a name once
+  const soldOut = new Map();        // botId -> the fellow Traitor whose name it wrote              // { day, at } — when this day's jobs were first seen
   function traitorChatOpenTick(s) {
     if (s.phase !== 'tasks' || speaking) return false;
     if (!chatDayAt || chatDayAt.day !== s.day) { chatDayAt = { day: s.day, at: Date.now() }; return false; }
     if (Date.now() - chatDayAt.at < 22000 || asked.has('chat-open:' + s.day)) return false;
     const pool = traitorBots();
     if (!pool.length) return false;
-    const b = pool.slice().sort((x, y) => state.get(x.id).last - state.get(y.id).last)[0];
+    // one who voted out a fellow Traitor yesterday has something to explain, and goes first
+    const b = pool.find(x => soldOut.has(x.id)) || pool.slice().sort((x, y) => state.get(x.id).last - state.get(y.id).last)[0];
     const v = Session.privateView(b.id) || {};
     const humans = (v.partners || []).map(id => Session.playerById(id)).filter(p => p && p.alive && !p.bot);
     if (!humans.length) return false;
     asked.add('chat-open:' + s.day);
+    const sold = soldOut.get(b.id);
+    soldOut.delete(b.id);
+    const soldCue = sold ? 'You wrote ' + sold + '\'s name at the round table — a fellow Traitor — because the whole room had turned on them. Explain yourself, cold and practical: it was them or all of you, and voting with the room makes you look Faithful. Then ' : '';
     const carrying = v.poison && v.poison.mine && !v.poison.used;
     const cue = '[THE TRAITORS\' CHAT: a private written chat that only the Traitors can read. ' + phaseWords(s)
       + '. You are TYPING, not speaking: plain text, no stage directions, at most two short sentences.] '
-      + 'Write the first message of the day to ' + humans.map(p => p.name).join(' and ') + ': '
+      + 'Write the first message of the day to ' + humans.map(p => p.name).join(' and ') + ': ' + soldCue
       + (carrying ? 'you carry the poison today — say who you mean to give it to, and ask them to keep people away. '
                   : 'suggest who the poison should go to today, or whose name to push at the round table, with one reason. ')
       + (orderText(b.id) ? orderText(b.id) : '');
@@ -3251,6 +3276,7 @@ const AIDirector = (() => {
     }
     if (e.type === 'nameReveal') {
       const ally = pactOf(e.playerId, e.targetId);
+      if (isBot(e.playerId) && ((Session.privateView(e.playerId) || {}).partners || []).indexOf(e.targetId) >= 0) soldOut.set(e.playerId, nameOf(e.targetId));
       if (ally) owe(e.targetId, nameOf(e.playerId) + ' was your ally — and wrote YOUR name on their slate at the last table. Call it out, to their face, by name: you trusted them. One or two sentences, hurt and angry, and ask the room what that says about them.');
       voteLog.push({ day: Session.state ? Session.state.day : 0, voter: e.playerId, target: e.targetId });
       if (!ally && Math.random() < 0.5) owe(e.targetId, nameOf(e.playerId) + ' wrote your name on their slate last time. If it fits, make them answer for it — by name, in one sentence.');

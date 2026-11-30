@@ -1459,4 +1459,49 @@ test('whoever stood up for a Traitor is made to answer for it', () => {
   ok(/You stood up for Bo — and Bo was a TRAITOR/.test(q), 'Fergus owns it: ' + q.slice(-200));
 });
 
+test('an AI Traitor told to go after somebody argues for a more dangerous name — once', () => {
+  const W = world({ phase: 'tasks' });
+  const st = W.ctx.Session.state;
+  const basePrivate = W.ctx.Session.privateView.bind(W.ctx.Session);
+  W.ctx.Session.privateView = (id) => Object.assign({}, basePrivate(id),
+    id === 'p1' || id === 'm' ? { role: 'traitor', partners: [id === 'p1' ? 'm' : 'p1'] } : { role: 'faithful', partners: [] });
+  let chat = null;
+  W.ctx.TraitorChat = { on(fn) { chat = fn; return () => {}; }, postFor() { return true; } };
+  W.ctx.AIDirector.stop();
+  W.ctx.AIDirector.start();
+  // Isla voted out Struan, who was a Traitor: she is the one getting it right
+  W.net({ type: 'nameReveal', playerId: 'i', targetId: 's' });
+  st.banished.push({ id: 's', name: 'Struan', day: 0, role: 'traitor' });
+  st.players.find(p => p.id === 's').alive = false;
+  st.day = 1;
+  chat({ id: 'p1', text: 'Morag, poison Fergus today' });
+  W.step(3);
+  const first = W.asked.filter(a => a.id === 'm').slice(-1)[0];
+  ok(first && /you think Isla is far more dangerous/.test(first.text), 'pushes back with Isla: ' + (first && first.text.slice(0, 300)));
+  W.reply('m', 'Isla is the danger.');
+  W.step(2);
+  chat({ id: 'p1', text: 'No, poison Fergus. Do it.' });
+  W.step(3);
+  const second = W.asked.filter(a => a.id === 'm').slice(-1)[0];
+  ok(second !== first && /Agree clearly/.test(second.text), 'said again, it goes along');
+});
+
+test('an AI Traitor who voted out its partner explains itself in the chat next day', () => {
+  const W = world({ phase: 'table', n: 6 });
+  const st = W.ctx.Session.state;
+  const basePrivate = W.ctx.Session.privateView.bind(W.ctx.Session);
+  const traitors = ['p1', 'm', 'f'];
+  W.ctx.Session.privateView = (id) => Object.assign({}, basePrivate(id),
+    traitors.indexOf(id) >= 0 ? { role: 'traitor', partners: traitors.filter(x => x !== id) } : { role: 'faithful', partners: [] });
+  W.ctx.TraitorChat = { on() { return () => {}; }, postFor() { return true; } };
+  W.ctx.AIDirector.stop();
+  W.ctx.AIDirector.start();
+  W.net({ type: 'nameReveal', playerId: 'm', targetId: 'f' });
+  st.players.find(p => p.id === 'f').alive = false;
+  st.day = 1; st.phase = 'tasks';
+  W.step(25);
+  const q = W.asked.filter(a => a.id === 'm').map(a => a.text).join('\n');
+  ok(/You wrote Fergus's name at the round table — a fellow Traitor/.test(q), 'Morag explains: ' + q.slice(0, 200));
+});
+
 H.report();
