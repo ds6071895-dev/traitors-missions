@@ -189,6 +189,7 @@ const AIDirector = (() => {
     queued.clear();
     pacts.length = 0;
     callbacks.clear();
+    owed.clear();
     allyAsks.clear();
     plans.clear();
     stances.length = 0;
@@ -478,7 +479,11 @@ const AIDirector = (() => {
       for (const m of s.murdered || []) if (m.day === d) bits.push(m.name + ' poisoned');
       const votes = voteLog.filter(v => v.day === d);
       if (tw && tw.id === 'sealed') bits.push('slates sealed — nobody knows who voted for whom');
-      else if (votes.length) bits.push('votes: ' + votes.map(v => nameOf(v.voter) + '→' + nameOf(v.target)).join(', '));
+      else if (votes.length) {
+        bits.push('votes: ' + votes.map(v => nameOf(v.voter) + '→' + nameOf(v.target)).join(', '));
+        const mine = votes.filter(v => v.target === botId).map(v => nameOf(v.voter));
+        if (mine.length) bits.push(mine.join(' and ') + ' wrote YOUR name');
+      }
       for (const b of s.banished || []) if (b.day === d) bits.push(b.name + (b.exposed ? ' exposed' : ' banished') + ' (' + roleWords(b.role) + ')');
       for (const p of pacts) {
         if (p.a !== botId && p.b !== botId) continue;
@@ -494,6 +499,41 @@ const AIDirector = (() => {
   /* At a table after the first, one or two AIs (the seed's choice) are
      asked once to bring up something concrete from an earlier day. More
      than that and every voice sounds like a court stenographer. */
+  /* What this AI owes the room: a thing that happened to it that it
+     will not let go — a slate with its name on, an ally who voted
+     against it, somebody it vouched for revealed a Traitor. Queued as it
+     happens (host only), said once, at the next table or breakfast. */
+  const owed = new Map();                 // botId -> [{ day, cue }]
+  function owe(botId, cue) {
+    if (!isBot(botId) || !(Session.playerById(botId) || {}).alive) return;
+    const list = owed.get(botId) || [];
+    if (list.length < 3) list.push({ day: Session.state ? Session.state.day : 0, cue });
+    owed.set(botId, list);
+  }
+  function owedCue(b, s) {
+    if (s.phase !== 'table' && s.phase !== 'breakfast') return '';
+    const list = owed.get(b.id);
+    if (!list || !list.length) return '';
+    const x = list.shift();
+    return ' ' + x.cue;
+  }
+
+  /* Whom this voice has stood up for out loud, and how that went: the
+     record of its own word, so it can stake its game on somebody — and
+     answer for it when that somebody turns out a Traitor. */
+  function claimsText(botId) {
+    const s = Session.state;
+    const roleOf = new Map((s.banished || []).map(b => [b.id, b.role]));
+    const seen = new Map();
+    for (const x of stances) if (x.who === botId && x.kind === 'defend' && !seen.has(x.about)) seen.set(x.about, x.day);
+    if (!seen.size) return '(you have not stood up for anybody out loud yet)';
+    return [...seen.entries()].map(([id, d]) => {
+      const r = roleOf.get(id);
+      return 'You stood up for ' + nameOf(id) + ' on day ' + (d + 1)
+        + (r === 'traitor' ? ' — and they were a TRAITOR. The room remembers.' : r === 'faithful' ? ' — they were Faithful.' : '.');
+    }).join('\n');
+  }
+
   function callbackCue(b, s) {
     if (s.phase !== 'table' || (s.day | 0) < 1) return '';
     const key = s.day + ':' + b.id;
@@ -539,6 +579,8 @@ const AIDirector = (() => {
       if (traitor) bump(v.voter, right ? 3 : -1, right ? 'voted out ' + nameOf(v.target) + d + ', a Traitor' : null);
       else bump(v.voter, right ? -2.5 : 3, 'voted for ' + nameOf(v.target) + d + ', who turned out ' + (right ? 'a Traitor' : 'Faithful'));
     }
+    // a slate with your own name on it is not forgotten
+    for (const v of voteLog) if (v.target === botId) bump(v.voter, traitor ? 0.5 : 1, 'wrote YOUR name on day ' + (v.day + 1));
     /* What people said aloud, once it is known how it turned out: who
        stood up for a Traitor, who hounded a Faithful out. Once per
        person, subject and day, however often they repeated it. */
@@ -896,6 +938,7 @@ const AIDirector = (() => {
       'YOUR PLAN RIGHT NOW:', planFor(b, v, traitor) || '(play it by ear)',
       '',
       'YOUR ALLIANCES (private between you and them):', alliancesText(b.id, traitor),
+      'YOUR WORD (who you have publicly stood up for — you can stake your game on somebody, and you will be held to it):', claimsText(b.id),
       '',
       traitor ? STRATEGY_TRAITOR : STRATEGY_FAITHFUL,
       typeof AIStrategy !== 'undefined' ? AIStrategy.promptText(stratCtx(b)) : '',
@@ -908,7 +951,7 @@ const AIDirector = (() => {
       '',
       'RECENT CONVERSATION:', transcriptFor(b.id, traitor, tn),
       '',
-      'TOOLS: Only call vote_banish, fire_decision, turret_choice or recruit_answer when the game asks you to decide. By day you may call get_away if you are Faithful and become afraid the person you are with is a Traitor. Call alliance (form) when you and somebody have just both agreed out loud to work together, and alliance (break) when you end one. When you call a tool, do not read your choice out loud unless asked. Never announce who you voted for: Claudia reads every vote out herself at the end, and you may argue your case but keep your slate to yourself until then.',
+      'TOOLS: Only call vote_banish, fire_decision, turret_choice or recruit_answer when the game asks you to decide. By day you may call get_away if you are Faithful and become afraid the person you are with is a Traitor. Call alliance (form) when you and somebody have just both agreed out loud to work together, and alliance (break) when you end one. When you call a tool, do not read your choice out loud unless asked. Never announce who you voted for: Claudia reads every vote out herself at the end, and you may argue your case but keep your slate to yourself until then. Once Claudia has read your slate out, she will ask you why — then answer her, briefly and to the person you named.',
     ].filter(x => x !== '').join('\n');
   }
 
@@ -2087,7 +2130,8 @@ const AIDirector = (() => {
       if (!asked.has(key) && !speaking) {
         asked.add(key);
         const lastWords = s.finale && s.finale.stage === 'reveal' && s.finale.pending === f.playerId;
-        speak(f.playerId, lastWords
+        const why = !lastWords && whyCue(f.playerId, s);
+        speak(f.playerId, why ? why : lastWords
           ? 'You have just been banished by the table. Say your last words to them in two sentences. Never say or hint whether you were a Traitor or a Faithful — no "I am a…", no "I was a…" — because the castle reveals it right after you finish.'
           : 'It is your turn to speak by the fire, and nobody may interrupt. Make your case in two sentences: who you suspect and why, or why you should be trusted.'
             + strategyCue({ id: f.playerId }, s),
@@ -2754,13 +2798,34 @@ const AIDirector = (() => {
     return cue + strategyCue(b, s);
   }
 
+  /* Claudia has just read this AI's slate out and asked it why. The
+     answer is its own read of the person it wrote down — the reasons it
+     has been keeping (see `suspicion`) — or, for a Traitor, a reason that
+     sounds like a Faithful's. One or two sentences, said to the room. */
+  function whyCue(botId, s) {
+    const f = s && s.finale;
+    if (!f || f.stage !== 'names' || (f.nameQueue || [])[0] !== botId || f.sealed) return null;
+    const target = f.names && Session.playerById(f.names[botId]);
+    if (!target) return null;
+    const traitor = (Session.privateView(botId) || {}).role === 'traitor';
+    const read = suspicion(botId, traitor).find(x => x.id === target.id);
+    const reasons = read && read.why && read.why.length ? read.why.slice(0, 2).join('; ') : '';
+    const who = target.local ? target.name + ' (a real person at the table)' : target.name;
+    return 'Claudia has just read out your slate: you wrote ' + who + '. She asks you, in front of everybody, why. '
+      + 'Answer her in one or two short sentences, looking at ' + target.name + ', in your own voice. '
+      + (traitor
+        ? 'Secret: give a reason a Faithful would believe' + (reasons ? ' — you could lean on this: ' + reasons : '') + '. Never hint at what you are.'
+        : (reasons ? 'Your real reasons: ' + reasons + '. Say the strongest one plainly.' : 'Say honestly what made you doubt them.'))
+      + ' Do not repeat the name of anybody else\'s vote, and do not say "I vote" again — the slate is already turned.';
+  }
+
   function strategyCue(b, s) {
     if (s.phase !== 'table' && s.phase !== 'finale') return '';
     const v = Session.privateView(b.id);
     return (v && v.role === 'traitor'
       ? ' Secret Traitor goal: dig into this exchange and plant one believable seed of doubt about a Faithful — including a human if they are sharp or drawing heat. Use a real remark, vote or observation, ask a leading question, and let the room draw the conclusion. Stay in character as a Faithful; never expose private knowledge.'
       : ' Test the theory against what was actually said or seen — challenge anyone whose story feels thin, human or otherwise, and only back them when their answer makes sense.')
-      + focusFor(b) + (typeof AIStrategy !== 'undefined' ? AIStrategy.cue(stratCtx(b)) : '') + callbackCue(b, s);
+      + focusFor(b) + (typeof AIStrategy !== 'undefined' ? AIStrategy.cue(stratCtx(b)) : '') + callbackCue(b, s) + owedCue(b, s);
   }
 
   /* ---------------- ballots ---------------- */
@@ -3177,12 +3242,18 @@ const AIDirector = (() => {
     if (e.type === 'reveal' && e.name) {
       note('system', 'Claudia', e.role === 'veiled' ? e.name + ' was banished, veiled: nobody was told whether they were a Traitor or a Faithful.'
                                                     : e.name + ' was ' + (e.role === 'traitor' ? 'a TRAITOR.' : 'a Faithful.'), 'room');
+      if (e.role === 'traitor') {
+        const vouched = new Set(stances.filter(x => x.about === e.playerId && x.kind === 'defend').map(x => x.who));
+        for (const id of vouched) owe(id, 'You stood up for ' + e.name + ' — and ' + e.name + ' was a TRAITOR. Own it in front of everybody: say how it feels to have been fooled, and who you will not trust again. One or two sentences.');
+      }
       log(e.role === 'veiled' ? e.name + ' was banished, veiled: role unknown until the end.'
           : e.name + ' was banished and revealed as ' + (e.role === 'traitor' ? 'a TRAITOR.' : 'a Faithful.'));
     }
     if (e.type === 'nameReveal') {
-      note('system', 'Claudia', nameOf(e.playerId) + ' voted for ' + nameOf(e.targetId) + '.', 'room');
+      const ally = pactOf(e.playerId, e.targetId);
+      if (ally) owe(e.targetId, nameOf(e.playerId) + ' was your ally — and wrote YOUR name on their slate at the last table. Call it out, to their face, by name: you trusted them. One or two sentences, hurt and angry, and ask the room what that says about them.');
       voteLog.push({ day: Session.state ? Session.state.day : 0, voter: e.playerId, target: e.targetId });
+      if (!ally && Math.random() < 0.5) owe(e.targetId, nameOf(e.playerId) + ' wrote your name on their slate last time. If it fits, make them answer for it — by name, in one sentence.');
       log(nameOf(e.playerId) + ' voted for ' + nameOf(e.targetId) + '.');
       // a name on an ally's slate is the end of that alliance
       breakPact(e.playerId, e.targetId, e.playerId, 'voted against ' + nameOf(e.targetId) + ' at the table on day ' + ((Session.state ? Session.state.day : 0) + 1));

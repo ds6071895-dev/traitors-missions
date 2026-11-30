@@ -509,12 +509,20 @@ const Stage = (() => {
     /* Elimination belongs to the stage, whatever scene is using it.
        Remove the whole rig as soon as the public state changes; hiding
        a label or waiting for an exit animation can leave a frozen body. */
+    /* The one exception: somebody just banished, who is let walk out of
+       the door before they go. Only for as long as the scene asks, and
+       never past that — the deadline is the guarantee against a frozen
+       body, not the walk. */
+    const leaving = new Map();             // playerId -> Date.now() deadline
     function removeEliminated() {
       if (typeof Session === 'undefined') return;
       figures.forEach((f, i) => {
         if (!f) return;
         const player = Session.playerById(f.userData.playerId);
         if (!player || player.alive !== false) return;
+        const until = leaving.get(f.userData.playerId);
+        if (until && Date.now() < until) return;
+        leaving.delete(f.userData.playerId);
         figures[i] = null;                 // late arrivals cannot bring them back
         f.visible = false;
         f.userData.walk = null;
@@ -871,6 +879,8 @@ const Stage = (() => {
         if (opts3.cut) { scripted.pos.copy(pos); if (look) scripted.look.copy(look); }
       },
       track(fig) { tracking = fig || null; },
+      letLeave(id, ms = 30000) { if (id) leaving.set(id, Date.now() + Math.max(0, Math.min(45000, ms))); },
+      leaveNow(id) { if (leaving.has(id)) { leaving.set(id, 1); removeEliminated(); } },
       figureOf(id) { const i = seats.findIndex(x => x.id === id); return i >= 0 ? figures[i] : null; },
       // acting: an act from figure-clips.js, a mood, a pointed finger
       act(id, name, opts3) {

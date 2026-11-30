@@ -1402,4 +1402,61 @@ test('silent ballots ask every bot concurrently (muted) and wait for Claudia bef
   ok(vote && vote.targetId === 'p1', 'vote_banish casts the slate for the human');
 });
 
+section('ai — grudges, their word, and why they voted');
+
+test('a slate with your name on it goes in the record, and in the read', () => {
+  const W = world();
+  const st = W.ctx.Session.state;
+  W.net({ type: 'nameReveal', playerId: 'p1', targetId: 'i' });
+  st.phase = 'table';
+  W.say('p2', 'Morag, you seem fine to me, I trust you.');
+  W.step(25);
+  const p = W.prompts.filter(x => x.id === 'i').slice(-1)[0].text;
+  ok(/Day 1: votes: Ana→Isla; Ana wrote YOUR name/.test(p), 'the record says whose slate had your name');
+  ok(/Ana [+][\d.]+ \([^)]*wrote YOUR name on day 1/.test(p), 'and the read holds it against them');
+  ok(/YOUR WORD/.test(p), 'every voice is told whom it has stood up for');
+});
+
+test('Claudia asks an AI why, and it answers about the name on its slate', () => {
+  const W = world();
+  const st = W.ctx.Session.state;
+  st.phase = 'table';
+  st.finale = Object.assign(st.finale || {}, { kind: 'table', stage: 'names', nameQueue: ['m', 'f'], names: { m: 'p2', f: 'p1' } });
+  st.floor = { playerId: 'm', endsAt: Date.now() + 8000, seconds: 8, done: false };
+  W.step(3);
+  const q = W.asked.filter(a => a.id === 'm').map(a => a.text).join('\n');
+  ok(/Claudia has just read out your slate: you wrote Bo/.test(q), 'the cue names the slate: ' + q.slice(0, 160));
+  ok(!/Make your case in two sentences/.test(q), 'not the fire speech');
+});
+
+test('an ally who writes your name is called out at the next table', () => {
+  const W = world();
+  W.say('p1', 'Isla, want to work together?');
+  W.step(2);
+  W.reply('i', 'Go on then.');
+  W.net({ type: 'nameReveal', playerId: 'p1', targetId: 'i' });
+  const st = W.ctx.Session.state;
+  st.day = 1; st.phase = 'table';
+  st.floor = { playerId: 'i', endsAt: Date.now() + 8000, seconds: 8, done: false };
+  W.step(3);
+  const q = W.asked.filter(a => a.id === 'i').map(a => a.text).join('\n');
+  ok(/Ana was your ally — and wrote YOUR name/.test(q), 'the betrayed AI is told to call it out');
+});
+
+test('whoever stood up for a Traitor is made to answer for it', () => {
+  const W = world();
+  const st = W.ctx.Session.state;
+  W.say('p1', 'Fergus, what do you make of Bo?');
+  W.step(2);
+  W.reply('f', 'I trust Bo completely. Bo is innocent.');
+  W.net({ type: 'reveal', playerId: 'p2', name: 'Bo', role: 'traitor', table: true });
+  st.banished.push({ id: 'p2', name: 'Bo', day: 0, role: 'traitor' });
+  st.players.find(p => p.id === 'p2').alive = false;
+  st.day = 1; st.phase = 'table';
+  st.floor = { playerId: 'f', endsAt: Date.now() + 8000, seconds: 8, done: false };
+  W.step(3);
+  const q = W.asked.filter(a => a.id === 'f').map(a => a.text).join('\n');
+  ok(/You stood up for Bo — and Bo was a TRAITOR/.test(q), 'Fergus owns it: ' + q.slice(-200));
+});
+
 H.report();

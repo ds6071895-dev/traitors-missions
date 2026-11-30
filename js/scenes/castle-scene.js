@@ -13,6 +13,8 @@
 ------------------------------------------------------------------ */
 // how long each person has to say why they wrote the name they wrote
 const WHY_SECONDS = 10;
+// an AI's answer is one or two sentences: it does not need the whole ten
+const BOT_WHY_SECONDS = 8;
 
 class CastleScene {
 
@@ -419,14 +421,21 @@ class CastleScene {
       }], this);
       if (!this._alive) return;
       /* Then Claudia turns to them: why? Up to ten seconds, theirs alone,
-         and they can finish early. The AIs are not asked. */
-      if (!voter.bot && voter.alive) {
+         and they can finish early. Everybody is asked, the AIs too (they
+         get a shorter turn: one or two sentences). On the last slate the
+         camera ends on the face of the one it was about. */
+      if (voter.alive) {
         Scenes.Drama.shot(this.stage, 'on:' + voter.id, { cut: true, push: 0.06, speed: 0.4 });
         // she asks the voter about the name on their slate — by name, even when it is yours
         await Scenes.run([{ line: { text: (voter.local ? 'You' : voter.name) + '. Why ' + target.name + '?' }, hold: 0.1 }], this);
         if (!this._alive) return;
-        await this._turnFloor(voter.id, WHY_SECONDS);
+        await this._turnFloor(voter.id, voter.bot ? BOT_WHY_SECONDS : WHY_SECONDS);
         if (!this._alive) return;
+        if (last && !target.local) {
+          Scenes.Drama.shot(this.stage, 'on:' + target.id, { cut: true, push: 0.14, speed: 0.35 });
+          await Scenes.Drama.still(1.0);
+          if (!this._alive) return;
+        }
       }
       this._countIn(tally, voter.id, target.id);
       await this._countMoment(tally, counted, said);
@@ -505,13 +514,9 @@ class CastleScene {
     await Scenes.run([{ line: { text }, hold: 0.2 }], this);
     if (!this._alive) { if (build) build.cancel(); return; }
     // the faces of whoever is in it, one breath each
-    for (const r of top.slice(0, 2)) {
-      const p = Session.playerById(r[0]);
-      if (!p || p.local) continue;
-      Scenes.Drama.shot(this.stage, 'on:' + p.id, { cut: true, push: 0.1, speed: 0.5 });
-      await this._sleep(0.7);
-      if (!this._alive) { if (build) build.cancel(); return; }
-    }
+    const faces = top.slice(0, 2).map(r => Session.playerById(r[0])).filter(p => p && !p.local).map(p => p.id);
+    await Scenes.Drama.faces(this.stage, faces, { each: 0.7, push: 0.1, alive: () => this._alive });
+    if (!this._alive) { if (build) build.cancel(); return; }
     if (build) {
       const wait = build.release('slate-turn', { n: said + 2 });
       if (wait) await Scenes.wait(wait);
@@ -676,14 +681,9 @@ class CastleScene {
     const faces = Session.alive().filter(p => !p.local && p.id !== voter.id);
     const pickFaces = [target, table].filter(p => p && !p.local && p.id !== voter.id);
     for (const p of faces) if (pickFaces.length < 3 && pickFaces.indexOf(p) < 0) pickFaces.push(p);
-    for (let i = 0; i < pickFaces.length; i++) {
-      const p = pickFaces[i];
-      Scenes.Drama.shot(st, 'on:' + p.id, { cut: true, push: 0.12, speed: 0.5 });
-      if (st && st.act) st.act(p.id, ['gasp', 'handsFace', 'leanBack'][i % 3]);
-      if (typeof Input !== 'undefined' && Input.haptic) Input.haptic(18);
-      await this._sleep(0.8);
-      if (gone()) return;
-    }
+    await Scenes.Drama.faces(st, pickFaces.map(p => p.id), { each: 0.8, push: 0.12,
+      acts: ['gasp', 'handsFace', 'leanBack'], alive: () => !gone() });
+    if (gone()) return;
     Scenes.Drama.shot(st, 'on:' + voter.id, { cut: true, push: 0.16, speed: 0.4 });
     await this._say(this._setFor('overruleName', voter), { name: voter.name }, null);
     if (gone()) return;
@@ -768,8 +768,8 @@ class CastleScene {
   }
 
   // the same, after the breath that ends a build
-  async _strike(role, playerId, after, build) {
-    const out = await Reveal.strike({ role, stage: this.stage, music: this.music, after, playerId, build,
+  async _strike(role, playerId, after, build, extra = {}) {
+    const out = await Reveal.strike({ role, stage: this.stage, music: this.music, after, playerId, build, ring: extra.ring,
                                       alive: () => this._alive && !!this.stage });
     if (!this._alive) return;
     this._embers = out.embers;

@@ -93,6 +93,14 @@ class RoundtableScene extends CastleScene {
     if (saved && saved.alive) await this._say(this._setFor('tableOpenShield', saved), { name: saved.name }, 'claudia');
     else await this._say(body ? 'tableOpenBody' : 'tableOpen', body ? { name: body.name } : {}, 'claudia');
     if (!this._alive) return;
+    /* A Traitor caught at the last table had friends at it: she lets the
+       room sit with that before anybody argues. */
+    const caught = (s.banished || []).find(b => b.day === s.day - 1 && b.role === 'traitor' && !b.exposed);
+    if (caught) {
+      await Scenes.Drama.still(0.9, { tone: false });
+      await this._say('vouchFell', { name: caught.name }, 'claudia');
+      if (!this._alive) return;
+    }
     // a twist that changes this table is said again before anybody argues
     const tw = typeof Twists !== 'undefined' ? Twists.today(s) : null;
     // the host hid every role: said once, at the first table, before anybody argues
@@ -365,9 +373,14 @@ class RoundtableScene extends CastleScene {
        the answer cuts it to silence, and the colour lands on the hit. */
     Voice.show(target.local ? 'You' : target.name, 'I am…');
     const t0 = Date.now();
-    const build = Scenes.Drama.build(st, this.music, 'banish', { camera: false, bed: 'drumroll', ramp: 3.6 });
+    /* The camera on their face, creeping in for as long as the build
+       climbs: the show never cuts away from the face before the answer. */
+    const face = target.local ? null : 'on:' + target.id;
+    const build = Scenes.Drama.build(st, this.music, 'banish', { camera: !!face, shot: face, speed: 0.35, bed: 'drumroll', ramp: 3.6 });
     await Scenes.Drama.peak(build, { since: t0, min: 3.6, max: 6 });
     if (!this._alive) { build.cancel(); return; }
+    // they are let walk out of the door before the stage takes them
+    if (st && st.letLeave && !target.local) st.letLeave(target.id, 40000);
     const role = await this._burn(target.id);
     if (!this._alive || !role) { build.cancel(); return; }
     /* Veiled: the build is cut off, and they do not finish the sentence. */
@@ -383,23 +396,74 @@ class RoundtableScene extends CastleScene {
       Scenes.Cine.card(null);
       await this._say('banishedVeiled', { name: target.name }, null);
       if (this.music) { this.music.stinger('walkout', { at: 'beat' }); this.music.section('walkout', { at: 'bar', glide: 0.5 }); }
+      await this._walkOut(target, false);
       if (this._alive && this.stage) this.stage.setCinematic(false);
       return;
     }
-    await this._strike(role, target.id, role === 'traitor' ? 'banishTraitor' : 'banishFaithful', build);
+    const traitor = role === 'traitor';
+    /* An innocent sent home is left to ring: the hit, and then a long
+       nothing before the lament comes in. A Traitor caught is the
+       opposite — the band is straight back in. */
+    await this._strike(role, target.id, traitor ? 'banishTraitor' : 'banishFaithful', build, { ring: traitor ? 0.6 : 4.2 });
     if (!this._alive) return;
-    Voice.show(target.local ? 'You' : target.name, role === 'traitor' ? 'I am a Traitor.' : 'I am a Faithful.');
-    this._react(role === 'traitor' ? ['clap', 'relief', 'nod', 'relief'] : ['handsFace', 'gasp', 'shake', 'headDown'],
-                target.id);
-    await this._sleep(1.8);
+    Voice.show(target.local ? 'You' : target.name, traitor ? 'I am a Traitor.' : 'I am a Faithful.');
+    this._react(traitor ? ['clap', 'relief', 'nod', 'relief'] : ['handsFace', 'gasp', 'shake', 'headDown'],
+                target.id, traitor ? 0.5 : 0.85);
+    await this._sleep(traitor ? 1.2 : 1.6);
+    if (!this._alive) return;
+    // the table, taking it: two or three of them, one face at a time
+    const faces = st ? st.seats.filter(x => x.id !== target.id && !x.local && st.figureOf(x.id))
+      .map(x => x.id).sort(() => Math.random() - 0.5).slice(0, traitor ? 2 : 3) : [];
+    await Scenes.Drama.faces(st, faces, { each: traitor ? 0.6 : 0.95, push: 0.14, alive: () => this._alive,
+      acts: traitor ? ['nod', 'relief', 'clap'] : ['headDown', 'handsFace', 'shake'] });
+    if (!this._alive) return;
     Scenes.Cine.card(null);
     Voice.clear();
-    await this._say(this._setFor(role === 'traitor' ? 'banishedTraitor' : 'banishedFaithful', target),
+    if (!traitor) {
+      // the weight of it: back on the one they got wrong, and nobody speaks
+      if (face) Scenes.Drama.shot(st, face, { speed: 0.3, push: 0.1 });
+      await Scenes.Drama.still(1.8);
+      if (!this._alive) return;
+    }
+    await this._say(this._setFor(traitor ? 'banishedTraitor' : 'banishedFaithful', target),
                     { name: target.name }, null);
+    if (!this._alive) return;
     Scenes.Drama.end(this.stage, null);
-    // and out they go: the horns take the theme, and the door
-    if (this.music) { this.music.stinger('walkout', { at: 'beat' }); this.music.section('walkout', { at: 'bar', glide: 0.5 }); }
+    if (traitor) {
+      // a Traitor goes out to the horns
+      if (this.music) { this.music.stinger('walkout', { at: 'beat' }); this.music.section('walkout', { at: 'bar', glide: 0.5 }); }
+      await this._walkOut(target, false);
+    } else {
+      // an innocent goes out in silence, and the music only comes back once the door has shut
+      await this._walkOut(target, true);
+      if (this._alive && this.music) { this.music.silence(false); this.music.section('walkout', { at: 'bar', glide: 2.5 }); }
+    }
     if (this._alive && this.stage) this.stage.setCinematic(false);
+  }
+
+  /* Out of the door. They walk the way they came in, slowly, the door
+     shuts behind them, and the camera stays on the empty chair. `quiet`
+     cuts the band for the walk. Bounded: whatever happens, the figure is
+     gone within the stage's deadline, and the scene within ~8 s. */
+  async _walkOut(target, quiet) {
+    const st = this.stage;
+    if (!st || target.local || !st.figureOf || !st.figureOf(target.id)) { if (st && st.leaveNow) st.leaveNow(target.id); return; }
+    const fig = st.figureOf(target.id);
+    const V = (x, z) => new THREE.Vector3(x, 0, z);
+    const side = fig.position.x >= 0 ? 1 : -1;
+    if (quiet && this.music && this.music.silence) this.music.silence(true);
+    const secs = st.walkPath(target.id, [fig.position.clone(), V(side * 3.4, 3.2), V(side * 0.7, 7.6), V(side * 0.4, 9.4)],
+                             { speed: 1.05, sit: false });
+    // follow them to the door, from across the table
+    st.aim(new THREE.Vector3(-side * 2.2, 1.7, -2.5), new THREE.Vector3(side * 0.7, 1.4, 7.6), { fov: 46, speed: 0.6 });
+    await this._sleep(Math.min(7, Math.max(2.5, secs - 0.6)));
+    if (st.leaveNow) st.leaveNow(target.id);
+    if (!this._alive) return;
+    AudioBus.play('door-shut');
+    // the chair they left, for a moment, in silence
+    const seat = st.seats.find(x => x.id === target.id);
+    if (seat) st.aim(seat.home.clone().multiplyScalar(0.35).setY(1.6), seat.home.clone().setY(0.9), { fov: 40, speed: 0.8 });
+    await Scenes.Drama.still(1.5, { tone: quiet });
   }
 
   /* On their feet, a step back from the table, facing the room. */

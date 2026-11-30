@@ -748,7 +748,9 @@ const MusicTracks = (() => {
 
       if (!o.end) {
         const then = o.then && this.map[o.then] ? o.then : null;
-        const ring = tail > 0 ? Math.min(3.2, tail * 0.45) : 0.02;
+        // `ring`: how long the hit is left alone before the band comes back —
+        // long after an innocent is sent home, short when a Traitor is caught
+        const ring = o.ring != null ? Math.max(0.02, o.ring) : tail > 0 ? Math.min(3.2, tail * 0.45) : 0.02;
         if (then) {
           this.secName = then;
           const e = this.map[then];
