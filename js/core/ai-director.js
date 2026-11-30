@@ -241,7 +241,15 @@ const AIDirector = (() => {
       noteHold(m.id);
       interrupt(m.id, m.text);
     }));
-    offs.push(AI.on('refused', (m) => { if (m.final && speaking && speaking.id === m.id) finishTurn(m.id); }));
+    offs.push(AI.on('refused', (m) => {
+      if (!m.final || !speaking || speaking.id !== m.id) return;
+      /* A turn of its own at the table (its "Why?", its last words) is
+         asked again while the floor is still its: given up, it said nothing. */
+      const f = Session.state && Session.state.floor;
+      if (speaking.firm && f && !f.done && f.playerId === m.id) asked.delete('floor:' + f.playerId + ':' + f.endsAt);
+      speaking.after = null;
+      finishTurn(m.id);
+    }));
     offs.push(AI.on('text', onText));
     offs.push(AI.on('speaking', (m) => {
       if (m.id === AI.CLAUDIA) { pauseBots(); hostSpeech(true); }
@@ -1986,7 +1994,21 @@ const AIDirector = (() => {
       try { args = c.arguments ? JSON.parse(c.arguments) : {}; } catch (e) { args = {}; }
       const answer = m.id === AI.CLAUDIA ? claudiaTool(c.name, args) : botTool(m.id, c.name, args);
       AI.tool(m.id, c.callId, c.name, JSON.stringify(answer));
+      // the ballot is in: whatever that muted turn says next is not wanted
+      if (answer && answer.ok && (c.name === 'vote_banish' || c.name === 'fire_decision')) closeSilent(m.id);
     }
+  }
+
+  /* A silent ballot is told not to speak, so Deepgram often never says
+     that turn is over: the voice stayed "talking" through the slates,
+     was cut off there, and its "Why?" a few seconds later was held back
+     behind that cut-off turn (or dropped by the next one) until its ten
+     seconds were up. It said nothing. The turn is closed as soon as the
+     vote is in, so the voice is clear long before it is asked why. */
+  function closeSilent(id) {
+    if (!silentTurns.has(id) || (speaking && speaking.id === id)) return;
+    silentTurns.delete(id);
+    if (AI.speaking(id)) AI.hush(id, true);
   }
 
   function findByName(name, among) {
@@ -2909,6 +2931,8 @@ const AIDirector = (() => {
 
   function ballotTick(s) {
     const f = s.finale;
+    // the voting is over: a ballot turn still open (a fallback vote, no tool call) is closed now
+    if (f.stage !== 'name' && f.stage !== 'decide') for (const b of bots) closeSilent(b.id);
     if (s.floor && !s.floor.done) return;
     const key = s.phase + ':' + s.day + ':' + f.round + ':' + f.nameRound + ':' + f.stage;
     let slot = 0;

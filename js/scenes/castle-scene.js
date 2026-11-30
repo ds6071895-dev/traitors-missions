@@ -13,8 +13,10 @@
 ------------------------------------------------------------------ */
 // how long each person has to say why they wrote the name they wrote
 const WHY_SECONDS = 10;
-// an AI's answer is one or two sentences: it does not need the whole ten
-const BOT_WHY_SECONDS = 8;
+/* An AI's answer is one or two sentences, but it takes a few seconds to
+   write and voice before the first word: eight was over before some of
+   them started. It hands the floor back as soon as it has finished. */
+const BOT_WHY_SECONDS = 14;
 
 class CastleScene {
 

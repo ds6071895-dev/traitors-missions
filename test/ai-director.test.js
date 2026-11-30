@@ -1572,4 +1572,47 @@ test('a slow reply already being heard is timed from its first word, not chopped
   ok(!hushed.includes(holder), 'still talking');
 });
 
+section('ai — answering "Why?"');
+
+test('a silent ballot is closed once its vote is in, so it is not cut off at the slates', () => {
+  const W = world({ phase: 'table' });
+  const hushed = watchHush(W);
+  W.ctx.Net.send = () => {};
+  const s = W.ctx.Session.state;
+  s.finale = { kind: 'table', stage: 'name', names: {}, votes: {}, round: 0, nameRound: 0 };
+  W.step(8);
+  ok(W.speaking.has('m'), 'Morag is asked for her ballot');
+  W.emit('tool', { id: 'm', calls: [{ callId: 'c1', name: 'vote_banish', arguments: '{"name":"Ana"}' }] });
+  ok(hushed.includes('m'), 'the muted turn is closed as the vote lands');
+  ok(!W.speaking.has('m'), 'and no longer counts as talking');
+  // another never called the tool: it is closed when the slates begin
+  s.finale.stage = 'names'; s.finale.nameQueue = ['m', 'f']; s.finale.names = { m: 'p1', f: 'p2' };
+  const open = ['f', 'i', 's'].filter(id => W.speaking.has(id));
+  W.step(1);
+  ok(open.every(id => hushed.includes(id) && !W.speaking.has(id)), 'leftover ballot turns are closed: ' + open);
+  // Claudia asks Morag why, and the question goes to a clear voice
+  hushed.length = 0;
+  s.floor = { playerId: 'm', endsAt: Date.now() + 14000, seconds: 14, done: false };
+  W.step(2);
+  ok(W.asked.some(a => a.id === 'm' && /She asks you, in front of everybody, why/.test(a.text)), 'asked why');
+  W.emit('speaking', { id: 'm' });
+  ok(!hushed.includes('m'), 'and her answer is heard');
+});
+
+test('a "Why?" the voice refused is asked again, and the floor is not handed back', () => {
+  const W = world({ phase: 'table' });
+  const sent = [];
+  W.ctx.Net.send = (m) => sent.push(m);
+  const s = W.ctx.Session.state;
+  s.finale = { kind: 'table', stage: 'names', nameQueue: ['m'], names: { m: 'p2' }, votes: {}, round: 0, nameRound: 0 };
+  s.floor = { playerId: 'm', endsAt: Date.now() + 14000, seconds: 14, done: false };
+  W.step(2);
+  eq(W.asked.filter(a => a.id === 'm').length, 1);
+  W.speaking.delete('m');
+  W.emit('refused', { id: 'm', final: true });
+  W.step(2);
+  eq(sent.filter(m => m.type === 'yieldFloor').length, 0, 'her ten seconds are still hers');
+  eq(W.asked.filter(a => a.id === 'm' && /why/.test(a.text)).length, 2, 'asked again');
+});
+
 H.report();
