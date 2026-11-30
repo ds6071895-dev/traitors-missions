@@ -327,6 +327,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
      microphone would send them — through the same router as everybody's
      voice. */
   function audioIn(s, agent, data) {
+    agent.lastAudioAt = Date.now();
     if (agent.hushed || agent.muted) return;
     agent.pending = Buffer.concat([agent.pending, data]);
     while (agent.pending.length >= FRAME) {
@@ -403,8 +404,28 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     if (agent.inflight) {
       agent.hushed = true;
       agent.speaking = false;
-      agent.cancelTimer = setTimeout(() => settle(s, agent), 6000);
+      agent.hushedAt = Date.now();
+      agent.cancelTimer = setTimeout(() => quietThenSettle(s, agent), HUSH_WAIT_MS);
     }
+  }
+
+  /* Deepgram never said the cut-off turn ended. Its audio may still be
+     arriving (a long answer outlasts the wait): letting the agent go
+     now would play the rest of that abandoned line over whoever speaks
+     next. So the audio keeps being dropped until it has stopped coming
+     for a moment, and only a turn that never ends is let go. */
+  const HUSH_WAIT_MS = 6000;
+  const HUSH_QUIET_MS = 1500;
+  const HUSH_MAX_MS = 40000;
+  function quietThenSettle(s, agent) {
+    agent.cancelTimer = null;
+    if (!agent.hushed || agent.closed) return;
+    const t = Date.now();
+    if (t - (agent.lastAudioAt || 0) < HUSH_QUIET_MS && t - (agent.hushedAt || t) < HUSH_MAX_MS) {
+      agent.cancelTimer = setTimeout(() => quietThenSettle(s, agent), 500);
+      return;
+    }
+    settle(s, agent);
   }
 
   function close(s, id) {

@@ -1527,4 +1527,49 @@ test('walk in on two AIs talking quietly, and they stop — once, and only on yo
   eq(sent.filter(m => m.type === 'cue' && m.set === 'huddleHush').length, 1, 'once');
 });
 
+section('ai — one voice at a time');
+
+function watchHush(W) {
+  const hushed = [];
+  const AI = W.ctx.AI, was = AI.hush;
+  AI.hush = (id, on) => { hushed.push(id); was(id, on); };
+  return hushed;
+}
+
+test('an AI voice that starts without holding the turn is cut off at once', () => {
+  const W = world({ random: [0.9] });
+  const hushed = watchHush(W);
+  W.say('p1', 'This castle is huge');
+  W.step(1.5);
+  eq(W.asked.length, 1);
+  const holder = W.asked[0].id;
+  W.emit('speaking', { id: holder });
+  const stray = ['m', 'f', 'i', 's'].find(id => id !== holder);
+  W.emit('speaking', { id: stray });          // the tail of an abandoned line
+  ok(hushed.includes(stray), 'the stray voice is hushed');
+  ok(!hushed.includes(holder), 'the one with the turn talks on');
+});
+
+test('a turn that runs out of time is hushed as it is freed, never left talking', () => {
+  const W = world({ random: [0.9] });
+  const hushed = watchHush(W);
+  W.say('p1', 'This castle is huge');
+  W.step(1.5);
+  const holder = W.asked[0].id;
+  W.step(30);                                 // never voiced, never done
+  ok(hushed.includes(holder), 'the slot is not freed with the voice still running');
+});
+
+test('a slow reply already being heard is timed from its first word, not chopped', () => {
+  const W = world({ random: [0.9] });
+  const hushed = watchHush(W);
+  W.say('p1', 'This castle is huge');
+  W.step(1.5);
+  const holder = W.asked[0].id;
+  W.step(20);                                 // a long think
+  W.emit('speaking', { id: holder });
+  W.step(10);                                 // 30 s since asked, 10 s of audio
+  ok(!hushed.includes(holder), 'still talking');
+});
+
 H.report();

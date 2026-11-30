@@ -245,6 +245,7 @@ const AIDirector = (() => {
     offs.push(AI.on('text', onText));
     offs.push(AI.on('speaking', (m) => {
       if (m.id === AI.CLAUDIA) { pauseBots(); hostSpeech(true); }
+      else if (outOfTurn(m.id)) AI.hush(m.id, true);
       else if (speaking && speaking.id === m.id && speaking.chat) speaking.audioAt = Date.now();
       else if (botSpeechBlocked(Session.state, m.id)) pauseBots();
       else if (speaking && speaking.id === m.id && speaking.audioAt === null) {
@@ -265,7 +266,7 @@ const AIDirector = (() => {
     offs.push(AI.on('done', onDone));
     offs.push(AI.on('error', (m) => {
       if (m.id === AI.CLAUDIA) hostSpeech(false);
-      if (speaking && m.id === speaking.id) speaking = null;
+      if (speaking && m.id === speaking.id) { if (m.id !== AI.CLAUDIA && !speaking.chat) AI.hush(m.id, true); speaking = null; }
     }));
     offs.push(Net.on(onNet));
     timer = setInterval(tick, TICK_MS);
@@ -2161,7 +2162,14 @@ const AIDirector = (() => {
       AI.hush(speaking.id, true);           // a reply that never came is not let out later
       finishTurn(speaking.id);
     }
-    if (speaking && Date.now() - speaking.since > TURN_TIMEOUT * 1000) finishTurn(speaking.id);
+    /* A reply that never comes, or never ends, is given up — and cut off
+       as it is: freeing the turn while its voice runs on is how the next
+       AI ended up talking over it. A line already being heard is timed
+       from its first word, so a slow-to-write answer is not chopped. */
+    if (speaking && !speaking.chat && Date.now() - (speaking.audioAt || speaking.since) > TURN_TIMEOUT * 1000) {
+      if (speaking.id !== AI.CLAUDIA) AI.hush(speaking.id, true);
+      finishTurn(speaking.id);
+    }
     if (s.phase === 'hill') wiseTick(s);
     if (s.phase === 'tasks') huddleTick(s);
     if (voiceNow()) lastHuman = Date.now();
@@ -2287,6 +2295,17 @@ const AIDirector = (() => {
       || (typeof Scenes !== 'undefined' && (!!Scenes.performing || !!Scenes.botSpeechBlocked));
     return talking || now - claudiaLastBusy < FLOOR_AFTER_CLAUDIA_MS
       || (typeof Voice !== 'undefined' && Voice.sinceSpoke < FLOOR_AFTER_CLAUDIA_MS);
+  }
+
+  /* One AI voice at a time, whatever let a second one through: a voice
+     starting up that does not hold the turn — the tail of a reply given
+     up on, a turn that outlived its slot — is cut off at once. Written
+     chat replies and silent ballots make no sound and are left alone. */
+  function outOfTurn(id) {
+    if (!active || id === AI.CLAUDIA || !isBot(id)) return false;
+    if (speaking && speaking.id === id) return false;
+    if (silentTurns.has(id) || (lateChat.get(id) || 0) > Date.now()) return false;
+    return true;
   }
 
   // an AI whose voice is coming out of the speakers right now
