@@ -403,6 +403,27 @@ class FinaleScene {
     if (this._alive) await this._verdict();
   }
 
+  /* Look before you throw: the band goes, and the camera goes slowly
+     round every face at the fire — a second each, with the room in the
+     silence — and then she asks if you are sure. Once a round, before
+     the End/Banish pouches: from `_decide` when the vote is still open,
+     or from `_decisions` when everybody chose before she got there.
+     Only staging — no rule waits on it. */
+  async _lookRound() {
+    const key = Session.state.finale.round | 0;
+    if (this._looked === key) return;
+    this._looked = key;
+    const st = this.stage;
+    const faces = Session.alive().filter(p => !p.local && st && st.figureOf && st.figureOf(p.id)).map(p => p.id);
+    if (!faces.length) return;
+    Scenes.Drama.hush(st, this.music, null, { hold: 0, push: 0.1 });
+    AudioBus.play('held-breath', { secs: Math.min(8, faces.length * 1.0 + 0.6) });
+    await Scenes.Drama.faces(st, faces, { each: 1.0, push: 0.1, speed: 0.4, alive: () => this._alive });
+    if (!this._alive) { Scenes.Drama.end(st, this.music); return; }
+    await this._say('lookBeforeThrow', {}, 'claudia');
+    Scenes.Drama.end(st, this.music);
+  }
+
   /* ---------------- the Fire of Truth ----------------
      The floor goes round, the board is up, and then one question:
      end it, or banish again. */
@@ -430,7 +451,11 @@ class FinaleScene {
     this._cue('ballot', { at: 'bar', fill: true });
     if (this.music) this.music.setIntensity(1);
     await this._say('fireOfTruth', {}, 'claudia');
-    if (!this._alive || Session.state.finale.stage !== 'decide') return;
+    if (!this._alive) return;
+    await this._lookRound();
+    if (!this._alive) return;
+    // everybody may have chosen while she was looking round: then the pouches are next
+    if (Session.state.finale.stage !== 'decide') return;
     this._tallyCount = 0;
     const you = Session.state.players.find(p => p.local);
     if (you && you.alive) {
@@ -462,6 +487,8 @@ class FinaleScene {
      one gets the whole build, the breath and the biggest hit; the
      Banishes after it are only the rest of the count. */
   async _decisions() {
+    await this._lookRound();
+    if (!this._alive) return;
     this._cue('names', { at: 'beat', glide: 0.6 });
     let guard = 0, said = 0, ends = 0, banishes = 0;
     const f0 = Session.state.finale;

@@ -341,6 +341,8 @@ const Game = (() => {
          that is already playing (see `Voice.unlock`). */
       Voice.unlock();
       AudioBus.init(); AudioBus.resume();
+      // the recorded score's decks have to be played once inside a gesture (iOS)
+      if (typeof MusicTracks !== 'undefined') MusicTracks.unlock();
       AudioBus.setMuted(GameState.settings.muted);
       setMusic(GameState.settings.music);
       Voice.setMuted(GameState.settings.muted);

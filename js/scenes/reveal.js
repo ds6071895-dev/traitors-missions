@@ -146,10 +146,14 @@ const Reveal = (() => {
     if (band) {
       const then = nextFor(m, role, o.after);
       wait = o.build && o.build.live
-        ? o.build.release('reveal-' + role, { then })
-        : m.strike('reveal-' + role, { then, breath: o.breath != null ? o.breath : 0.4 });
+        ? o.build.release('reveal-' + role, { then, ring: o.ring })
+        : m.strike('reveal-' + role, { then, ring: o.ring, breath: o.breath != null ? o.breath : 1.2 });
     } else if (o.build) o.build.cancel();
-    if (wait > 0) await new Promise(r => setTimeout(r, wait * 1000));
+    // the breath, with the room in it when it is a long one
+    if (wait > 0) {
+      if (typeof Scenes !== 'undefined' && Scenes.Drama && Scenes.Drama.still) await Scenes.Drama.still(wait);
+      else await new Promise(r => setTimeout(r, wait * 1000));
+    }
     if (o.alive && !o.alive()) return { embers: null, settle: null, tone: toneFor(role) };
     if (band && o.big) m.stinger('last-pouch');
     return flare(Object.assign({}, o, { struck: band, big: false }));

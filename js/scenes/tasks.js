@@ -270,6 +270,7 @@ class TasksScene {
         this._dim = SceneOutro.dim(this.stage, 1.6, 0.28);
       }
     }
+    if (e.type === 'cue' && e.set === 'huddleHush' && e.vars && e.vars.to === this._meId) this._caught(e.vars);
     if (e.type === 'chore' && e.playerId === this._meId) this._popup('+' + U.money(Chores.VALUE));
     if (e.type === 'private' || e.type === 'state' || e.type === 'chore') this._dirty = true;
   }
@@ -647,7 +648,7 @@ class TasksScene {
       const speed = dt > 0 ? Math.hypot(f.position.x - before.x, f.position.z - before.z) / dt : 0;
       f.userData.pace = U.damp(f.userData.pace || 0, speed, 8, dt);
       Figure.setLocomotion(f, f.userData.pace > 0.3 ? f.userData.pace : 0, 0);
-      f.rotation.y = U.angLerp(f.rotation.y, q.h, 1 - Math.exp(-10 * dt));
+      if (!(f.userData.stare && this._t < f.userData.stare)) f.rotation.y = U.angLerp(f.rotation.y, q.h, 1 - Math.exp(-10 * dt));
       Figure.setHolding(f, !!q.g);
       // at a station, head down over the job
       if (!!q.w !== !!f.userData.working) {
@@ -672,7 +673,26 @@ class TasksScene {
         Figure.lookAt(f, this.stage.camera.position);
         Figure.reachTo(f, this.stage.camera.position.clone().setY(this.stage.camera.position.y - 0.5));
       } else Figure.reachTo(f, null);
+      // caught talking: they look straight at you until it passes
+      if (f.userData.stare && this._t < f.userData.stare && !q.g) {
+        Figure.lookAt(f, this.stage.camera.position);
+        const dx = this.stage.camera.position.x - f.position.x, dz = this.stage.camera.position.z - f.position.z;
+        f.rotation.y = U.angLerp(f.rotation.y, Math.atan2(dx, dz), 1 - Math.exp(-6 * dt));
+      }
     }
+  }
+
+  /* You walked in on two of them talking quietly: they stop, turn and
+     look at you for a couple of seconds, and the music drops away under
+     it. Nothing is said. It goes in the notebook. */
+  _caught(v) {
+    const until = this._t + 2.6;
+    for (const f of this.stage.figures) {
+      if (f && (f.userData.playerId === v.a || f.userData.playerId === v.c)) f.userData.stare = until;
+    }
+    if (this.music && this.music.duck) this.music.duck(0.25, 2.4);
+    AudioBus.play('held-breath', { secs: 2.4 });
+    if (typeof Notebook !== 'undefined' && Notebook.hush) Notebook.hush(v.a, v.c, v.room);
   }
 
   _envelope(f) {

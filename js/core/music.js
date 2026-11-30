@@ -1,8 +1,10 @@
 /* ------------------------------------------------------------------
    music.js — a procedural score, written at runtime.
 
-   There are no audio files anywhere in this game, so a score has to be
-   *played* rather than loaded. This is the conductor: a clock that
+   The film score is recorded now (music/tracks.js plays it, from
+   assets/music); this synth is what plays when a cue has no tracks or
+   the files will not load, so a score here is *played* rather than
+   loaded. This is the conductor: a clock that
    wakes every forty milliseconds, looks a third of a second into the
    future, and books every note that falls inside that window against
    the Web Audio clock. Scheduling ahead is the whole trick — notes
@@ -1072,9 +1074,23 @@ const Music = (() => {
     return s.start();
   }
 
+  /* The recorded score (music/tracks.js) plays a cue when it has the
+     tracks for it; the synth plays everything else, and is what a game
+     with no manifest, or `?synth`, hears. */
   function play(cue, opts) {
     if (!AudioBus.ready) return SILENT;
+    if (typeof MusicTracks !== 'undefined' && MusicTracks.usable(cue)) {
+      const t = MusicTracks.score(cue, opts, LIVE);
+      if (t.ok) return begin(t);
+    }
     return begin(new Score(cue, opts));
+  }
+
+  /* The next beat (or bar line) of whatever recorded bed is playing, as
+     audio time, or null: staging that would rather land on the music
+     than a frame early waits for it (see `Scenes.Drama`). */
+  function nextBeat(unit = 'beat') {
+    return typeof MusicTracks !== 'undefined' ? MusicTracks.nextBeatOf(LIVE, unit) : null;
   }
 
   function duckAll(amount = 0.4, time = 0.9) { LIVE.forEach(s => s.duck(amount, time)); }
@@ -1164,7 +1180,7 @@ const Music = (() => {
   return { title, ceremony, tasks, verdict, finale, play, explore,
            roundtable, murder, dayMusic, sceneMusic, SCENE_KEYS, formAt,
            duckAll, stopAll, pauseAll, sectionAll, stingerAll, verdictCue,
-           Score, SILENT, PROGRESSIONS, STINGERS, CUES, hash,
+           Score, SILENT, PROGRESSIONS, STINGERS, CUES, hash, nextBeat, clock: Clock,
            get budget() { return BUDGET; }, setBudget(n) { BUDGET = Math.max(40, n | 0); Late.base = BUDGET; Late.cut = 0; },
            get lookahead() { return Late.ahead; },
            get live() { return LIVE; } };

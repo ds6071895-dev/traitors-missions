@@ -192,13 +192,39 @@ const ClaudiaLines = (() => {
       [ "Everybody is here.", "The poison never left its bottle." ],
       [ "Nobody died.", "Somebody lost their nerve." ]
     ],
+    "breakfastSomebody": [
+      [ "Everybody is here.", "And yet somebody was poisoned last night." ],
+      [ "Nobody died.", "But somebody was meant to." ],
+      [ "Every chair is full.", "Somebody here should be dead." ]
+    ],
     "breakfastShield": [
-      [ "Everybody is here.", "The poison found {name}. The shield held." ],
-      [ "Nobody died.", "{name} was poisoned. And {name} had the shield." ]
+      [ "{name}.", "The poison found you. The shield held." ],
+      [ "It was {name}.", "And {name} had the shield." ]
     ],
     "breakfastShieldYou": [
-      [ "Everybody is here.", "The poison found you. The shield held." ],
-      [ "Nobody died.", "You were poisoned. And you had the shield." ]
+      [ "It was you.", "The poison found you. The shield held." ],
+      [ "You were poisoned.", "And you had the shield." ]
+    ],
+    "vouchFell": [
+      [ "Yesterday some of you swore by {name}.", "How does that feel this morning?" ],
+      [ "Somebody here would have staked their life on {name}.", "Remember that." ],
+      [ "{name} had friends at this table.", "I wonder who they were." ]
+    ],
+    "lookBeforeThrow": [
+      [ "Look at them.", "Every one of them.", "Are you sure?" ],
+      [ "Look around this fire.", "One wrong pouch, and they win." ],
+      [ "Take your time.", "Look them in the eye." ]
+    ],
+    "historyOpen": [
+      [ "Now.", "Let me tell you what really happened." ],
+      [ "And now, the truth.", "All of it." ]
+    ],
+    "closest": [
+      [ "Closest to the truth: {name}." ],
+      [ "{name} saw it first." ]
+    ],
+    "closestNone": [
+      [ "Not one of you saw it coming." ]
     ],
     "breakfastSend": [
       [ "Eat.", "Then the round table." ],

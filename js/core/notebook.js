@@ -18,6 +18,7 @@
 const Notebook = (() => {
   let root = null, btn = null, body = null, mine = null, open = false, timer = null, seed = null;
   let votes = [];
+  let hushes = [];                 // two people who went quiet when you walked in
   const MENUS = ['play', 'lobby', 'dressing', 'title', 'boot'];
   const KEY = 'traitors.notebook.v1';
 
@@ -27,17 +28,18 @@ const Notebook = (() => {
   function load(s) {
     if (seed === s) return;
     seed = s;
-    votes = [];
+    votes = []; hushes = [];
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
     if (saved && saved.seed === s) {
       votes = Array.isArray(saved.votes) ? saved.votes : [];
+      hushes = Array.isArray(saved.hushes) ? saved.hushes : [];
       if (mine) mine.value = saved.mine || '';
     } else if (mine) mine.value = '';
   }
   function save() {
     if (seed === null) return;
-    try { localStorage.setItem(KEY, JSON.stringify({ seed, votes, mine: mine ? mine.value : '' })); } catch (e) {}
+    try { localStorage.setItem(KEY, JSON.stringify({ seed, votes, hushes, mine: mine ? mine.value : '' })); } catch (e) {}
   }
 
   function els() {
@@ -82,6 +84,9 @@ const Notebook = (() => {
   function sightings() {
     const v = (Session.myPrivate && Session.myPrivate()) || {};
     const notes = (v.notes || []).slice().reverse();
+    const quiet = hushes.slice().reverse().map(h => '<p class="door"><i>Day ' + ((h.day | 0) + 1) + '</i>'
+      + '<b>' + esc(h.a) + '</b> and <b>' + esc(h.b) + '</b> stopped talking when you walked into ' + esc(roomName(h.room)) + '.</p>').join('');
+    if (!notes.length && quiet) return quiet;
     if (!notes.length) return '<p class="nb-none">Nothing yet. Keep your eyes open in the castle.</p>';
     return notes.map((n) => {
       const when = '<i>Day ' + ((n.day | 0) + 1) + ' · ' + fmt(n.t | 0) + '</i>';
@@ -91,7 +96,7 @@ const Notebook = (() => {
       const who = (n.ids || []).map(id => '<b>' + esc(name(id)) + '</b>');
       return '<p' + (n.shut ? ' class="door"' : '') + '>' + when
         + (who.length ? (n.shut ? 'Behind a shut door in ' : 'In ') + where + ' with ' + join(who) : 'Alone ' + (n.shut ? 'behind a shut door ' : '') + 'in ' + where) + '.</p>';
-    }).join('');
+    }).join('') + quiet;
   }
 
   function gone() {
@@ -138,6 +143,16 @@ const Notebook = (() => {
     paint();
   }
 
+  /* Two of them went quiet when you walked in (tasks.js calls this). */
+  function hush(aId, bId, room) {
+    if (!Session.state) return;
+    load(Session.state.seed);
+    hushes.push({ day: Session.state.day, a: name(aId), b: name(bId), room: room || '' });
+    if (hushes.length > 40) hushes.shift();
+    save();
+    paint();
+  }
+
   let lastPaint = 0;
   function tick() {
     try {
@@ -161,5 +176,5 @@ const Notebook = (() => {
   if (typeof document !== 'undefined' && document.body) start();
   else if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('DOMContentLoaded', start);
 
-  return { toggle, vote, paint, get open() { return open; } };
+  return { toggle, vote, hush, paint, get open() { return open; } };
 })();

@@ -18,7 +18,8 @@ const MAX_MEMBERS = 8;              // the most the castle seats
 const MIN_NIGHT = 5;                // the fewest a full night is written for
 const livePost = msg => msg.channel === 'sync';
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
-  '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
+  '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2',
+  '.json': 'application/json', '.m4a': 'audio/mp4' };
 
 // One process owns all live rooms. Run one instance (see README for deployment).
 function createServer({ reconnectMs = 15000, heartbeatMs = 10000, maxRooms = 1000,
@@ -58,8 +59,24 @@ function createServer({ reconnectMs = 15000, heartbeatMs = 10000, maxRooms = 100
           const [encoding, ...params] = part.trim().split(';');
           return encoding === 'gzip' && !params.some(p => /^\s*q=0(?:\.0*)?\s*$/.test(p));
         });
+      /* A byte range, for the score: an <audio> element streams its track
+         in pieces, and Safari will not play one at all without this. */
+      const range = !gzip && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      if (range && (range[1] || range[2])) {
+        let start = range[1] ? +range[1] : Math.max(0, stat.size - +range[2]);
+        let end = range[1] && range[2] ? Math.min(+range[2], stat.size - 1) : stat.size - 1;
+        if (!(start <= end) || start >= stat.size) {
+          res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` }); return res.end();
+        }
+        headers['Accept-Ranges'] = 'bytes';
+        headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`;
+        headers['Content-Length'] = end - start + 1;
+        res.writeHead(206, headers);
+        if (req.method === 'HEAD') return res.end();
+        return fs.createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
+      }
       if (gzip) headers['Content-Encoding'] = 'gzip';
-      else headers['Content-Length'] = stat.size;
+      else { headers['Content-Length'] = stat.size; headers['Accept-Ranges'] = 'bytes'; }
       res.writeHead(200, headers);
       if (req.method === 'HEAD') return res.end();
       const stream = fs.createReadStream(file).on('error', () => res.destroy());

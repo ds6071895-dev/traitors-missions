@@ -84,12 +84,8 @@ test('a close race at a big table is counted; a runaway or a small table is not'
   ok(!M(T({ bo: 2, isla: 1 }), 2, 3, 5, c()), 'five at the table: no count');
   ok(!M(T({ bo: 2, isla: 2 }), 0, 4, 8, c()), 'nothing left to turn');
   ok(!M(T({ bo: 1, isla: 1 }), 5, 2, 8, c()), 'too early to call');
-  const k = c();
-  const first = M(T({ bo: 2, isla: 2 }), 3, 4, 8, k);
-  Object.assign(k, { n: 1, last: 4, key: first.key });
-  ok(M(T({ bo: 3, isla: 2 }), 2, 5, 8, k), 'the lead changing hands is told, even the next slate');
-  ok(!M(T({ bo: 2, isla: 2, mo: 1 }), 2, 5, 8, k), 'the same standing, the very next slate, is not told twice');
-  ok(!M(T({ bo: 3, isla: 3 }), 1, 6, 8, { n: 3, last: 0, key: '' }), 'three times a ballot at most');
+  ok(!M(T({ bo: 2, isla: 1 }), 4, 3, 8, c()), 'not before half the slates are turned');
+  ok(!M(T({ bo: 3, isla: 2 }), 2, 5, 8, { n: 1, last: 4, key: 'bo,isla' }), 'once a ballot at most');
 });
 
 H.report();

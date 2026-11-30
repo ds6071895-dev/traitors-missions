@@ -245,4 +245,29 @@ test('privateRoles is host-only and addressed one person at a time', () => {
   eq(roles.filter(r => r.role === 'traitor').length, 2, 'two at eight');
 });
 
+test('what really happened stays on the host until the verdict, and then it is all there', () => {
+  let games = 0, withPoison = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const ctx = fresh();
+    let early = false;
+    walk(ctx, seed, 5 + (seed % 4), () => {
+      const snap = JSON.stringify(ctx.Session.snapshot() || {});
+      if (ctx.Session.state.phase !== 'verdict' && /history|thoughts|closest/.test(snap)) early = true;
+    });
+    ok(!early, 'seed ' + seed + ': no history on the wire before the verdict');
+    const o = ctx.Session.state.outcome;
+    if (!o) continue;
+    games++;
+    const h = o.history;
+    ok(h && Array.isArray(h.slates) && Array.isArray(h.nights) && Array.isArray(h.poisonings), 'seed ' + seed + ': the verdict carries it');
+    const traitors = o.roles.filter(r => r.role === 'traitor').map(r => r.name).sort();
+    eq(h.traitors.slice().sort(), traitors, 'seed ' + seed + ': the Traitors, by name');
+    if (h.poisonings.some(p => p.target)) withPoison++;
+    for (const sl of h.slates) ok(sl.votes.every(v => typeof v.voter === 'string' && typeof v.target === 'string'), 'slates by name');
+    for (const c of h.closest) ok(traitors.indexOf(c.traitor) >= 0, 'closest is about a Traitor');
+  }
+  ok(games > 20, 'enough whole games: ' + games);
+  ok(withPoison > 5, 'and poisonings in them: ' + withPoison);
+});
+
 if (require.main === module) H.report();

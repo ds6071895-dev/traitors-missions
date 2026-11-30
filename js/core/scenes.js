@@ -45,7 +45,7 @@ const Scenes = (() => {
   /* Letterbox up means a ceremony is on: a slate, a body, a name, a
      colour. The AIs read it as "the room is not yours" (see
      AIDirector's claudiaBusy), so they never chat across one. */
-  let barsOn = false;
+  let barsOn = false, cardWait = 0;
   const Cine = {
     get barsOn() { return barsOn; },
     on(v = true) {
@@ -63,7 +63,11 @@ const Scenes = (() => {
     card(spec) {
       cache();
       if (!dom.card) return;
+      clearTimeout(cardWait); cardWait = 0;
       if (!spec) { dom.card.classList.remove('on'); return; }
+      // a title is still up in the middle of the screen: the card comes in as it goes
+      const busy = typeof Titles !== 'undefined' && Titles.busyMs ? Titles.busyMs() : 0;
+      if (busy > 0) { cardWait = setTimeout(() => { cardWait = 0; Cine.card(spec); }, busy); return; }
       dom.card.className = 'cine-card' + (spec.tone ? ' t-' + spec.tone : '') + (spec.cls ? ' ' + spec.cls : '');
       // restart its entrance even when the last card had the same tone
       void dom.card.offsetWidth;
@@ -308,6 +312,45 @@ const Scenes = (() => {
     }
   });
 
+  /* The room, holding its breath. A long silence with nothing in it at
+     all sounds like the sound has broken; the show's silences have the
+     room in them — a low hum, the fire, and a heart going. This is that,
+     on the effects bus, so it carries on while the band is cut. `secs`
+     is how long; it fades in over the first half-second and out at the
+     end, and the heart speeds up a little as it goes. */
+  AudioBus.define('held-breath', (ctx, dest, o = {}) => {
+    const t = ctx.currentTime, len = Math.max(0.6, Math.min(8, o.secs || 1.5));
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(1, t + 0.45);
+    out.gain.setValueAtTime(1, t + len - 0.25);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    out.connect(dest);
+    // the room: a very low hum with a little air on it
+    const hum = ctx.createOscillator();
+    hum.type = 'sine'; hum.frequency.value = 46;
+    const hg = ctx.createGain(); hg.gain.value = 0.05;
+    hum.connect(hg); hg.connect(out);
+    hum.start(t); hum.stop(t + len + 0.05);
+    // the heart: lub-dub, starting just under once a second
+    let at = t + 0.25, gap = 0.95;
+    while (at < t + len - 0.2) {
+      for (const [dt, f, v] of [[0, 62, 0.34], [0.17, 54, 0.22]]) {
+        const o1 = ctx.createOscillator(), g = ctx.createGain();
+        o1.type = 'sine';
+        o1.frequency.setValueAtTime(f * 1.6, at + dt);
+        o1.frequency.exponentialRampToValueAtTime(f, at + dt + 0.05);
+        g.gain.setValueAtTime(0.0001, at + dt);
+        g.gain.exponentialRampToValueAtTime(v, at + dt + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dt + 0.2);
+        o1.connect(g); g.connect(out);
+        o1.start(at + dt); o1.stop(at + dt + 0.25);
+      }
+      at += gap; gap = Math.max(0.62, gap * 0.93);
+    }
+    return { stop() { try { out.gain.cancelScheduledValues(ctx.currentTime); out.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.05); } catch (e) {} } };
+  });
+
   /* ---------------- the big beat ----------------
      A name, a body, a colour. Each of them used to be announced with a
      long wait, which is not the same thing as drama: drama is the band
@@ -335,7 +378,8 @@ const Scenes = (() => {
         stage.setCinematic(true, shot || null, { speed: o.speed || 2.2, cut: !!o.cut, push: o.push });
       }
       if (music && music.silence && o.silent !== false) music.silence(true);
-      return wait(o.hold != null ? o.hold : 0.6);
+      const hold = o.hold != null ? o.hold : 0.6;
+      return o.tone === 'room' ? Drama.still(hold) : wait(hold);
     },
     hit(stage, music, sting, o = {}) {
       if (music && sting && music.stinger) music.stinger(sting);
@@ -353,8 +397,39 @@ const Scenes = (() => {
       }
       if (typeof Input !== 'undefined' && Input.haptic) Input.haptic(o.haptic || 30);
     },
+    /* A silence of `secs`, with the room in it (see 'held-breath'), as
+       a wait. What a long breath before an answer is made of; a short
+       one (under ~0.8 s) is better left completely dry. */
+    still(secs, o = {}) {
+      if (!(secs > 0)) return Promise.resolve();
+      if (o.tone !== false && secs >= 0.8 && typeof AudioBus !== 'undefined') AudioBus.play('held-breath', { secs });
+      return wait(secs);
+    },
+    /* The faces: a cut to each of `ids` in turn, `each` seconds apiece,
+       with an optional reaction on each. Only staging — it never says
+       anything about who anybody is, so the pick must not either.
+       `alive` is asked between faces; once it says no, it stops. */
+    async faces(stage, ids, o = {}) {
+      const each = o.each != null ? o.each : 0.7;
+      const acts = o.acts || null;
+      for (let i = 0; i < (ids || []).length; i++) {
+        if (o.alive && !o.alive()) return false;
+        const id = ids[i];
+        Drama.shot(stage, 'on:' + id, { cut: true, push: o.push != null ? o.push : 0.12, speed: o.speed || 0.5 });
+        if (acts && stage && stage.act) stage.act(id, acts[i % acts.length]);
+        if (typeof Input !== 'undefined' && Input.haptic) Input.haptic(14);
+        await wait(each);
+      }
+      return !(o.alive && !o.alive());
+    },
     shot(stage, shot, o = {}) {
-      if (stage && stage.setShot) stage.setShot(shot, { speed: o.speed || 1.6, cut: !!o.cut, push: o.push });
+      if (!stage || !stage.setShot) return;
+      const go = () => stage.setShot(shot, { speed: o.speed || 1.6, cut: !!o.cut, push: o.push });
+      /* A cut is a film's beat: with the recorded score playing, a hard
+         cut waits for the next beat if it is under a quarter-second away.
+         Staging only — nothing a rule waits on goes through here. */
+      const d = o.cut && typeof Titles !== 'undefined' ? Titles.untilBeat('beat', 0.25) : null;
+      if (d != null && d > 0.02) setTimeout(go, Math.round(d * 1000)); else go();
     },
     /* The long breath before an answer, which `hush` is the short one
        of: the bars and the dark edges as before, the camera if asked

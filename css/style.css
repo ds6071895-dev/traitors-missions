@@ -1250,7 +1250,7 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
   line-height:1; color:var(--gold); text-shadow:0 0 40px rgba(242,193,78,.35);
 }
 .cc-sub{margin-top:12px; font-size:13.5px; line-height:1.65; color:#cfe0f2}
-.cc-sub:empty{display:none}
+.cc-sub:empty, .cc-kicker:empty{display:none}
 
 .cine-card.t-traitor{border-color:rgba(216,30,64,.55)}
 .cine-card.t-traitor .cc-title{color:#ff5470; text-shadow:0 0 46px rgba(216,30,64,.6)}
@@ -1262,14 +1262,15 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
 .cine-card.t-shield .cc-title{color:#cfe6ff; text-shadow:0 0 44px rgba(120,180,255,.7)}
 .cine-card.t-wise .cc-title{color:#ffd877; text-shadow:0 0 50px rgba(242,193,78,.75), 0 0 12px rgba(255,236,170,.5)}
 /* A slate turned at the round table: chalk on slate, in a wooden frame.
-   It sits in the lower third, so the face the camera is on stays in the
-   shot, and it arrives face down — the wooden back — and is flipped over:
+   It sits up under the top bar, so the face the camera is on stays in the
+   shot and Claudia's subtitle (she reads every slate out) is never
+   written over it, and it arrives face down — the wooden back — and is flipped over:
    a puff of chalk dust, then the name is written across it and struck
    under. Each slate burns a little hotter than the last (heat-0…3). */
 .cine-card.t-slate{
   --wood:repeating-linear-gradient(97deg,#5a3c22 0 7px,#6b4a2b 7px 15px,#4f341d 15px 19px,#674627 19px 30px);
   --chalkboard:radial-gradient(ellipse at 30% 20%,rgba(255,255,255,.07),transparent 55%),linear-gradient(160deg,#2b3236,#1b2023 60%,#22292c);
-  top:auto; bottom:max(8vh, calc(env(safe-area-inset-bottom) + 72px)); width:min(470px, 86vw);
+  top:calc(7.5vh + 18px + env(safe-area-inset-top)); bottom:auto; width:min(470px, 86vw);
   padding:16px 24px 22px; border-radius:6px; border:9px solid #6b4a2b; background:var(--chalkboard);
   box-shadow:0 0 0 2px #3a2614, 0 18px 50px rgba(0,0,0,.6); transform:translate(-50%,0); overflow:visible}
 .cine-card.t-slate.on{opacity:1; transform:translate(-50%,0); animation:slate-flip .66s cubic-bezier(.2,.9,.3,1.2) both}
@@ -3870,3 +3871,84 @@ body:not(.touch) #mute-btn[data-kbd]::after{
   .cg-ledger{background:repeating-linear-gradient(#f4ecd8 0 21px, #c9d6e8 21px 22px), #f4ecd8}
   .cg-wheel{width:min(130px, 40dvh)} .cg-shaft{min-height:120px}
 }
+
+/* ---------------- titles.js: the film's lettering ----------------
+   A title slammed on the downbeat, the cast as lower thirds over the
+   opening, and an end-credits roll on the verdict. Above the interlude
+   (z 89), like a film title over its establishing shot. */
+#title-slam{position:fixed; inset:0; z-index:92; pointer-events:none; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; text-align:center; opacity:0; color:var(--paper)}
+#title-slam.on{opacity:1; animation:ts-slam .55s cubic-bezier(.12,.9,.2,1) both}
+#title-slam.off{opacity:0; transition:opacity .7s ease-in}
+#title-slam .ts-kicker{font-size:clamp(11px,1.4vw,15px); letter-spacing:.42em; text-transform:uppercase;
+  color:var(--gold); margin-bottom:.6em; text-shadow:0 2px 12px rgba(0,0,0,.8)}
+#title-slam .ts-title{font-family:'Cinzel', var(--display); font-weight:800; font-size:clamp(40px,9vw,120px);
+  letter-spacing:.14em; line-height:1; text-shadow:0 6px 40px rgba(0,0,0,.85), 0 0 60px rgba(242,193,78,.25)}
+#title-slam .ts-sub{margin-top:.9em; font-size:clamp(12px,1.6vw,17px); letter-spacing:.08em; color:rgba(238,244,251,.8);
+  text-shadow:0 2px 10px rgba(0,0,0,.9)}
+#title-slam.blood .ts-title{color:#ffd9d9; text-shadow:0 6px 40px rgba(0,0,0,.85), 0 0 70px rgba(220,20,40,.45)}
+@keyframes ts-slam{
+  0%{opacity:0; transform:scale(1.55); filter:blur(14px)}
+  35%{opacity:1; transform:scale(.97); filter:blur(0)}
+  55%{transform:scale(1.015) translateY(1px)}
+  100%{opacity:1; transform:scale(1)}
+}
+#title-cast{position:fixed; left:max(24px,6vw); bottom:max(70px,14vh); z-index:91; pointer-events:none;
+  opacity:0; color:var(--paper)}
+#title-cast.on{animation:tc-in 1.15s ease-out both}
+#title-cast.off{opacity:0; transition:opacity .5s}
+#title-cast .tc-kicker{font-size:11px; letter-spacing:.38em; text-transform:uppercase; color:var(--gold);
+  margin-bottom:6px; text-shadow:0 2px 8px rgba(0,0,0,.85)}
+#title-cast .tc-name{font-family:'Cinzel', var(--display); font-weight:700; font-size:clamp(24px,4.2vw,52px);
+  letter-spacing:.12em; text-transform:uppercase; text-shadow:0 4px 24px rgba(0,0,0,.9)}
+@keyframes tc-in{
+  0%{opacity:0; transform:translateX(-18px); letter-spacing:.3em}
+  18%{opacity:1; transform:none; letter-spacing:.12em}
+  82%{opacity:1}
+  100%{opacity:0}
+}
+.verdict-credits{position:relative; height:clamp(120px,22vh,200px); overflow:hidden; margin:0 auto 18px;
+  width:min(440px,100%); text-align:center;
+  -webkit-mask-image:linear-gradient(transparent, #000 18%, #000 82%, transparent);
+          mask-image:linear-gradient(transparent, #000 18%, #000 82%, transparent)}
+.verdict-credits .cr-roll{animation:cr-roll 20s linear .6s both}
+.verdict-credits .cr-head{font-family:'Cinzel', var(--display); font-size:20px; letter-spacing:.3em; color:var(--gold);
+  margin:8px 0 14px}
+.verdict-credits .cr-group{font-size:10px; letter-spacing:.38em; text-transform:uppercase; color:var(--muted, #9fb0c4);
+  margin:16px 0 6px}
+.verdict-credits .cr-group.traitor{color:#ff8a8a}
+.verdict-credits .cr-group.faithful{color:#9fd0ff}
+.verdict-credits .cr-row{display:flex; justify-content:center; gap:12px; font-size:14px; line-height:1.9}
+.verdict-credits .cr-name{font-weight:800; letter-spacing:.06em; text-transform:uppercase}
+.verdict-credits .cr-fate{color:rgba(238,244,251,.7)}
+.verdict-credits .cr-end{font-family:'Cinzel', var(--display); font-size:22px; letter-spacing:.4em; margin:26px 0 8px}
+@keyframes cr-roll{from{transform:translateY(clamp(120px,22vh,200px))} to{transform:translateY(calc(-100% + clamp(120px,22vh,200px)))}}
+@media (prefers-reduced-motion: reduce){
+  #title-slam.on{animation:none}
+  .verdict-credits .cr-roll{animation:none}
+  .verdict-credits{height:auto; -webkit-mask-image:none; mask-image:none}
+}
+
+/* ---------------- history-replay.js: what really happened ----------------
+   A card at a time over the verdict's music, before the panel. Above the
+   titles (z 92), below the system toasts. */
+#history-replay{position:fixed; inset:0; z-index:93; display:none; align-items:center; justify-content:center;
+  padding:16px; background:radial-gradient(ellipse at 50% 45%, rgba(10,14,22,.82), rgba(3,5,9,.96)); color:var(--paper)}
+#history-replay.on{display:flex; animation:hr-fade .6s ease-out both}
+#history-replay.off{display:none}
+#history-replay .hr-card{max-width:min(640px,100%); text-align:center; opacity:0}
+#history-replay .hr-card.in{animation:ts-slam .55s cubic-bezier(.12,.9,.2,1) both}
+#history-replay .hr-kicker{font-size:clamp(11px,1.4vw,14px); letter-spacing:.38em; text-transform:uppercase;
+  color:var(--gold); margin-bottom:.7em}
+#history-replay .hr-title{font-family:'Cinzel', var(--display); font-weight:800; font-size:clamp(28px,6.5vw,72px);
+  letter-spacing:.1em; line-height:1.05; overflow-wrap:anywhere; text-shadow:0 6px 40px rgba(0,0,0,.85)}
+#history-replay .hr-card.traitor .hr-title{color:#ffd0d0; text-shadow:0 6px 40px rgba(0,0,0,.85), 0 0 60px rgba(220,20,40,.4)}
+#history-replay .hr-card.faithful .hr-title{color:#d4ffe6; text-shadow:0 6px 40px rgba(0,0,0,.85), 0 0 60px rgba(92,255,160,.3)}
+#history-replay .hr-card.wise .hr-title{color:#ffe7a8}
+#history-replay .hr-lines{margin-top:1.1em; font-size:clamp(14px,1.9vw,18px); line-height:1.6; color:rgba(238,244,251,.88)}
+#history-replay .hr-lines p{margin:.2em 0}
+#history-replay .hr-card.chalk .hr-lines{font-family:'Cinzel', var(--display); letter-spacing:.06em;
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:2px 18px}
+#history-replay .hr-skip{position:absolute; right:max(16px,env(safe-area-inset-right)); bottom:max(16px,env(safe-area-inset-bottom))}
+@keyframes hr-fade{from{opacity:0} to{opacity:1}}
+@media (prefers-reduced-motion: reduce){ #history-replay .hr-card.in{animation:none; opacity:1} #history-replay.on{animation:none} }

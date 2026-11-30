@@ -229,6 +229,7 @@ const Show = (() => {
         const s = Session.state;
         if (!s || s.phase !== 'verdict' || !s.outcome) return;
         if (Screens.current === 'verdict') return;
+        if (typeof HistoryReplay !== 'undefined' && HistoryReplay.playing) { tick(); return; }
         const talking = typeof Voice !== 'undefined' && Voice.speaking;
         quiet = talking ? 0 : quiet + 1;
         if (quiet < GUARD_QUIET) { tick(); return; }
@@ -240,8 +241,25 @@ const Show = (() => {
     tick();
   }
 
+  /* Before the panel: what really happened, once a game (see
+     history-replay.js). The panel waits for it, or for a skip. */
+  let replayed = null;
   function showVerdict(o) {
     clearTimeout(verdictGuard);
+    const st0 = Session.state || {};
+    const key = String(st0.startedAt || '') + ':' + String(st0.seed || '');
+    if (o && o.history && typeof HistoryReplay !== 'undefined' && replayed !== key) {
+      replayed = key;
+      Scenes.Cine.bars(false);
+      Scenes.Cine.card(null);
+      const V0 = Music.verdictCue(o);
+      Music.sectionAll(V0.credits, { at: 'bar', glide: 3 });
+      const me0 = (st0.players || []).find(p => p.local);
+      HistoryReplay.play(o.history, { you: me0 && me0.name, seed: st0.seed })
+        .catch(() => {})
+        .then(() => { if (running) showVerdict(o); });
+      return;
+    }
     const el = (id) => document.getElementById(id);
     const won = !!o.won;
     // the fire keeps burning behind this, but the letterbox has done its
@@ -286,6 +304,24 @@ const Show = (() => {
                                            : p.out === 'left' ? 'left — £0' : 'banished — £0'))}</span>`
            + '</div>';
     }).join('');
+
+    /* The end credits: the same cards, as a film tells them — each
+       name, what they were, and how it ended for them. All of it is
+       face up on the panel above already. */
+    if (typeof Titles !== 'undefined' && el('verdict-credits')) {
+      const st = Session.state || {};
+      const when = (list, id) => { const x = (list || []).find(b => b.id === id); return x ? (x.day | 0) + 1 : null; };
+      Titles.credits(el('verdict-credits'), o.roles.map(p => {
+        const you = !!(me && p.id === me.id);
+        const n = when(p.out === 'murdered' ? st.murdered : st.banished, p.id);
+        const fate = p.winner ? 'won ' + U.money(p.payout)
+          : p.out === 'murdered' ? 'murdered' + (n ? ' on night ' + n : '')
+          : p.out === 'exposed' ? 'exposed' + (n ? ' on day ' + n : '')
+          : p.out === 'banished' ? 'banished' + (n ? ' on day ' + n : '')
+          : p.out === 'left' ? 'left the castle' : 'survived';
+        return { name: you ? 'You' : p.name, role: p.role, fate };
+      }));
+    }
 
     el('verdict-pot').textContent = U.money(o.pot);
     el('verdict-banked').textContent = won ? '+' + U.money(o.banked) : 'lost';

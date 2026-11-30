@@ -148,6 +148,11 @@ const Session = (() => {
       clue: null,                  // { day, to, safeId } — a twist's word in one Faithful's ear
       clueKnown: {},               // playerId -> { day, safeId }: what they were told, for good
       sealed: {},                  // playerId -> targetId, on a day the slates stay sealed
+      /* What really happened, kept on the host for the end and never in
+         a snapshot: each night's choice, each poisoning, every slate, the
+         Wise One, and what the AIs were privately thinking. It leaves
+         only inside the outcome, once every card is face up. */
+      history: { nights: [], poisonings: [], slates: [], wise: null, thoughts: [] },
       veiled: {},                  // playerId -> role, for a banishment the room was not told
     };
   }
@@ -745,6 +750,7 @@ const Session = (() => {
     const pick = secret.wisePick && pool.find(p => p.id === secret.wisePick.targetId);
     const chosen = pick || (pool.length ? pool[rngFor(SALT.wise, state.seed).int(0, pool.length - 1)] : null);
     secret.wise = chosen ? chosen.id : null;
+    if (chosen) secret.history.wise = { id: chosen.id, by: pick && secret.wisePick ? secret.wisePick.by : null };
     secret.wisePick = null;
     state.wise.done = true;
     if (chosen) GameState.logEvent('wise', 'The Traitors chose a Wise One', {});
@@ -1102,6 +1108,11 @@ const Session = (() => {
     const sh = isTwist('noShield') ? null : shieldLeader();
     state.shield = sh ? Object.assign({ day: state.day }, sh) : null;
     secret.victim = secret.poison ? secret.poison.target : null;
+    if (secret.poison || secret.carrier) {
+      secret.history.poisonings.push({ day: state.day, carrier: secret.carrier || (secret.poison && secret.poison.by) || null,
+        target: secret.poison ? secret.poison.target : null,
+        shield: !!(sh && secret.poison && secret.poison.target === sh.id) });
+    }
     // the shield holds for tonight: the poison is in them, and it does not take
     if (sh && secret.victim === sh.id) {
       secret.victim = null;
@@ -1208,7 +1219,7 @@ const Session = (() => {
     if (secret.victim && (playerById(secret.victim) || {}).alive) secret.fate[secret.victim] = 'murdered';
     else secret.victim = null;
     setPhase('night', true);
-    if (!choose && !recruit) secret.resolvedAt = Date.now();
+    if (!choose && !recruit) { secret.resolvedAt = Date.now(); noteNight(true); }
     armNight();
     emit('private');
     return true;
@@ -1275,8 +1286,15 @@ const Session = (() => {
     resolveNight();
   }
 
+  function noteNight(alone) {
+    const picks = {};
+    for (const k of Object.keys(secret.picks || {})) picks[k] = Object.assign({}, secret.picks[k]);
+    secret.history.nights.push({ day: state.day, alone: !!alone, picks, carrier: secret.carrier || null,
+      offer: secret.offer ? { targetId: secret.offer.targetId, answer: secret.offer.answer } : null });
+  }
   function resolveNight() {
     secret.resolvedAt = Date.now();
+    noteNight(false);
     emit('private');
     armNight();
     nightTick();
@@ -1924,6 +1942,7 @@ const Session = (() => {
       counts[t] = (counts[t] || 0) + (p.id === heavy ? 2 : 1);
       wrote[p.id] = t;
     }
+    secret.history.slates.push({ day: state.day, kind: f.kind, round: f.nameRound | 0, wrote: Object.assign({}, wrote) });
     if (f.sealed) secret.sealed = {};
     if (heavy) f.heavy = heavy;
     /* The Wise One has spoken, and the count is only for the record. */
@@ -2080,6 +2099,45 @@ const Session = (() => {
 
   /* ---------------- the verdict ---------------- */
 
+  /* The history, for the end: names rather than ids, and who got there
+     first — the first Faithful to write each Traitor's name. */
+  function historyOut() {
+    const h = secret.history;
+    const nm = (id) => { const p = id && playerById(id); return p ? p.name : null; };
+    const role = (id) => { const p = playerById(id); return p ? roleOfSeat(p.seat) : 'faithful'; };
+    const closest = [];
+    for (const p of state.players) {
+      if (role(p.id) !== 'traitor') continue;
+      for (const sl of h.slates) {
+        const by = Object.keys(sl.wrote).filter(v => sl.wrote[v] === p.id && role(v) !== 'traitor')
+          .map(playerById).filter(Boolean).sort((a, b) => a.seat - b.seat);
+        if (by.length) { closest.push({ traitor: p.name, by: by[0].name, day: sl.day }); break; }
+      }
+    }
+    return {
+      traitors: state.players.filter(p => role(p.id) === 'traitor').map(p => p.name),
+      nights: h.nights.map(n => ({ day: n.day, alone: n.alone, carrier: nm(n.carrier),
+        offer: n.offer ? { name: nm(n.offer.targetId), accepted: n.offer.answer === true } : null,
+        split: Object.keys(n.picks).length > 1 && new Set(Object.values(n.picks).map(x => x.kind + ':' + x.targetId)).size > 1 })),
+      poisonings: h.poisonings.map(x => ({ day: x.day, by: nm(x.carrier), target: nm(x.target), shield: x.shield })),
+      slates: h.slates.map(x => ({ day: x.day, kind: x.kind, round: x.round,
+        votes: Object.keys(x.wrote).map(v => ({ voter: nm(v), target: nm(x.wrote[v]) })).filter(v => v.voter && v.target) })),
+      wise: h.wise ? { name: nm(h.wise.id), by: nm(h.wise.by) } : null,
+      thoughts: h.thoughts.slice(-80).map(t => ({ day: t.day, name: nm(t.id), text: t.text })),
+      closest,
+    };
+  }
+
+  /* What an AI was privately thinking at the end of a day (the host's AI
+     director writes these). Kept for the end, never shown before it. */
+  function recordThought(id, text) {
+    if (!state || !playerById(id) || !text) return false;
+    const t = secret.history.thoughts;
+    t.push({ day: state.day, id, text: String(text).slice(0, 220) });
+    if (t.length > 200) t.splice(0, t.length - 200);
+    return true;
+  }
+
   function personalizeOutcome(outcome, playerId, sourceState) {
     if (!outcome) return outcome;
     const card = (outcome.roles || []).find(p => p.id === playerId);
@@ -2141,6 +2199,7 @@ const Session = (() => {
                                        out: p.out || null,
                                        winner: winnerIds.has(p.id),
                                        payout: payoutById.get(p.id) || 0 })),
+      history: historyOut(),
     };
     state.outcome = personalizeOutcome(publicOutcome, me && me.id, state);
     state.finale.stage = 'over';
@@ -2151,7 +2210,7 @@ const Session = (() => {
   }
 
   return {
-    startParty, adopt, setMyRole, setPrivate, abandon, dispatch, on,
+    startParty, adopt, setMyRole, setPrivate, abandon, dispatch, on, recordThought,
     myRole, myPrivate, alive, playerById, shieldLeader,
     get isHost() { return mode === 'host'; },
     get mode() { return mode; },

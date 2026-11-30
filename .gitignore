@@ -3,3 +3,8 @@
 .dev.vars*
 .env*
 node_modules/
+
+# music generation scratch (scripts/music-gen)
+scripts/music-gen/.venv/
+scripts/music-gen/out/
+__pycache__/

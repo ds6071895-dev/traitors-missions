@@ -1328,4 +1328,248 @@ test('a sentence already being spoken runs on through a change of scene', () => 
   ok(W.speaking.has('m'), 'and not talked off it either');
 });
 
+section('ai — voting fairly (humans and AIs alike)');
+
+test('fallback voting ignores unrevealed slates and casual mentions, so AIs can vote for the human', () => {
+  const W = world({ phase: 'table', n: 5, random: [0.01] }); // Ana (p1), Bo (p2), Morag (m), Fergus (f), Isla (i)
+  // Lots of casual questions/greetings naming AIs, and Ana already wrote Morag on her secret slate
+  W.say('p1', 'Morag, who do you think is the traitor?');
+  W.step(1.5); W.reply('m', 'Fergus, who are you voting for?');
+  W.step(1.5); W.reply('f', 'Isla, did you see who poisoned anyone?');
+  W.step(1.5); W.reply('i', 'Not sure yet, Morag.');
+  const sent = [];
+  W.ctx.Net.send = (m) => sent.push(m);
+  const s = W.ctx.Session.state;
+  // Ana has already cast her secret slate for Morag; nobody has accused Morag or Fergus
+  s.finale = { stage: 'name', names: { p1: 'm' }, votes: {}, round: 0, nameRound: 0 };
+  // Random = 0.01 picks index 0 of the unranked equal pool (p1 = Ana) for every bot whose partner isn't Ana
+  W.step(25);
+  const votes = sent.filter(m => m.type === 'name');
+  ok(votes.length >= 3, 'all living bots voted: ' + votes.length);
+  ok(votes.some(v => v.targetId === 'p1'), 'AIs vote for the human instead of copying Ana’s secret slate onto Morag');
+  ok(!votes.every(v => v.targetId === 'm'), 'bots do not pile onto Morag from questions and secret slates');
+});
+
+test('second-person accusations against a human count toward the vote, while opinion questions do not accuse the addressee', () => {
+  const W = world({ phase: 'table', n: 5, random: [0.5] });
+  const s = W.ctx.Session.state;
+  s.floor = { all: true, done: false, ready: [] };
+  // Ana asks Fergus a question (must NOT count as accusing Fergus)
+  W.say('p1', 'Fergus, who are you voting for?');
+  W.step(1.5);
+  eq(W.asked[0].id, 'f');
+  // Fergus replies in second person, accusing Ana without repeating her name
+  W.reply('f', "I don't trust you at all — your story doesn't add up and I'm voting for you.");
+  // Isla also accuses Ana by name
+  W.say('p1', 'Isla, what do you reckon?');
+  W.step(1.5);
+  W.reply('i', 'Honestly, Ana is lying and hiding something.');
+  const sent = [];
+  W.ctx.Net.send = (m) => sent.push(m);
+  s.floor.done = true;
+  s.finale = { stage: 'name', names: {}, votes: {}, round: 0, nameRound: 0 };
+  W.step(25);
+  const byBot = new Map(sent.filter(m => m.type === 'name').map(m => [m.playerId, m.targetId]));
+  // Any bot that isn't Ana's Traitor partner should vote for Ana (p1), not Fergus
+  const nonPartners = ['m', 'f', 'i'].filter(id => (W.ctx.Session.privateView(id).partners || []).indexOf('p1') < 0);
+  ok(nonPartners.length >= 2, 'at least two bots are not partnered with Ana');
+  ok(nonPartners.every(id => byBot.get(id) === 'p1'), 'AIs vote for Ana when suspicion points at her: ' + JSON.stringify([...byBot]));
+});
+
+test('silent ballots ask every bot concurrently (muted) and wait for Claudia before starting the deadline', () => {
+  const W = world({ phase: 'table' });
+  const sent = [];
+  W.ctx.Net.send = (m) => sent.push(m);
+  const s = W.ctx.Session.state;
+  W.ctx.Voice.speaking = true;
+  s.finale = { stage: 'name', names: {}, votes: {}, round: 0, nameRound: 0 };
+  // Claudia speaks for 18 seconds (longer than VOTE_DEADLINE = 16s)
+  W.step(18);
+  eq(W.asked.filter(a => /Time to vote/.test(a.text)).length, 0, 'nobody is asked while Claudia speaks');
+  eq(sent.filter(m => m.type === 'name').length, 0, 'deadline does not fire into fallback while Claudia is still talking');
+  W.ctx.Voice.speaking = false;
+  // After Claudia finishes + AFTER_CLAUDIA_MS (3.5s) + staggered slots (4 * 0.7s), all 4 bots are asked concurrently without needing done events
+  W.step(8);
+  const ballotAsks = W.asked.filter(a => /Time to vote/.test(a.text));
+  eq(ballotAsks.length, 4, 'all four bots are asked concurrently without blocking behind speaking');
+  ok(ballotAsks.every(a => a.muted), 'ballot asks are muted so slates are never spoken aloud');
+  // Stray post-vote text during a silent ballot is dropped, not leaked to captions
+  W.emit('text', { id: 'm', text: 'I am writing down Ana.' });
+  eq(sent.filter(m => m.type === 'cue' && m.id === 'm').length, 0, 'silent ballot text never leaks to captions');
+  // Calling vote_banish with the human’s name works
+  W.emit('tool', { id: 'm', calls: [{ callId: 'c1', name: 'vote_banish', arguments: '{"name":"Ana"}' }] });
+  const vote = sent.find(m => m.type === 'name' && m.playerId === 'm');
+  ok(vote && vote.targetId === 'p1', 'vote_banish casts the slate for the human');
+});
+
+section('ai — grudges, their word, and why they voted');
+
+test('a slate with your name on it goes in the record, and in the read', () => {
+  const W = world();
+  const st = W.ctx.Session.state;
+  W.net({ type: 'nameReveal', playerId: 'p1', targetId: 'i' });
+  st.phase = 'table';
+  W.say('p2', 'Morag, you seem fine to me, I trust you.');
+  W.step(25);
+  const p = W.prompts.filter(x => x.id === 'i').slice(-1)[0].text;
+  ok(/Day 1: votes: Ana→Isla; Ana wrote YOUR name/.test(p), 'the record says whose slate had your name');
+  ok(/Ana [+][\d.]+ \([^)]*wrote YOUR name on day 1/.test(p), 'and the read holds it against them');
+  ok(/YOUR WORD/.test(p), 'every voice is told whom it has stood up for');
+});
+
+test('Claudia asks an AI why, and it answers about the name on its slate', () => {
+  const W = world();
+  const st = W.ctx.Session.state;
+  st.phase = 'table';
+  st.finale = Object.assign(st.finale || {}, { kind: 'table', stage: 'names', nameQueue: ['m', 'f'], names: { m: 'p2', f: 'p1' } });
+  st.floor = { playerId: 'm', endsAt: Date.now() + 8000, seconds: 8, done: false };
+  W.step(3);
+  const q = W.asked.filter(a => a.id === 'm').map(a => a.text).join('\n');
+  ok(/Claudia has just read out your slate: you wrote Bo/.test(q), 'the cue names the slate: ' + q.slice(0, 160));
+  ok(!/Make your case in two sentences/.test(q), 'not the fire speech');
+});
+
+test('an ally who writes your name is called out at the next table', () => {
+  const W = world();
+  W.say('p1', 'Isla, want to work together?');
+  W.step(2);
+  W.reply('i', 'Go on then.');
+  W.net({ type: 'nameReveal', playerId: 'p1', targetId: 'i' });
+  const st = W.ctx.Session.state;
+  st.day = 1; st.phase = 'table';
+  st.floor = { playerId: 'i', endsAt: Date.now() + 8000, seconds: 8, done: false };
+  W.step(3);
+  const q = W.asked.filter(a => a.id === 'i').map(a => a.text).join('\n');
+  ok(/Ana was your ally — and wrote YOUR name/.test(q), 'the betrayed AI is told to call it out');
+});
+
+test('whoever stood up for a Traitor is made to answer for it', () => {
+  const W = world();
+  const st = W.ctx.Session.state;
+  W.say('p1', 'Fergus, what do you make of Bo?');
+  W.step(2);
+  W.reply('f', 'I trust Bo completely. Bo is innocent.');
+  W.net({ type: 'reveal', playerId: 'p2', name: 'Bo', role: 'traitor', table: true });
+  st.banished.push({ id: 'p2', name: 'Bo', day: 0, role: 'traitor' });
+  st.players.find(p => p.id === 'p2').alive = false;
+  st.day = 1; st.phase = 'table';
+  st.floor = { playerId: 'f', endsAt: Date.now() + 8000, seconds: 8, done: false };
+  W.step(3);
+  const q = W.asked.filter(a => a.id === 'f').map(a => a.text).join('\n');
+  ok(/You stood up for Bo — and Bo was a TRAITOR/.test(q), 'Fergus owns it: ' + q.slice(-200));
+});
+
+test('an AI Traitor told to go after somebody argues for a more dangerous name — once', () => {
+  const W = world({ phase: 'tasks' });
+  const st = W.ctx.Session.state;
+  const basePrivate = W.ctx.Session.privateView.bind(W.ctx.Session);
+  W.ctx.Session.privateView = (id) => Object.assign({}, basePrivate(id),
+    id === 'p1' || id === 'm' ? { role: 'traitor', partners: [id === 'p1' ? 'm' : 'p1'] } : { role: 'faithful', partners: [] });
+  let chat = null;
+  W.ctx.TraitorChat = { on(fn) { chat = fn; return () => {}; }, postFor() { return true; } };
+  W.ctx.AIDirector.stop();
+  W.ctx.AIDirector.start();
+  // Isla voted out Struan, who was a Traitor: she is the one getting it right
+  W.net({ type: 'nameReveal', playerId: 'i', targetId: 's' });
+  st.banished.push({ id: 's', name: 'Struan', day: 0, role: 'traitor' });
+  st.players.find(p => p.id === 's').alive = false;
+  st.day = 1;
+  chat({ id: 'p1', text: 'Morag, poison Fergus today' });
+  W.step(3);
+  const first = W.asked.filter(a => a.id === 'm').slice(-1)[0];
+  ok(first && /you think Isla is far more dangerous/.test(first.text), 'pushes back with Isla: ' + (first && first.text.slice(0, 300)));
+  W.reply('m', 'Isla is the danger.');
+  W.step(2);
+  chat({ id: 'p1', text: 'No, poison Fergus. Do it.' });
+  W.step(3);
+  const second = W.asked.filter(a => a.id === 'm').slice(-1)[0];
+  ok(second !== first && /Agree clearly/.test(second.text), 'said again, it goes along');
+});
+
+test('an AI Traitor who voted out its partner explains itself in the chat next day', () => {
+  const W = world({ phase: 'table', n: 6 });
+  const st = W.ctx.Session.state;
+  const basePrivate = W.ctx.Session.privateView.bind(W.ctx.Session);
+  const traitors = ['p1', 'm', 'f'];
+  W.ctx.Session.privateView = (id) => Object.assign({}, basePrivate(id),
+    traitors.indexOf(id) >= 0 ? { role: 'traitor', partners: traitors.filter(x => x !== id) } : { role: 'faithful', partners: [] });
+  W.ctx.TraitorChat = { on() { return () => {}; }, postFor() { return true; } };
+  W.ctx.AIDirector.stop();
+  W.ctx.AIDirector.start();
+  W.net({ type: 'nameReveal', playerId: 'm', targetId: 'f' });
+  st.players.find(p => p.id === 'f').alive = false;
+  st.day = 1; st.phase = 'tasks';
+  W.step(25);
+  const q = W.asked.filter(a => a.id === 'm').map(a => a.text).join('\n');
+  ok(/You wrote Fergus's name at the round table — a fellow Traitor/.test(q), 'Morag explains: ' + q.slice(0, 200));
+});
+
+test('walk in on two AIs talking quietly, and they stop — once, and only on your screen', () => {
+  const W = world({ n: 4 });
+  W.phase = 'tasks';
+  const sent = [];
+  W.ctx.Net.send = (m) => sent.push(m);
+  W.ctx.CastleBots = { running: true, company: () => null, canApproach: () => false };
+  const N = W.ctx.CastleNet;
+  N.start('d0');
+  N.publish('p1', 0, -22, 0);        // Ana in the turret
+  N.publish('p2', 16, 13.5, 0);      // Bo in the corridor
+  N.publish('m', -16, 7, 0); N.publish('f', -15, 7.5, 0);   // two AIs, heads together in the great hall
+  W.step(40);
+  eq(sent.filter(m => m.type === 'cue' && m.set === 'huddleHush').length, 0, 'nobody walked in yet');
+  N.publish('p1', -14, 6, 0);        // Ana walks into the hall
+  W.step(2);
+  const hush = sent.filter(m => m.type === 'cue' && m.set === 'huddleHush');
+  eq(hush.length, 1, 'they stop');
+  eq([hush[0].vars.a, hush[0].vars.c].sort(), ['f', 'm'], 'the two of them');
+  eq(hush[0].vars.to, 'p1', 'and it is Ana who saw it');
+  W.step(5);
+  eq(sent.filter(m => m.type === 'cue' && m.set === 'huddleHush').length, 1, 'once');
+});
+
+section('ai — one voice at a time');
+
+function watchHush(W) {
+  const hushed = [];
+  const AI = W.ctx.AI, was = AI.hush;
+  AI.hush = (id, on) => { hushed.push(id); was(id, on); };
+  return hushed;
+}
+
+test('an AI voice that starts without holding the turn is cut off at once', () => {
+  const W = world({ random: [0.9] });
+  const hushed = watchHush(W);
+  W.say('p1', 'This castle is huge');
+  W.step(1.5);
+  eq(W.asked.length, 1);
+  const holder = W.asked[0].id;
+  W.emit('speaking', { id: holder });
+  const stray = ['m', 'f', 'i', 's'].find(id => id !== holder);
+  W.emit('speaking', { id: stray });          // the tail of an abandoned line
+  ok(hushed.includes(stray), 'the stray voice is hushed');
+  ok(!hushed.includes(holder), 'the one with the turn talks on');
+});
+
+test('a turn that runs out of time is hushed as it is freed, never left talking', () => {
+  const W = world({ random: [0.9] });
+  const hushed = watchHush(W);
+  W.say('p1', 'This castle is huge');
+  W.step(1.5);
+  const holder = W.asked[0].id;
+  W.step(30);                                 // never voiced, never done
+  ok(hushed.includes(holder), 'the slot is not freed with the voice still running');
+});
+
+test('a slow reply already being heard is timed from its first word, not chopped', () => {
+  const W = world({ random: [0.9] });
+  const hushed = watchHush(W);
+  W.say('p1', 'This castle is huge');
+  W.step(1.5);
+  const holder = W.asked[0].id;
+  W.step(20);                                 // a long think
+  W.emit('speaking', { id: holder });
+  W.step(10);                                 // 30 s since asked, 10 s of audio
+  ok(!hushed.includes(holder), 'still talking');
+});
+
 H.report();

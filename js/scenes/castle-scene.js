@@ -13,6 +13,8 @@
 ------------------------------------------------------------------ */
 // how long each person has to say why they wrote the name they wrote
 const WHY_SECONDS = 10;
+// an AI's answer is one or two sentences: it does not need the whole ten
+const BOT_WHY_SECONDS = 8;
 
 class CastleScene {
 
@@ -419,14 +421,21 @@ class CastleScene {
       }], this);
       if (!this._alive) return;
       /* Then Claudia turns to them: why? Up to ten seconds, theirs alone,
-         and they can finish early. The AIs are not asked. */
-      if (!voter.bot && voter.alive) {
+         and they can finish early. Everybody is asked, the AIs too (they
+         get a shorter turn: one or two sentences). On the last slate the
+         camera ends on the face of the one it was about. */
+      if (voter.alive) {
         Scenes.Drama.shot(this.stage, 'on:' + voter.id, { cut: true, push: 0.06, speed: 0.4 });
         // she asks the voter about the name on their slate — by name, even when it is yours
-        await Scenes.run([{ line: { text: (voter.local ? 'You' : voter.name) + '. Why ' + target.name + '?' }, hold: 0.1 }], this);
+        await Scenes.run([{ line: { text: (voter.local ? 'You' : voter.name) + '. Why ' + (target.local ? 'you' : target.name) + '?' }, hold: 0.1 }], this);
         if (!this._alive) return;
-        await this._turnFloor(voter.id, WHY_SECONDS);
+        await this._turnFloor(voter.id, voter.bot ? BOT_WHY_SECONDS : WHY_SECONDS);
         if (!this._alive) return;
+        if (last && !target.local) {
+          Scenes.Drama.shot(this.stage, 'on:' + target.id, { cut: true, push: 0.14, speed: 0.35 });
+          await Scenes.Drama.still(1.0);
+          if (!this._alive) return;
+        }
       }
       this._countIn(tally, voter.id, target.id);
       await this._countMoment(tally, counted, said);
@@ -447,10 +456,10 @@ class CastleScene {
      With a big table, the vote is a race. After a slate, if the top two
      are level or a vote apart and the slates still to turn could
      overturn it, Claudia stops and reads the count out — under a build,
-     the room's faces, and a hit as she finishes. Not every slate: three
-     times a ballot at most, never two running unless the lead changed
-     hands. Every screen counts the same slates, so every screen stops
-     at the same one. */
+     the room's faces, and a hit as she finishes. Once a ballot at most,
+     and only once half the slates are turned: any more often and it
+     stopped being a moment. Every screen counts the same slates, so
+     every screen stops at the same one. */
   _slateWeight(voterId) {
     const s = Session.state, f = s.finale || {};
     const heavy = f.kind === 'table' && typeof Twists !== 'undefined' && Twists.has(s, 'heavy')
@@ -461,13 +470,12 @@ class CastleScene {
     tally.set(targetId, (tally.get(targetId) || 0) + this._slateWeight(voterId));
   }
   static countMoment(tally, left, said, alive, counted) {
-    if (alive < 6 || said < 3 || left < 1 || counted.n >= 3) return null;
+    if (alive < 6 || said < 3 || left < 1 || said < left || counted.n >= 1) return null;
     const rows = [...tally.entries()].filter(r => r[1] > 0).sort((a, b) => b[1] - a[1]);
     if (rows.length < 2) return null;
     const gap = rows[0][1] - rows[1][1];
     if (gap > 1 || gap > left) return null;
     const key = rows.filter(r => r[1] === rows[0][1]).map(r => r[0]).sort().join(',');
-    if (said - counted.last < 2 && key === counted.key) return null;
     return { rows, gap, left, key };
   }
   async _countMoment(tally, counted, said) {
@@ -505,13 +513,9 @@ class CastleScene {
     await Scenes.run([{ line: { text }, hold: 0.2 }], this);
     if (!this._alive) { if (build) build.cancel(); return; }
     // the faces of whoever is in it, one breath each
-    for (const r of top.slice(0, 2)) {
-      const p = Session.playerById(r[0]);
-      if (!p || p.local) continue;
-      Scenes.Drama.shot(this.stage, 'on:' + p.id, { cut: true, push: 0.1, speed: 0.5 });
-      await this._sleep(0.7);
-      if (!this._alive) { if (build) build.cancel(); return; }
-    }
+    const faces = top.slice(0, 2).map(r => Session.playerById(r[0])).filter(p => p && !p.local).map(p => p.id);
+    await Scenes.Drama.faces(this.stage, faces, { each: 0.7, push: 0.1, alive: () => this._alive });
+    if (!this._alive) { if (build) build.cancel(); return; }
     if (build) {
       const wait = build.release('slate-turn', { n: said + 2 });
       if (wait) await Scenes.wait(wait);
@@ -676,14 +680,9 @@ class CastleScene {
     const faces = Session.alive().filter(p => !p.local && p.id !== voter.id);
     const pickFaces = [target, table].filter(p => p && !p.local && p.id !== voter.id);
     for (const p of faces) if (pickFaces.length < 3 && pickFaces.indexOf(p) < 0) pickFaces.push(p);
-    for (let i = 0; i < pickFaces.length; i++) {
-      const p = pickFaces[i];
-      Scenes.Drama.shot(st, 'on:' + p.id, { cut: true, push: 0.12, speed: 0.5 });
-      if (st && st.act) st.act(p.id, ['gasp', 'handsFace', 'leanBack'][i % 3]);
-      if (typeof Input !== 'undefined' && Input.haptic) Input.haptic(18);
-      await this._sleep(0.8);
-      if (gone()) return;
-    }
+    await Scenes.Drama.faces(st, pickFaces.map(p => p.id), { each: 0.8, push: 0.12,
+      acts: ['gasp', 'handsFace', 'leanBack'], alive: () => !gone() });
+    if (gone()) return;
     Scenes.Drama.shot(st, 'on:' + voter.id, { cut: true, push: 0.16, speed: 0.4 });
     await this._say(this._setFor('overruleName', voter), { name: voter.name }, null);
     if (gone()) return;
@@ -768,8 +767,8 @@ class CastleScene {
   }
 
   // the same, after the breath that ends a build
-  async _strike(role, playerId, after, build) {
-    const out = await Reveal.strike({ role, stage: this.stage, music: this.music, after, playerId, build,
+  async _strike(role, playerId, after, build, extra = {}) {
+    const out = await Reveal.strike({ role, stage: this.stage, music: this.music, after, playerId, build, ring: extra.ring,
                                       alive: () => this._alive && !!this.stage });
     if (!this._alive) return;
     this._embers = out.embers;
