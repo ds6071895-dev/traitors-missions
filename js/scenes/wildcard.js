@@ -12,7 +12,7 @@
                      null. Every screen has the same state, so every
                      screen finds the same one (the test reads it).
      play(scene, w)  staged like a vote: the band builds, the bars come
-                     in, WILD CARD lands on a hit, then the camera finds
+                     in, the twist's name lands on a hit, then the camera finds
                      whoever turned it and Claudia says what happened.
 
    A castle's draw (`f.lot`) is its own ceremony (tie-draw.js) and is
@@ -126,7 +126,7 @@ const Wildcard = (() => {
     if (wait) await Scenes.wait(wait);
     if (!alive()) return;
     Scenes.Drama.hit(st, null, null, { shake: 0.85, flash: 'rgba(255,190,60,.75)', haptic: 110 });
-    Scenes.Cine.card({ kicker: 'WILD CARD', title: w.title, tone: 'bad', cls: 'last heat-3', sub: w.sub });
+    Scenes.Cine.card({ kicker: '', title: w.title, tone: 'bad', cls: 'last heat-3', sub: w.sub });
     if (st && st.act && target) st.act(target.id, 'gasp');
     await Scenes.wait(2.2);
     if (!alive()) return;

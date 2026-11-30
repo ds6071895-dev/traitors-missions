@@ -1250,7 +1250,7 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
   line-height:1; color:var(--gold); text-shadow:0 0 40px rgba(242,193,78,.35);
 }
 .cc-sub{margin-top:12px; font-size:13.5px; line-height:1.65; color:#cfe0f2}
-.cc-sub:empty{display:none}
+.cc-sub:empty, .cc-kicker:empty{display:none}
 
 .cine-card.t-traitor{border-color:rgba(216,30,64,.55)}
 .cine-card.t-traitor .cc-title{color:#ff5470; text-shadow:0 0 46px rgba(216,30,64,.6)}
@@ -1262,14 +1262,15 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
 .cine-card.t-shield .cc-title{color:#cfe6ff; text-shadow:0 0 44px rgba(120,180,255,.7)}
 .cine-card.t-wise .cc-title{color:#ffd877; text-shadow:0 0 50px rgba(242,193,78,.75), 0 0 12px rgba(255,236,170,.5)}
 /* A slate turned at the round table: chalk on slate, in a wooden frame.
-   It sits in the lower third, so the face the camera is on stays in the
-   shot, and it arrives face down — the wooden back — and is flipped over:
+   It sits up under the top bar, so the face the camera is on stays in the
+   shot and Claudia's subtitle (she reads every slate out) is never
+   written over it, and it arrives face down — the wooden back — and is flipped over:
    a puff of chalk dust, then the name is written across it and struck
    under. Each slate burns a little hotter than the last (heat-0…3). */
 .cine-card.t-slate{
   --wood:repeating-linear-gradient(97deg,#5a3c22 0 7px,#6b4a2b 7px 15px,#4f341d 15px 19px,#674627 19px 30px);
   --chalkboard:radial-gradient(ellipse at 30% 20%,rgba(255,255,255,.07),transparent 55%),linear-gradient(160deg,#2b3236,#1b2023 60%,#22292c);
-  top:auto; bottom:max(8vh, calc(env(safe-area-inset-bottom) + 72px)); width:min(470px, 86vw);
+  top:calc(7.5vh + 18px + env(safe-area-inset-top)); bottom:auto; width:min(470px, 86vw);
   padding:16px 24px 22px; border-radius:6px; border:9px solid #6b4a2b; background:var(--chalkboard);
   box-shadow:0 0 0 2px #3a2614, 0 18px 50px rgba(0,0,0,.6); transform:translate(-50%,0); overflow:visible}
 .cine-card.t-slate.on{opacity:1; transform:translate(-50%,0); animation:slate-flip .66s cubic-bezier(.2,.9,.3,1.2) both}

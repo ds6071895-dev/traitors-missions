@@ -456,10 +456,10 @@ class CastleScene {
      With a big table, the vote is a race. After a slate, if the top two
      are level or a vote apart and the slates still to turn could
      overturn it, Claudia stops and reads the count out — under a build,
-     the room's faces, and a hit as she finishes. Not every slate: three
-     times a ballot at most, never two running unless the lead changed
-     hands. Every screen counts the same slates, so every screen stops
-     at the same one. */
+     the room's faces, and a hit as she finishes. Once a ballot at most,
+     and only once half the slates are turned: any more often and it
+     stopped being a moment. Every screen counts the same slates, so
+     every screen stops at the same one. */
   _slateWeight(voterId) {
     const s = Session.state, f = s.finale || {};
     const heavy = f.kind === 'table' && typeof Twists !== 'undefined' && Twists.has(s, 'heavy')
@@ -470,13 +470,12 @@ class CastleScene {
     tally.set(targetId, (tally.get(targetId) || 0) + this._slateWeight(voterId));
   }
   static countMoment(tally, left, said, alive, counted) {
-    if (alive < 6 || said < 3 || left < 1 || counted.n >= 3) return null;
+    if (alive < 6 || said < 3 || left < 1 || said < left || counted.n >= 1) return null;
     const rows = [...tally.entries()].filter(r => r[1] > 0).sort((a, b) => b[1] - a[1]);
     if (rows.length < 2) return null;
     const gap = rows[0][1] - rows[1][1];
     if (gap > 1 || gap > left) return null;
     const key = rows.filter(r => r[1] === rows[0][1]).map(r => r[0]).sort().join(',');
-    if (said - counted.last < 2 && key === counted.key) return null;
     return { rows, gap, left, key };
   }
   async _countMoment(tally, counted, said) {
