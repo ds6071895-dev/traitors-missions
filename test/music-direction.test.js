@@ -63,7 +63,7 @@ test('release is a breath of nothing, then the hit and the new section together'
   const at = ac.currentTime;
   const wait = b.release('reveal-traitor', { then: 'banishTraitor' });
   const T = at + wait;
-  ok(wait > 1.2 && wait < 2.2, 'the breath is ' + wait);
+  ok(wait > 1.2 && wait < 2.6, 'the breath is ' + wait);
   ok(!b.live && s._build === null, 'the build is over');
   eq(oldPre.gain.value, 0, 'everything that was sounding is cut');
   eq(oldSend.gain.value, 0, 'and its reverb send with it');

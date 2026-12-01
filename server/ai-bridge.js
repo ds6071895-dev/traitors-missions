@@ -280,7 +280,11 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
             /* The tail of a turn that was cut short: its audio was dropped,
                and it must not report "done" for whatever is asked next. */
             if (agent.hushed) { agent.audioDone = false; agent.speaking = false; settle(s, agent); break; }
-            agent.muted = false;
+            /* A written turn stays muted until the next turn is asked
+               for, not only until this audio ends: a reply that calls a
+               tool speaks again after the tool answers, and that second
+               half used to come out loud — the Traitors' chat, read out
+               to the room. */
             agent.audioDone = true; flushDone(s, agent); break;
           case 'FunctionCallRequest':
             say(s, { op: 'tool', id, calls: (m.functions || []).slice(0, 4).map(f => ({

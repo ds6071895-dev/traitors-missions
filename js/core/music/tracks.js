@@ -35,6 +35,7 @@ const MusicTracks = (() => {
   const TALK_DUCK = 0.28;      // as music.js: the most the band may sit at while somebody talks
   const SILENCE_MAX = 9;
   const CODA_MAX = 12;
+  const STOP_MIN = 2.6;        // seconds: the shortest a scene's band may take to go
   const HOLD_MAX = 14;         // as music/build.js
   const ROTATE_AFTER = 2;      // loops of one bed before the pool moves on
   const DANGER_MIN = 10;       // seconds between the castle's own changes of bed
@@ -49,7 +50,11 @@ const MusicTracks = (() => {
   const lite = () => !!(typeof AudioBus !== 'undefined' && AudioBus.lite && AudioBus.lite());
   // seconds of a build kept either side of its impact once decoded
   const PRE = () => (lite() ? 11 : 14);
-  const POST = () => (lite() ? 6 : 9);
+  const POST = () => (lite() ? 8 : 12);
+  // a reveal's own track is the music of the moment after it: keep most of it
+  const HIT_KEEP = () => (lite() ? 26 : 44);
+  const EDGE_OUT = 3.0;        // seconds a cropped buffer fades out over, so it never stops dead
+  const EDGE_IN = 0.08;        // and in, where it was cut out of the middle of a bar
   const CACHE = () => (lite() ? 6 : 10);
 
   const ctxNow = () => (AudioBus.ctx ? AudioBus.ctx.currentTime : 0);
@@ -109,14 +114,30 @@ const MusicTracks = (() => {
     const sr = full.sampleRate;
     const hit = m.hitAt != null ? m.hitAt : 0;
     const a = m.kind === 'hit' ? Math.max(0, hit - 0.05) : Math.max(0, hit - PRE());
-    const b = Math.min(full.duration, (m.kind === 'hit' ? hit + 16 : hit + POST()));
+    const b = Math.min(full.duration, (m.kind === 'hit' ? hit + HIT_KEEP() : hit + POST()));
     const n = Math.max(1, Math.floor((b - a) * sr));
     if (a <= 0.001 && n >= full.length - 1) return { buf: full, off0: 0 };
     const out = ctx.createBuffer(full.numberOfChannels, n, sr);
     for (let c = 0; c < full.numberOfChannels; c++) {
       out.getChannelData(c).set(full.getChannelData(c).subarray(Math.floor(a * sr), Math.floor(a * sr) + n));
     }
+    fadeEdges(out, a > 0.001 && m.kind !== 'hit', b < full.duration - 0.01);
     return { buf: out, off0: a };
+  }
+
+  /* A crop ends wherever the arithmetic said, usually mid-phrase: the
+     last seconds are faded (an equal-power curve, so it sounds like the
+     band letting go, not a fader), and a crop that starts mid-bar gets a
+     few milliseconds in so it does not click. */
+  function fadeEdges(buf, fin, fout) {
+    const sr = buf.sampleRate, n = buf.length;
+    const nOut = fout ? Math.min(n, Math.floor(EDGE_OUT * sr)) : 0;
+    const nIn = fin ? Math.min(n - nOut, Math.floor(EDGE_IN * sr)) : 0;
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = 0; i < nIn; i++) d[i] *= Math.sin((i / nIn) * Math.PI / 2);
+      for (let i = 0; i < nOut; i++) d[n - 1 - i] *= Math.sin((i / nOut) * Math.PI / 2);
+    }
   }
 
   function decode(id) {
@@ -255,6 +276,34 @@ const MusicTracks = (() => {
     return m.hitAt != null ? m.hitAt - 0.03 : m.duration;
   }
 
+  /* A bed's phrase lines (every fourth downbeat inside its loop, where
+     music starts) with how loud the eight bars after each one are, from
+     the manifest's energy curve (dB, a value every half second or so). */
+  const PHR = new Map();
+  function phrasesOf(id) {
+    if (PHR.has(id)) return PHR.get(id);
+    const m = meta(id);
+    let out = [];
+    if (m && m.loopStart != null && m.downbeats && m.downbeats.length) {
+      const bars = m.downbeats.filter(b => b >= m.loopStart && b < m.loopEnd - 8);
+      const E = Array.isArray(m.energy) ? m.energy : null;
+      const hop = E && E.length ? m.duration / E.length : 0;
+      const spanSecs = 8 * 4 * 60 / (m.bpm || 120);
+      out = bars.filter((_, i) => i % 4 === 0).map((t) => {
+        let e = 0;
+        if (hop > 0) {
+          const a = Math.floor(t / hop), b = Math.min(E.length, Math.max(a + 1, Math.floor((t + spanSecs) / hop)));
+          let sum = 0, k = 0;
+          for (let i = a; i < b; i++) if (isFinite(E[i])) { sum += Math.pow(10, E[i] / 10); k++; }
+          e = k ? 10 * Math.log10(sum / k) : 0;
+        }
+        return { t, e };
+      });
+    }
+    PHR.set(id, out);
+    return out;
+  }
+
   class TrackScore {
     constructor(cueName, opts = {}) {
       this.ctx = AudioBus.ctx;
@@ -353,7 +402,7 @@ const MusicTracks = (() => {
       const c = this.ctx, t = c.currentTime;
       this.out.gain.cancelScheduledValues(t);
       this.out.gain.setValueAtTime(EPS, t);
-      this.out.gain.linearRampToValueAtTime(this.level, t + 1.2);
+      this.out.gain.linearRampToValueAtTime(this.level, t + 2.2);
       const clock = typeof Music !== 'undefined' && Music.clock;
       this.timer = clock ? clock.add(() => this._pump()) : (() => { const iv = setInterval(() => this._pump(), 60); return () => clearInterval(iv); })();
       this._enter(this.secName, { at: 'now', glide: 0.6 });
@@ -400,8 +449,9 @@ const MusicTracks = (() => {
         if (!this.bed && !this._pending && this._lastBed) this._queue(this._lastBed.id, this._lastBed.pool, 0, 1.2);
         return;
       }
+      const wasDuck = this._keepDuck;
       this._keepDuck = 1;
-      this._bedLevel(1, 0.6);
+      this._bedLevel(1, wasDuck < 0.9 ? 2 : 0.6);
       // a score made by hand may not have this section's beds: borrow one of the cue's
       const id = this._pick(e.bed) || this._anyBed();
       if (!id) return;
@@ -412,8 +462,10 @@ const MusicTracks = (() => {
       if (o.at !== 'now' && this.bed) at = this.nextBeat(o.at === 'beat' ? 'beat' : 'bar');
       // a hit still ringing has the floor; the bed comes in under its tail
       if (this._hitUntil > at) at = this._hitUntil - 0.6;
-      const glide = clamp(o.glide != null ? o.glide : 1.5, 0.25, 3.5);
-      this._queue(id, e.bed, at - now, this.bed ? glide : Math.min(glide, 0.8), this._partOf(id));
+      const glide = clamp(o.glide != null ? o.glide : 1.5, 0.25, 4);
+      // a hit still ringing goes as the new bed arrives, not on top of it
+      if (this._hits.length) this._fadeHits(at, Math.max(glide, 1.5) + 0.5);
+      this._queue(id, e.bed, at - now, this.bed ? glide : Math.min(glide, 1.2), this._partOf(id));
     }
 
     /* One song, several parts. With only a few songs made, the same bed
@@ -421,16 +473,30 @@ const MusicTracks = (() => {
        different bar line of its loop each time (chosen by the score's
        variant and the section, so everybody in the room hears the same)
        makes it sound like another part of the film rather than a repeat. */
-    _partOf(id) {
+    /* And the right part of it for the moment: each section says what
+       it wants (`part` in the map) — 'intro' is the top of the song, its
+       quiet opening; 'calm' a low phrase under talk; 'drive' the loudest
+       stretch; anything else, any phrase. The phrases are ranked by how
+       loud the song really is over the next eight bars (the manifest's
+       energy curve), not by guessing from where they are. */
+    _partOf(id, part) {
       const m = meta(id);
-      if (!m || m.loopStart == null || !m.downbeats || !m.downbeats.length) return 0;
-      const n = (this.variant | 0) + this.names.indexOf(this.secName) * 3 + (this.cueName.length | 0);
-      if (n % 4 === 0) return 0;                       // a quarter of the time, the top of the song
-      const bars = m.downbeats.filter(b => b >= m.loopStart && b < m.loopEnd - 8);
-      if (!bars.length) return 0;
-      // phrase lines only (every fourth bar), so it starts where music starts
-      const phrases = bars.filter((_, i) => i % 4 === 0);
-      return phrases[(n * 7) % phrases.length];
+      if (!m) return 0;
+      const want = part || (this.map[this.secName] && this.map[this.secName].part) || 'any';
+      if (want === 'intro') return 0;
+      const P = phrasesOf(id);
+      if (!P.length) return 0;
+      const n = Math.abs((this.variant | 0) + this.names.indexOf(this.secName) * 3 + (this.cueName.length | 0));
+      if (want === 'any') {
+        if (n % 4 === 0) return 0;                     // a quarter of the time, the top of the song
+        // never the quietest phrase of all for a scene that just wants music
+        const pool = P.length > 3 ? P.slice().sort((x, y) => x.e - y.e).slice(1) : P;
+        return pool[(n * 7) % pool.length].t;
+      }
+      const ranked = P.slice().sort((x, y) => x.e - y.e);
+      const third = Math.max(1, Math.ceil(ranked.length / 3));
+      const pool = want === 'calm' ? ranked.slice(0, third) : ranked.slice(-third);
+      return pool[n % pool.length].t;
     }
 
     _queue(id, pool, delay, fade, offset) {
@@ -540,17 +606,41 @@ const MusicTracks = (() => {
     }
 
     // true silence; the bed keeps its place underneath, like the synth's clock
-    silence(on = true) {
+    /* `fade`: how long the band takes to go (or come back). Going is
+       never a chop — half a second unless the scene asks — and coming
+       back after a held silence is a swell, not a switch; a stinger
+       landing on the silence asks for 0 so its attack is its own. */
+    silence(on = true, fade) {
       if (!this.ok) return;
       const t = this.ctx.currentTime;
       if (!on && !this.silent && t < this._holdUntil) return;
+      if (!!on === this.silent && fade == null) return;
       this.silent = !!on;
       this._silentAt = t;
       const g = this.out.gain;
       g.cancelScheduledValues(t);
       g.setValueAtTime(Math.max(EPS, g.value), t);
-      if (on) g.exponentialRampToValueAtTime(EPS, t + 0.06);
-      else if (!this.paused) g.linearRampToValueAtTime(this.level, t + 0.012);
+      if (on) g.exponentialRampToValueAtTime(EPS, t + Math.max(0.03, fade != null ? fade : 0.5));
+      else if (!this.paused) g.linearRampToValueAtTime(this.level, t + Math.max(0.012, fade != null ? fade : 1.2));
+    }
+
+    /* The band sits back to `k` of itself over `secs` and stays there:
+       under a walk out, a held look, anything that wants the music
+       present but out of the way. 1 brings it back. */
+    soften(k = 0.35, secs = 2.5) {
+      if (!this.ok) return;
+      this._keepDuck = clamp(k, 0.02, 1);
+      this._bedLevel(this._keepDuck, secs);
+      const t = this.ctx.currentTime;
+      for (const H of this._hits) {
+        if (H.fading) continue;          // already on its way out: leave its fade alone
+        try {
+          const g = H.g.gain;
+          g.cancelScheduledValues(t);
+          g.setValueAtTime(Math.max(EPS, g.value), t);
+          g.linearRampToValueAtTime(Math.max(EPS, (H.level || 1) * this._keepDuck), t + secs);
+        } catch (e) {}
+      }
     }
 
     speakerDuck(on) {
@@ -579,7 +669,7 @@ const MusicTracks = (() => {
       const at = Math.max(this.ctx.currentTime + 0.005, T);
       src.start(at, from);
       const tail = Math.max(0, e.buf.duration - from);
-      const H = { src, g, end: at + tail };
+      const H = { src, g, end: at + tail, level: g.gain.value };
       this._hits.push(H);
       src.onended = () => { this._hits = this._hits.filter(x => x !== H); try { g.disconnect(); } catch (x) {} };
       this._hitUntil = Math.max(this._hitUntil, at + Math.min(tail, 4.5));
@@ -588,8 +678,16 @@ const MusicTracks = (() => {
         b.cancelScheduledValues(at - 0.001 > this.ctx.currentTime ? this.ctx.currentTime : at);
         b.setValueAtTime(Math.max(EPS, b.value), Math.max(this.ctx.currentTime, at - 0.03));
         b.linearRampToValueAtTime(Math.max(EPS, o.duck * k), at + 0.04);
-        b.setValueAtTime(Math.max(EPS, o.duck * k), at + Math.min(tail, 3));
-        b.linearRampToValueAtTime(k, at + Math.min(tail, 3) + 2);
+        const hold = Math.min(tail, 3.5);
+        b.setValueAtTime(Math.max(EPS, o.duck * k), at + hold);
+        b.linearRampToValueAtTime(k, at + hold + 2.5);
+        // and the hit gives the floor back as the bed returns: one band at a time
+        if (tail > hold + 0.5) {
+          H.fading = true;
+          g.gain.setValueAtTime(g.gain.value, at + hold);
+          g.gain.exponentialRampToValueAtTime(EPS, at + hold + 2.5);
+          src.stop(at + hold + 2.6);
+        }
       }
       return tail;
     }
@@ -601,6 +699,22 @@ const MusicTracks = (() => {
       g.setValueAtTime(Math.max(EPS, g.value), t);
       g.linearRampToValueAtTime(Math.max(EPS, base * k), t + 0.05);
       g.linearRampToValueAtTime(base, t + 0.7);
+    }
+
+    // let what is ringing go over `secs` from audio time `at` (a crossfade, not a cut)
+    _fadeHits(at, secs) {
+      const now = this.ctx.currentTime, t = Math.max(now, at);
+      for (const H of this._hits) {
+        H.fading = true;
+        try {
+          const g = H.g.gain;
+          g.cancelScheduledValues(t);
+          g.setValueAtTime(Math.max(EPS, t > now + 0.01 ? (H.level || 1) * Math.min(1, this._keepDuck) : g.value), t);
+          g.exponentialRampToValueAtTime(EPS, t + Math.max(0.05, secs));
+          H.src.stop(t + Math.max(0.05, secs) + 0.05);
+        } catch (e) {}
+      }
+      this._hitUntil = Math.min(this._hitUntil, t + secs * 0.5);
     }
 
     _cutHits(fade) {
@@ -621,18 +735,22 @@ const MusicTracks = (() => {
       if (!this.ok) return;
       const s = MusicTrackMap.stingers[kind];
       if (s == null) return;
-      if (this.silent) this.silence(false);
+      if (this.silent) this.silence(false, 0);
       if (!Array.isArray(s) && typeof s === 'object') { if (s.duck < 1) this._breathe(s.duck); return; }
-      const T = o.at === 'bar' ? this.nextBeat('bar') : o.at === 'beat' ? this.nextBeat('beat') : this.ctx.currentTime + 0.01;
-      this._hit(s, T, { duck: 0.3 });
+      /* On the band's beat: asked for, or — when the next beat is close
+         enough that nobody would see the picture wait — anyway. */
+      const now = this.ctx.currentTime;
+      let T = o.at === 'bar' ? this.nextBeat('bar') : o.at === 'beat' ? this.nextBeat('beat') : now + 0.01;
+      if (o.at == null && this.bed && !this.silent) { const nb = this.nextBeat('beat'); if (nb - now < 0.2) T = Math.max(T, nb); }
+      this._hit(s, T, { duck: 0.18 });
     }
 
     /* ---------------- builds ---------------- */
 
     build(o = {}) {
       if (!this.ok) return DEAD;
-      if (this._build) this._build.cancel(0.2);
-      if (this.silent) this.silence(false);
+      if (this._build) this._build.cancel(0.4);
+      if (this.silent) this.silence(false, 0.6);
       if (o.bed && this.map[o.bed]) this.section(o.bed, { at: 'now', glide: 0.3 });
       const shape = o.shape || 'banish';
       const S = (typeof MusicBuild !== 'undefined' && MusicBuild.SHAPES[shape]) || { ramp: 4, breath: 0.4 };
@@ -658,15 +776,22 @@ const MusicTracks = (() => {
         const loopLen = Math.min(top - 0.05, len < 3 ? bar : 2 * bar);
         if (loopLen > 0.3) { src.loop = true; src.loopStart = top - loopLen; src.loopEnd = top; }
         g = c.createGain();
+        // it comes up out of the bed rather than switching on
+        const rise = clamp(len * 0.3, 0.35, 1.4);
         g.gain.setValueAtTime(EPS, now);
-        g.gain.linearRampToValueAtTime(o.gain != null ? Math.min(1.3, o.gain) : 1, startAt + (offset > 0 ? 0.25 : 0.05));
+        g.gain.setValueAtTime(EPS, startAt);
+        g.gain.linearRampToValueAtTime(o.gain != null ? Math.min(1.3, o.gain) : 1, startAt + rise);
         src.connect(g); g.connect(this.fxBus);
         src.start(startAt, offset);
-        // the build takes over from the bed as it climbs
+        /* The build is another recording, in its own tempo and key: two
+           of them at once is two bands arguing. So the bed hands over
+           completely — out under the build's first second or so — and
+           anything still ringing from a hit goes with it. */
         const b = this.bedBus.gain;
         b.cancelScheduledValues(now);
         b.setValueAtTime(Math.max(EPS, b.value), now);
-        b.linearRampToValueAtTime(0.12 * this._keepDuck, now + Math.max(0.4, len * 0.7));
+        b.linearRampToValueAtTime(EPS, startAt + rise + 0.2);
+        this._fadeHits(now, rise + 0.2);
       }
 
       function kill(fade) {
@@ -701,7 +826,7 @@ const MusicTracks = (() => {
         cancel(fade = 0.3) {
           if (dead) return;
           kill(fade);
-          self._bedLevel(self._keepDuck, 0.8);
+          self._bedLevel(self._keepDuck, Math.max(1.6, fade * 2));
         },
       };
       this._build = H;
@@ -717,11 +842,14 @@ const MusicTracks = (() => {
       const c = this.ctx, now = c.currentTime;
       const breath = Math.max(0, o.breath != null ? o.breath : 0.4);
       const T = now + breath + 0.02;
-      if (this._build) { const b = this._build; this._build = null; try { b.cancel(0.04); } catch (e) {} }
-      this._cutHits(0.04);
-      // the bed is cut, not turned down
+      /* Into the breath: the band lets go over the first part of it
+         rather than being chopped (a chop is what a crash sounds like).
+         A breath of nothing gets a fast but still rounded release. */
+      const cut = breath > 0.05 ? clamp(breath * 0.45, 0.12, 0.9) : 0.03;
+      if (this._build) { const b = this._build; this._build = null; try { b.cancel(cut); } catch (e) {} }
+      this._cutHits(cut);
       const was = this.bed;
-      if (was) { deckFade(was.deck, 0.04); this.bed = null; }
+      if (was) { deckFade(was.deck, cut); this.bed = null; }
       this._pending = null;
 
       // which hit answers
@@ -740,7 +868,7 @@ const MusicTracks = (() => {
       this._holdUntil = T;
       g.cancelScheduledValues(now);
       g.setValueAtTime(Math.max(EPS, g.value), now);
-      if (breath > 0.05) { g.linearRampToValueAtTime(EPS, now + 0.04); g.setValueAtTime(EPS, T - 0.004); }
+      if (breath > 0.05) { g.exponentialRampToValueAtTime(EPS, now + cut); g.setValueAtTime(EPS, T - 0.004); }
       g.linearRampToValueAtTime(this.paused ? EPS : this.level, T + 0.01);
       const bb = this.bedBus.gain;
       bb.cancelScheduledValues(now);
@@ -750,14 +878,21 @@ const MusicTracks = (() => {
         const then = o.then && this.map[o.then] ? o.then : null;
         // `ring`: how long the hit is left alone before the band comes back —
         // long after an innocent is sent home, short when a Traitor is caught
-        const ring = o.ring != null ? Math.max(0.02, o.ring) : tail > 0 ? Math.min(3.2, tail * 0.45) : 0.02;
+        // a hit that was not loaded in time leaves nothing to ring: the band is not kept waiting
+        const asked = o.ring != null ? Math.max(0.02, o.ring) : null;
+        const ring = tail > 0 ? (asked != null ? asked : Math.min(3.2, tail * 0.45)) : Math.min(asked != null ? asked : 0.02, 1.2);
+        /* The bed comes back in under the hit, and the hit goes as it
+           arrives: a slow crossfade, so the tail of one recording is
+           never left playing over the start of another. */
+        const xf = tail > 0 ? clamp(tail - ring, 1.2, 4) : (ring > 0.3 ? 1.5 : 0.4);
+        const back = (id, pool, off) => { this._queue(id, pool, T + ring - now, xf, off); if (tail > 0) this._fadeHits(T + ring, xf + 0.6); };
         if (then) {
           this.secName = then;
           const e = this.map[then];
-          if (e.bed) { const id = this._pick(e.bed); if (id) this._queue(id, e.bed, T + ring - now, tail > 0 ? 2 : 0.4); }
-          else if (was) this._queue(was.id, was.pool, T + ring - now, tail > 0 ? 2 : 0.4, this._resumeAt(was.id));
+          if (e.bed) { const id = this._pick(e.bed); if (id) back(id, e.bed, this._partOf(id, e.part)); }
+          else if (was) back(was.id, was.pool, this._resumeAt(was.id));
         } else if (was) {
-          this._queue(was.id, was.pool, T + ring - now, tail > 0 ? 2 : 0.4, this._resumeAt(was.id));
+          back(was.id, was.pool, this._resumeAt(was.id));
         }
       }
       return T - now;
@@ -772,28 +907,34 @@ const MusicTracks = (() => {
       if (!this.ok || this._ended) return 0;
       const now = this.ctx.currentTime;
       const T = this.nextBeat(o.at === 'beat' ? 'beat' : 'bar');
-      const ring = o.ring != null ? o.ring : 2.8;
+      const ring = o.ring != null ? o.ring : 4.5;
       this._ended = T;
       this._pending = null;
       if (this._build) this._build.cancel(0.3);
       const b = this.bedBus.gain;
       b.cancelScheduledValues(now);
       b.setValueAtTime(Math.max(EPS, b.value), T);
-      b.linearRampToValueAtTime(EPS, T + ring * 0.8);
+      b.exponentialRampToValueAtTime(EPS, T + ring * 0.8);
+      this._fadeHits(T, ring * 0.8);
       const lead = T - now;
       setTimeout(() => { if (this._ended === T) this.stop(0.3); }, (lead + ring * 0.85) * 1000);
       return lead;
     }
 
+    /* A scene's end. Whatever the scene asked, a recorded bed is not
+       snapped off: it fades over at least STOP_MIN on an equal-power
+       curve, under whatever the next scene starts. */
     stop(fade = 1.2) {
       if (!this.ok) return;
+      if (this._stopped) return;
+      fade = Math.max(STOP_MIN, fade * 2);
       if (this._live) this._live.delete(this);
       if (this._build) this._build.cancel(Math.min(0.3, fade));
       if (this.timer) { this.timer(); this.timer = null; }
       const t = this.ctx.currentTime, g = this.out.gain;
       g.cancelScheduledValues(t);
       g.setValueAtTime(Math.max(EPS, g.value), t);
-      g.exponentialRampToValueAtTime(EPS, t + Math.max(0.05, fade));
+      g.setTargetAtTime(EPS, t, fade / 4.5);
       const bed = this.bed;
       this.bed = null; this._pending = null;
       setTimeout(() => {
@@ -860,7 +1001,8 @@ const MusicTracks = (() => {
           // a long scene does not hear one track four times: the pool moves on
           const next = others[(b.loops + this.variant) % others.length];
           const nm = meta(next);
-          this._queue(next, b.pool, 0, 2.4, (nm && nm.loopStart) || 0);
+          // the next song's first bar lands on this one's last bar line
+          this._queue(next, b.pool, Math.max(0, m.loopEnd - pos), 2.4, (nm && nm.loopStart) || 0);
         } else {
           // round again: the same track from the top of its loop, a beat's crossfade
           const left = Math.max(0, m.loopEnd - pos);

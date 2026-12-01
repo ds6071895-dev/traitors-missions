@@ -11,6 +11,10 @@
      { keep: true }   whatever is playing carries on (the build or the
                       next section does the work)
      { keep: true, duck: k }  carries on, sitting at k of its level
+     part: 'intro' | 'calm' | 'drive'   which part of the song suits the
+                      moment: its quiet opening, a low phrase to talk
+                      over, or its loudest stretch (ranked from the
+                      manifest's energy curve). Left out: any phrase.
    stingers[name]
      'id'             a hit track, played from its impact
      'id@'            the impact of a build track, played as a hit
@@ -39,46 +43,46 @@ const MusicTrackMap = (() => {
 
   const sections = {
     title: {
-      gate: { bed: ['title-1', 'title-2', 'title-3'] },
-      gate2: { bed: ['title-2', 'title-3', 'title-1'] },
-      gate3: { bed: ['title-3', 'title-1', 'title-2'] },
+      gate: { bed: ['title-1', 'title-2', 'title-3'], part: 'intro' },
+      gate2: { bed: ['title-2', 'title-3', 'title-1'], part: 'intro' },
+      gate3: { bed: ['title-3', 'title-1', 'title-2'], part: 'intro' },
       anthem: KEEP, anthem2: KEEP, anthem3: KEEP,
     },
     ceremony: {
-      title: { bed: ['title-3', 'title-1'] },
-      wiseCall: { bed: DANGER },
+      title: { bed: ['title-3', 'title-1'], part: 'drive' },
+      wiseCall: { bed: DANGER, part: 'calm' },
       wiseClock: KEEP,
       wiseRise: KEEP,
-      wiseReveal: { bed: ['title-3', 'title-1'] },
+      wiseReveal: { bed: ['title-3', 'title-1'], part: 'drive' },
     },
     tasks: {
       work: { bed: WORK }, workHunt: { bed: WORK }, workReel: { bed: WORK },
       workHeist: { bed: WORK }, workPipes: { bed: WORK },
-      bell: { bed: DANGER }, bellHunt: { bed: DANGER }, bellHeist: { bed: DANGER },
-      bellPipes: { bed: DANGER }, bellReel: { bed: DANGER },
+      bell: { bed: DANGER, part: 'drive' }, bellHunt: { bed: DANGER, part: 'drive' }, bellHeist: { bed: DANGER, part: 'drive' },
+      bellPipes: { bed: DANGER, part: 'drive' }, bellReel: { bed: DANGER, part: 'drive' },
       twist: KEEP,
     },
     roundtable: {
-      gather: { bed: ['debate-1', 'breakfast-2'] },
-      debate: { bed: DEBATE }, debateClock: { bed: DEBATE },
-      slate: { bed: ['danger-2', 'danger-1', 'debate-1'] },
-      reveal: { bed: ['danger-1', 'danger-2', 'debate-1'] },
+      gather: { bed: ['debate-1', 'breakfast-2'], part: 'intro' },
+      debate: { bed: DEBATE, part: 'calm' }, debateClock: { bed: DEBATE, part: 'calm' },
+      slate: { bed: ['danger-2', 'danger-1', 'debate-1'], part: 'calm' },
+      reveal: { bed: ['danger-1', 'danger-2', 'debate-1'], part: 'calm' },
       lastWords: { keep: true, duck: 0.45 },
       drumroll: KEEP,
-      walkout: { bed: LAMENT },
+      walkout: { bed: LAMENT, part: 'intro' },
       overruleRise: KEEP,
-      overrule: { bed: ['title-3', 'title-1'] },
-      banishTraitor: { bed: ['title-1', 'title-3'] },
-      banishFaithful: { bed: LAMENT },
+      overrule: { bed: ['title-3', 'title-1'], part: 'drive' },
+      banishTraitor: { bed: ['title-1', 'title-3'], part: 'drive' },
+      banishFaithful: { bed: LAMENT, part: 'intro' },
     },
     murder: {
       nightfall: { bed: NIGHT }, nightGlass: { bed: NIGHT }, nightBells: { bed: NIGHT },
-      conclave: { bed: ['night-1', 'night-3', 'night-2'] },
-      deed: { bed: ['night-3', 'night-1'] },
-      dawn: { bed: ['breakfast-1', 'breakfast-2'] },
-      breakfast: { bed: ['breakfast-1', 'breakfast-2'] },
-      absence: { bed: LAMENT },
-      saved: { bed: ['breakfast-2', 'breakfast-1'] },
+      conclave: { bed: ['night-1', 'night-3', 'night-2'], part: 'calm' },
+      deed: { bed: ['night-3', 'night-1'], part: 'drive' },
+      dawn: { bed: ['breakfast-1', 'breakfast-2'], part: 'intro' },
+      breakfast: { bed: ['breakfast-1', 'breakfast-2'], part: 'calm' },
+      absence: { bed: LAMENT, part: 'intro' },
+      saved: { bed: ['breakfast-2', 'breakfast-1'], part: 'drive' },
     },
     explore: {
       roam: { bed: ['explore-1', 'explore-2', 'work-2', 'work-1'] },
@@ -86,16 +90,16 @@ const MusicTrackMap = (() => {
       round: { bed: ['explore-1', 'explore-2', 'work-2', 'work-1'] },
     },
     finale: {
-      arrival: { bed: FIRE },
+      arrival: { bed: FIRE, part: 'intro' },
       warn: KEEP, floor: KEEP, ballot: KEEP, names: KEEP,
       pouch: { keep: true, duck: 0.7 }, held: { keep: true, duck: 0.7 },
-      afterTraitor: { bed: ['fire-2', 'fire-1'] },
-      afterFaithful: { bed: ['fire-1', 'fire-2'] },
+      afterTraitor: { bed: ['fire-2', 'fire-1'], part: 'drive' },
+      afterFaithful: { bed: ['fire-1', 'fire-2'], part: 'calm' },
       lastPouches: KEEP, finalBurn: KEEP,
-      verdictWin: { bed: ['win-faithful'] }, verdictWin2: { bed: ['win-faithful'] },
-      verdictLoss: { bed: ['loss-1', ...LAMENT] }, verdictLoss2: { bed: ['loss-1', ...LAMENT] },
-      verdictTraitor: { bed: ['win-traitor'] }, verdictTraitor2: { bed: ['win-traitor'] },
-      creditsWin: { bed: ['credits-1', 'win-faithful'] },
+      verdictWin: { bed: ['win-faithful'], part: 'drive' }, verdictWin2: { bed: ['win-faithful'], part: 'drive' },
+      verdictLoss: { bed: ['loss-1', ...LAMENT], part: 'intro' }, verdictLoss2: { bed: ['loss-1', ...LAMENT], part: 'intro' },
+      verdictTraitor: { bed: ['win-traitor'], part: 'drive' }, verdictTraitor2: { bed: ['win-traitor'], part: 'drive' },
+      creditsWin: { bed: ['credits-1', 'win-faithful'], part: 'intro' },
       creditsLoss: { bed: ['credits-2', 'credits-1', 'win-traitor'] },
       creditsTraitor: { bed: ['credits-2', 'credits-1', 'win-traitor'] },
     },
