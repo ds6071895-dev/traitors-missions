@@ -828,7 +828,7 @@ class FinaleScene {
     if (!this._alive) return this._abort();
 
     // it is allowed to just burn, for a moment
-    await Scenes.wait(1.8);
+    await Scenes.wait(2.6);
     Scenes.Cine.card(null);
     await Scenes.wait(0.3);
     if (!this._alive) return;

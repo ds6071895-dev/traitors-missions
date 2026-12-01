@@ -277,7 +277,7 @@ await atest('a timed build is seeked so its top lands on the second the scene as
   const hit = srcsSince(r.ac, from2)[0];
   ok(hit && hit.buffer === e.buf, 'a release with no answer of its own lands on the build\'s own impact');
   ok(Math.abs(hit.offset - (m.hitAt - e.off0 - 0.004)) < 1e-6, 'from the impact');
-  ok(Math.abs(wait - 0.92) < 1e-9, 'the pouch holds its breath: ' + wait);
+  ok(Math.abs(wait - 1.22) < 1e-9, 'the pouch holds its breath: ' + wait);
   s.stop(0.1);
 });
 
@@ -331,6 +331,9 @@ await atest('a bed loops on its loop points, then the pool moves on', async () =
   ok(Math.abs(s.bed.deck.el.currentTime - (m.loopStart - (m.loopEnd - (m.loopEnd - spb + 0.01)))) < 0.05, 'from the top of the loop');
   s.bed.deck.el.currentTime = m.loopEnd - spb + 0.01;
   r.run([s], 0.1);
+  ok(s._pending && !/work-1/.test(s._pending.id), 'after two loops another work bed is queued');
+  // on this one's last bar line, not a beat early
+  r.run([s], spb);
   ok(!/work-1/.test(s.bed.deck.el.src), 'after two loops another work bed: ' + s.bed.deck.el.src);
   s.stop(0.1);
 });
@@ -408,7 +411,7 @@ test('coda: the bed dies away from its next bar line and the score ends itself',
   r.run([s], 1);
   const lead = s.coda();
   ok(lead >= 0 && lead < 2, 'lead ' + lead);
-  r.run([s], lead + 3);
+  r.run([s], lead + 4.5);
   ok(s._stopped, 'stopped after ringing');
 });
 

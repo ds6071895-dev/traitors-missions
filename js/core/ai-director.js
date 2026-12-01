@@ -402,7 +402,8 @@ const AIDirector = (() => {
     if (!mine.length) return '(nobody has said anything yet)';
     // somebody who has gone since said this while they were still here
     const out = (id) => { const p = Session.playerById(id); return !!p && !p.alive; };
-    return mine.map(l => '[' + (l.who === botId ? l.name + ' (you)' : out(l.who) ? l.name + ', since gone' : l.name) + ']: ' + l.text).join('\n');
+    const who = (l) => (l.who === botId ? l.name + ' (you)' : out(l.who) ? l.name + ', since gone' : l.name);
+    return mine.map(l => '[' + who(l) + (l.chat ? ', TYPED in the secret Traitors\' chat — never said aloud' : '') + ']: ' + l.text).join('\n');
   }
 
   /* What was said to this voice when hardly anybody else could hear —
@@ -922,7 +923,8 @@ const AIDirector = (() => {
       '',
       traitor
         ? 'SECRET: You are a TRAITOR. ' + (partner ? 'Your fellow Traitor is ' + partner + '. Protect them without being obvious. ' : lostPartners(b.id) ? 'Your fellow Traitor ' + lostPartners(b.id) + ' is gone: you are the only Traitor left. ' : 'You are the only Traitor. ')
-          + 'Win by still being in the game at the end. Lie convincingly, steer suspicion onto Faithfuls, never admit it.'
+          + 'Win by still being in the game at the end. Lie convincingly, steer suspicion onto Faithfuls, never admit it. '
+          + 'You talk in two ways: OUT LOUD, which everybody near you hears, and TYPED in the secret Traitors\' chat, which only the Traitors read. Each turn tells you which. Whatever is in the chat (lines marked TYPED) stays there: never say it, quote it or hint at it out loud.'
           + (p ? (p.used ? (beforeBreakfast() ? ' Today the poison went into ' + nameOf(p.target)
                                                + (shieldedTonight(p.target) ? ' — but they won the shield, so it will not kill them.' : ' — they die tonight.')
                                            : ' Yesterday the poison went into ' + nameOf(p.target) + '.') + ' Act as if you know nothing.'
@@ -1057,10 +1059,13 @@ const AIDirector = (() => {
     else { const b = bots.find(x => x.id === id); if (b) AI.prompt(id, promptFor(b)); }
   }
 
-  function note(who, name, text, scope, ears, addressee) {
+  /* `chat`: written in the Traitors' chat, not said. Kept apart in
+     every Traitor's transcript, or the voice reads a typed plan as
+     something said at the table and repeats it out loud. */
+  function note(who, name, text, scope, ears, addressee, chat) {
     const clean = String(text || '').replace(/\s+/g, ' ').trim();
     if (!clean) return;
-    lines.push({ who, name, text: clean.slice(0, 400), t: Date.now(), scope: scope || 'room', ears: ears || null });
+    lines.push({ who, name, text: clean.slice(0, 400), t: Date.now(), scope: scope || 'room', ears: ears || null, chat: !!chat });
     if (lines.length > 200) lines.splice(0, lines.length - 200);
     promptDirty = true;
     if (scope === 'turret' || !Session.playerById(who)) return;
@@ -1177,7 +1182,7 @@ const AIDirector = (() => {
     return turretOrder;
   };
 
-  function turretOrderCue(to, forBot) {
+  function turretOrderCue(to, forBot, typed) {
     if (!to) return '';
     const v = Session.privateView(forBot) || {};
     if (v.role !== 'traitor' || !v.night || v.night.locked) return '';
@@ -1190,7 +1195,7 @@ const AIDirector = (() => {
         ? 'offer a seat to ' + who + ' (kind recruit, name "' + who + '")'
         : (to.targetId === forBot ? 'YOU (' + who + ')' : who) + ' should carry tomorrow’s poison (kind carrier, name "' + who + '")';
     return ' Turret decision ordered by ' + nameOf(to.by) + ': ' + detail
-      + '. Agree out loud in one short sentence and call turret_choice right now with that choice.';
+      + (typed ? '. Agree in one short typed line' : '. Agree out loud in one short sentence') + ' and call turret_choice right now with that choice.';
   }
 
   function readTurretOrder(p, text, s, pv, among) {
@@ -1275,7 +1280,7 @@ const AIDirector = (() => {
     if (!p || !p.alive || (Session.privateView(p.id) || {}).role !== 'traitor') return;
     const text = String(m.text || '').trim();
     if (!text) return;
-    note(p.id, p.name, text, 'turret', null);
+    note(p.id, p.name, text, 'turret', null, null, true);
     traitorWord(p, text);
   }
 
@@ -1307,7 +1312,7 @@ const AIDirector = (() => {
     }
     const o = liveOrder();
     const fresh = o && o.by === w.id && Date.now() - o.at < 20000;
-    const tCue = s.phase === 'night' ? turretOrderCue(liveTurretOrder(), b.id) : '';
+    const tCue = s.phase === 'night' ? turretOrderCue(liveTurretOrder(), b.id, true) : '';
     /* A partner with a mind of its own: told to go after somebody when its
        own read says somebody else is far more dangerous, it argues — once
        per name a day. Said again, the order stands, and it goes along. */
@@ -1385,13 +1390,21 @@ const AIDirector = (() => {
     /* They had not finished: the reply being written to the first half of
        what they said is dropped before a word of it is heard, and the AI
        answers the whole thing once they really stop. */
-    if (speaking && !speaking.firm && !speaking.chat && speaking.audioAt === null && speaking.origin
-        && speaking.origin.id === p.id && speaking.id !== AI.CLAUDIA) {
+    /* Nor is a line the AI was writing before these words — its own
+       opener, a remark to somebody else — said over them once they
+       stop: not a word of it has been heard yet, and saying it would
+       answer the room of five seconds ago. That was the AI that "does
+       not listen": asked something straight out, it said its piece
+       and only came to the question afterwards, if at all. */
+    const fresh = speaking && !speaking.firm && !speaking.chat && speaking.audioAt === null
+      && speaking.id !== AI.CLAUDIA && isBot(speaking.id) && inEarshot(p.id, speaking.id);
+    const mine = fresh && speaking.origin && speaking.origin.id === p.id;
+    if (fresh && (mine || wordsOf(m.text).length >= 3 || mentions(m.text, nameOf(speaking.id)))) {
       const origin = speaking.origin;
       AI.hush(speaking.id, true);
       finishTurn(speaking.id);
       thread = null;
-      if (!heardLast) heardLast = Object.assign({}, origin, { at: Date.now() });
+      if (mine && !heardLast) heardLast = Object.assign({}, origin, { at: Date.now() });
     }
     interrupt(p.id, m.text);
     const s = Session.state;
@@ -1444,7 +1457,7 @@ const AIDirector = (() => {
      then answered somebody for what an AI had said. */
   const ECHO_RECENT_MS = 3000;
   function isEchoLine(l, now) {
-    if (l.who !== AI.CLAUDIA && !isBot(l.who)) return false;
+    if (l.chat || (l.who !== AI.CLAUDIA && !isBot(l.who))) return false;
     if (speaking && l.who === speaking.id && l.t >= speaking.since) return true;
     if (l.who === AI.CLAUDIA && typeof Voice !== 'undefined'
         && (Voice.speaking || (now - l.t < 20000 && Voice.sinceSpoke < ECHO_RECENT_MS))) return true;
@@ -1598,7 +1611,7 @@ const AIDirector = (() => {
       if (mine && speaking.onText) { const started = speaking.onText; speaking.onText = null; started(); }
       const words = cleanChat(m.text);
       if (!words || !(Session.playerById(b.id) || {}).alive) return;
-      note(b.id, b.name, words, 'turret', null);
+      note(b.id, b.name, words, 'turret', null, null, true);
       if (typeof TraitorChat !== 'undefined' && TraitorChat.postFor) TraitorChat.postFor(b.id, words);
       return;
     }
@@ -1612,6 +1625,14 @@ const AIDirector = (() => {
       AI.hush(b.id, true);
       if (speaking && speaking.id === b.id) finishTurn(b.id);
       renew(b.id);
+      return;
+    }
+    /* A Traitor giving itself away out loud — the plan from the chat, the
+       poison in its own hand — is cut off as its words arrive, which is
+       as its voice starts: a syllable, not the confession. */
+    if (s.phase !== 'night' && givesAway(b.id, m.text)) {
+      AI.hush(b.id, true);
+      if (speaking && speaking.id === b.id) finishTurn(b.id);
       return;
     }
     if (speaking && speaking.id === b.id && speaking.onText) {
@@ -1697,12 +1718,38 @@ const AIDirector = (() => {
     const gone = Session.state ? goneList(Session.state) : [];
     AI.ask(id, factsNow(Session.state) + '\n'
       + (self ? '[You are ' + self.name + '. Anybody named in quotes below is somebody else talking, not you; never answer as them or speak for them.]\n' : '')
+      + (self && !chat ? aloudTag(id) : '')
       + cue
       + (gone.length ? '\n[Remember: ' + gone.map(g => g.name).join(', ') + ' ' + (gone.length > 1 ? 'are' : 'is')
         + ' out of the game and cannot hear or answer. Do not address them, ask them anything, or suggest voting for them.]' : ''),
       chat ? { muted: true } : undefined);
     return true;
   }
+  const GIVES_AWAY = [
+    /\b(?:I|we)\s+(?:just\s+|already\s+|finally\s+)?(?:slipped|gave|handed|passed|got|put)\s+(?:\w+\s+){0,3}?(?:the|my|our)\s+poison\b/i,
+    /\b(?:I|we)(?:'ve|\s+have)?\s+(?:just\s+|already\s+)?(?:poisoned|murdered)\b/i,
+    /\b(?:I|we)(?:'m|'re|\s+am|\s+are)\s+(?:carrying|holding)\s+the\s+poison\b/i,
+    // ("So I'm the Traitor now, am I?" is a defence, not a confession: not matched)
+    /\bmy\s+fellow\s+traitor\b|\b(?:the|our)\s+traitors'?\s+chat\b/i,
+    /\b(?:in|on)\s+(?:the|our)\s+chat\b|\bas\s+we\s+(?:agreed|planned)\b/i,
+  ];
+  function givesAway(id, text) {
+    if ((Session.privateView(id) || {}).role !== 'traitor') return false;
+    return GIVES_AWAY.some(re => re.test(String(text || '')));
+  }
+
+  /* A Traitor's voice has two channels in one conversation: the secret
+     typed chat and its own voice in the room. Every spoken turn says
+     which it is, or the plan written in the chat a minute ago comes out
+     at the round table ("slipping him the poison already"). */
+  function aloudTag(id) {
+    const v = Session.privateView(id) || {};
+    if (v.role !== 'traitor') return '';
+    const night = Session.state && Session.state.phase === 'night';
+    return '[SPOKEN OUT LOUD' + (night ? ', in the turret' : ' — every contestant in earshot hears this, Faithfuls included')
+      + '. Nothing from the secret Traitors\' chat may be said aloud: no plans, no poison, no names you agreed there, and never mention that a chat exists.]\n';
+  }
+
   function askSilent(id, cue) {
     if (!active || botSpeechBlocked(Session.state, id)) return false;
     freshen(id, false);
@@ -1738,6 +1785,12 @@ const AIDirector = (() => {
     const n = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return /\?/.test(text) || new RegExp('(?:^|[.!?]\\s*)' + n + '\\b', 'i').test(text)
       || new RegExp(',\\s*' + n + '\\s*[.!?]', 'i').test(text);
+  }
+  function calledBy(text, name) {
+    if (!mentions(text, name)) return false;
+    const n = String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(?:^|[.!?]\\s*)(?:hey\\s+|oi\\s+)?' + n + '\\s*[,?!]', 'i').test(text)
+      || new RegExp(',\\s*' + n + '\\s*[.!?]*\\s*$', 'i').test(text);
   }
   function hears(listenerId, speakerId, s) {
     const p = Session.playerById(listenerId);
@@ -2221,8 +2274,10 @@ const AIDirector = (() => {
         const why = !lastWords && whyCue(f.playerId, s);
         speak(f.playerId, why ? why : lastWords
           ? 'You have just been banished by the table. Say your last words to them in two sentences. Never say or hint whether you were a Traitor or a Faithful — no "I am a…", no "I was a…" — because the castle reveals it right after you finish.'
-          : 'It is your turn to speak by the fire, and nobody may interrupt. Make your case in two sentences: who you suspect and why, or why you should be trusted.'
-            + strategyCue({ id: f.playerId }, s),
+          : 'It is your turn to speak by the fire, and nobody may interrupt.'
+            + strategyCue({ id: f.playerId }, s)
+            + saidAtFire(f.playerId, s)
+            + ' Make your case in two sentences: who you suspect and why, or why you should be trusted.',
         () => setTimeout(() => {
           const st = Session.state;
           if (st && st.floor && st.floor.playerId === f.playerId) Net.send({ type: 'yieldFloor', playerId: f.playerId });
@@ -2252,6 +2307,7 @@ const AIDirector = (() => {
        slates, the tie, the walk out, the pouches: nobody chats into
        those, even in the silences between Claudia's lines. */
     if ((s.phase === 'table' || s.phase === 'finale') && s.finale) {
+      if (floored && f.playerId && !isBot(f.playerId) && askedOnFloor(s, quiet)) return;
       ballotTick(s);
       return;
     }
@@ -2259,6 +2315,42 @@ const AIDirector = (() => {
     // AIs talk back when they are talked to
     if (s.phase === 'tasks') { intents(s, quiet); if (sayQueued(quiet)) return; }
     chatTick(s, quiet);
+  }
+
+  /* A person with the floor at the fire asks an AI something straight
+     out — "Morag, why should I trust you?" — and stops. It is their
+     floor, but a question asked to somebody's face is waiting for an
+     answer: that AI gives one, briefly, once a floor. Without this the
+     fire was the one place where nobody ever answered you. */
+  function askedOnFloor(s, quiet) {
+    const f = s.floor, h = heardLast;
+    if (speaking || !h || h.id !== f.playerId || !h.named.length || !/\?/.test(h.text)) return false;
+    if (Date.now() - h.at > 15000) { heardLast = null; return false; }
+    const key = 'floor-ask:' + f.playerId + ':' + f.endsAt;
+    if (asked.has(key) || voiceNow() || quiet < turnGap(h, false) + 0.5) return false;
+    const b = bots.find(x => x.id === h.named[0] && (Session.playerById(x.id) || {}).alive);
+    if (!b) return false;
+    asked.add(key);
+    heardLast = null;
+    const ok = speak(b.id, 'Right now: ' + phaseWords(s) + '. ' + h.name + ' has the floor, and just asked you to your face: "' + h.text + '". '
+      + 'Answer their question directly and honestly-sounding, in one or two short sentences, then stop — it is still their turn to speak.'
+      + ' Respond to what they actually asked; do not make a speech of your own.');
+    if (ok) speaking.origin = h;
+    return ok;
+  }
+
+  /* What the others said at this fire, for an AI about to speak by it:
+     whoever asked it something, or named it, is answered first. */
+  function saidAtFire(botId, s) {
+    if (s.phase !== 'finale') return '';
+    const since = Date.now() - 4 * 60000;
+    const me = nameOf(botId);
+    const heard = lines.filter(l => !l.chat && l.scope !== 'turret' && l.t >= since && l.who !== botId
+      && l.who !== AI.CLAUDIA && (!l.ears || l.ears.indexOf(botId) >= 0)).slice(-6);
+    if (!heard.length) return '';
+    const toMe = heard.filter(l => mentions(l.text, me));
+    return ' Said at this fire so far: ' + heard.map(l => l.name + ': "' + l.text + '"').join(' / ') + '.'
+      + (toMe.length ? ' ' + [...new Set(toMe.map(l => l.name))].join(' and ') + ' spoke to you or about you: answer them first, by name, before anything else.' : ' React to the strongest of those points.');
   }
 
   /* ---------------- ordinary conversation ----------------
@@ -2448,7 +2540,7 @@ const AIDirector = (() => {
     if (!near.length) return false;
     nextBreakAt = Date.now() + 8000;
     const b = near.slice().sort((x, y) => state.get(x.id).last - state.get(y.id).last)[0];
-    const said = lines.filter(l => l.who === hog.id && l.t >= Date.now() - hog.held).slice(-4).map(l => l.text).join(' / ');
+    const said = lines.filter(l => l.who === hog.id && !l.chat && l.t >= Date.now() - hog.held).slice(-4).map(l => l.text).join(' / ');
     const others = s.players.filter(p => p.alive && p.id !== hog.id && p.id !== b.id && inEarshot(hog.id, p.id));
     const accused = others.filter(p => said && mentions(said, p.name));
     const handTo = accused[0] || others.find(p => !p.bot) || others[0];
@@ -2538,8 +2630,11 @@ const AIDirector = (() => {
     const living = listeners(h.id, s);
     if (!living.length) return null;
     const others = s.players.filter(p => !p.bot && p.alive && p.id !== h.id && inEarshot(h.id, p.id));
-    // talking to a person, by name: theirs to answer
-    if (others.some(p => mentions(h.text, p.name)) && s.phase !== 'table' && s.phase !== 'finale') return null;
+    /* Talking to a person, by name: theirs to answer. Spoken to — "Bo,
+       come here", "what do you think, Bo?" — not merely named: "I think
+       Bo did it" is said to whoever is listening, and used to be met
+       with silence from every AI in the room. */
+    if (others.some(p => calledBy(h.text, p.name)) && s.phase !== 'table' && s.phase !== 'finale') return null;
     // whoever this person was just talking with keeps the thread
     const partner = living.find(b => { const st = state.get(b.id); return st.with === h.id && now - st.last < 45000; });
     if (partner && Math.random() < 0.7) return partner;
@@ -2554,19 +2649,26 @@ const AIDirector = (() => {
       : 'Right now: ' + phaseWords(s) + '.';
     const toYou = h.named.indexOf(b.id) >= 0;
     const solo = oneOnOneBot(h.id, s) === b;
-    const line = where + ' ' + h.name + ' just said' + (toYou || solo ? ' to you' : '') + ': "' + h.text + '". '
+    /* The game plan is background; what they said is the turn. It goes
+       last, where the model reads hardest — after the plan it came
+       second to "say the name and ask who is with you", and the AI
+       pushed its plan instead of answering. */
+    const plan = strategyCue(b, s).trim();
+    const line = where + (plan ? ' [Your game, as background — use it only where it fits your answer: ' + plan + ']' : '')
+      + ' ' + h.name + ' just said' + (toYou || solo ? ' to you' : '') + ': "' + h.text + '". '
       + (me && !me.alive ? 'You are out of the game, but answer them kindly. ' : '');
     const tCue = s.phase === 'night' ? turretOrderCue(liveTurretOrder(), b.id) : '';
+    const listen = ' Respond to what ' + h.name + ' actually said: if they asked something, answer it first, plainly; if they made a point, react to that point. Do not change the subject.';
     if (solo) {
       return line + (s.phase === 'night'
         ? 'You are having a 1-on-1 conversation in the turret. Answer ' + h.name + ' out loud, directly and naturally, in one or two short sentences — react to what they said or ask what they think.'
         : 'You are in a 1-on-1 conversation with ' + h.name + '. Answer ' + h.name + ' out loud, directly and naturally, in one or two short sentences — react to what they said and ask or share something back.')
-        + tCue + strategyCue(b, s);
+        + tCue + listen;
     }
     return line
       + 'Answer ' + h.name + ' out loud, naturally, as yourself — react like a person would, in one short sentence'
       + (s.phase === 'table' || s.phase === 'finale' ? ', two at most — and use what you remember of the game so far: the votes, who was banished, what you saw. Address their point directly, press for a specific answer, or build on their theory.' : '. Be playful when it fits, and sometimes ask a genuine follow-up question.')
-      + tCue + strategyCue(b, s);
+      + tCue + listen;
   }
 
   /* An occasional second voice hears the answer and adds something new. */
@@ -2889,7 +2991,7 @@ const AIDirector = (() => {
   }
 
   function cueFor(b, s) {
-    const last = lines.slice(-1)[0];
+    const last = lines.filter(l => !l.chat).slice(-1)[0];
     const st = state.get(b.id);
     const cue = st.said === 0 ? 'The discussion is open. Share one specific suspicion with its reason, and put it to somebody by name — a person or one of the other players. Two sentences at most.'
       : last && last.who !== b.id && last.who !== 'system' ? 'React to what ' + last.name + ' just said. Add a new angle or ask a specific follow-up question; do not simply agree. Two sentences at most.'

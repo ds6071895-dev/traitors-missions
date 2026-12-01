@@ -1615,4 +1615,109 @@ test('a "Why?" the voice refused is asked again, and the floor is not handed bac
   eq(W.asked.filter(a => a.id === 'm' && /why/.test(a.text)).length, 2, 'asked again');
 });
 
+section('ai — the chat stays typed, and they listen');
+
+function traitorPair(W) {
+  const basePrivate = W.ctx.Session.privateView.bind(W.ctx.Session);
+  W.ctx.Session.privateView = (id) => Object.assign({}, basePrivate(id),
+    id === 'p1' || id === 'm' ? { role: 'traitor', partners: [id === 'p1' ? 'm' : 'p1'] } : { role: 'faithful', partners: [] });
+  let chat = null;
+  W.ctx.TraitorChat = { on(fn) { chat = fn; return () => {}; }, postFor() { return true; } };
+  W.ctx.AIDirector.stop();
+  W.ctx.AIDirector.start();
+  return (m) => chat(m);
+}
+
+test('what was typed in the Traitors\' chat is marked as typed, and a Traitor\'s spoken turns say they are out loud', () => {
+  const W = world({ phase: 'tasks' });
+  const chat = traitorPair(W);
+  chat({ id: 'p1', text: 'Morag, slip the poison to Fergus today' });
+  W.step(1.5);
+  const written = W.asked[W.asked.length - 1];
+  ok(written.muted && !/SPOKEN OUT LOUD/.test(written.text), 'the chat turn is a typed one');
+  W.reply('m', 'Done, Fergus gets it before the bell.');
+  W.step(3);
+  W.phase = 'table';
+  W.ctx.Session.state.floor = { all: true, done: false, ready: [], endsAt: Date.now() + 90000 };
+  W.say('p2', 'Morag, what do you make of today?');
+  W.step(2);
+  const spoken = W.asked[W.asked.length - 1];
+  eq(spoken.id, 'm');
+  ok(/SPOKEN OUT LOUD/.test(spoken.text) && /Traitors' chat may be said aloud/.test(spoken.text), 'told it is out loud, and the chat stays secret');
+  const mine = W.prompts.filter(x => x.id === 'm').pop().text;
+  ok(/\[Ana, TYPED in the secret Traitors' chat — never said aloud\]: Morag, slip the poison/.test(mine), 'her message is marked typed');
+  ok(/\[Morag \(you\), TYPED in the secret Traitors' chat/.test(mine), 'and so is its own reply');
+  ok(/You talk in two ways/.test(mine), 'the two channels are explained');
+  const faithful = W.prompts.filter(x => x.id === 'f').pop().text;
+  ok(!/slip the poison/.test(faithful), 'a Faithful never sees it');
+});
+
+test('a line an AI has not started saying gives way to a question put to it', () => {
+  const W = world({ phase: 'table' });
+  W.ctx.Session.state.floor = { all: true, done: false, ready: [], endsAt: Date.now() + 90000 };
+  W.step(10);
+  ok(W.asked.length >= 1, 'an AI starts writing its own remark');
+  const first = W.asked[W.asked.length - 1];
+  W.say('p1', 'Fergus, where were you last night?');
+  ok(!W.speaking.has(first.id) || first.id === 'f' && W.asked.length > 1, 'the unheard remark is dropped');
+  W.step(2);
+  const answer = W.asked[W.asked.length - 1];
+  eq(answer.id, 'f', 'Fergus answers');
+  ok(/where were you last night\?/.test(answer.text), 'the question itself');
+  ok(/answer it first/.test(answer.text), 'and is told to answer it rather than change the subject');
+  ok(answer.text.lastIndexOf('where were you last night') > answer.text.indexOf('background'), 'what was said comes after the plan');
+});
+
+test('a remark about somebody else is answered; only one said to them is left to them', () => {
+  const W = world();
+  W.say('p1', 'I think Bo did it, honestly');
+  W.step(2);
+  eq(W.asked.length, 1, 'naming Bo is not talking to Bo');
+  const V = world();
+  V.say('p1', 'What do you reckon, Bo?');
+  V.step(3);
+  eq(V.asked.length, 0, 'asking Bo is');
+});
+
+test('at the fire, a question put to an AI on your floor is answered once, and its own speech answers you', () => {
+  const W = world({ phase: 'finale' });
+  const s = W.ctx.Session.state;
+  s.finale = { kind: 'finale', stage: 'speeches', names: {}, votes: {}, round: 0, nameRound: 0 };
+  s.floor = { all: false, queue: ['m'], playerId: 'p1', endsAt: Date.now() + 30000, seconds: 30, done: false };
+  W.step(1);
+  W.say('p1', 'Morag, why did you vote for Bo yesterday?');
+  W.step(2);
+  eq(W.asked.length, 1, 'answered on her floor');
+  eq(W.asked[0].id, 'm');
+  ok(/why did you vote for Bo yesterday\?/.test(W.asked[0].text) && /still their turn/.test(W.asked[0].text), 'briefly, and it is still hers');
+  W.reply('m', 'Because he dodged every question.');
+  W.step(2);
+  W.say('p1', 'Morag, are you sure?');
+  W.step(3);
+  eq(W.asked.length, 1, 'once a floor, not a back-and-forth');
+  s.floor = { all: false, queue: [], playerId: 'm', endsAt: Date.now() + 30000, seconds: 30, done: false };
+  W.step(2);
+  const speech = W.asked[W.asked.length - 1];
+  eq(speech.id, 'm');
+  ok(/Said at this fire so far/.test(speech.text) && /Ana: "Morag, are you sure\?"/.test(speech.text), 'its speech hears what was said');
+  ok(/Ana spoke to you or about you: answer them first/.test(speech.text), 'and answers her first');
+});
+
+test('a Traitor that starts to give itself away out loud is cut off, but a defence is not', () => {
+  const W = world({ phase: 'table' });
+  const chat = traitorPair(W);
+  const cues = [];
+  W.ctx.Net.send = (e) => { if (e && e.type === 'cue') cues.push(e); };
+  W.ctx.Session.state.floor = { all: true, done: false, ready: [], endsAt: Date.now() + 90000 };
+  W.say('p2', 'Morag, what do you think?');
+  W.step(2);
+  eq(W.asked[W.asked.length - 1].id, 'm');
+  W.emit('text', { id: 'm', text: 'Fergus was near the kitchen when I slipped the poison.' });
+  ok(!W.speaking.has('m'), 'cut off as the words arrive');
+  eq(cues.filter(c => c.id === 'm').length, 0, 'never captioned');
+  ok(!W.prompts.some(x => /when I slipped the poison/.test(x.text)), 'nor written into anybody\'s transcript');
+  W.emit('text', { id: 'm', text: "So I'm the Traitor now, am I? Bo, who handed him the poison?" });
+  eq(cues.filter(c => c.id === 'm').length, 1, 'a defence is not a confession');
+});
+
 H.report();

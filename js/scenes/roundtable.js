@@ -359,12 +359,19 @@ class RoundtableScene extends CastleScene {
       if (!f.lot) this.music.stinger('banish', { at: 'beat' });
       if (!overruled) this.music.section('reveal', { at: 'bar', glide: 2 });
     }
+    // the room waits for her to say it: a held second, the camera already on them
+    if (!target.local) Scenes.Drama.shot(st, 'on:' + target.id, { speed: 0.4, push: 0.08 });
+    await Scenes.Drama.still(1.4, { tone: false });
+    if (!this._alive) return;
     if (st && st.act) { st.act(target.id, 'gasp'); st.setMood(target.id, 'nervous'); }
     await this._say(this._setFor(f.lot ? 'banishLot' : 'banishName', target), { name: target.name }, 'on:' + target.id);
     if (!this._alive) return;
+    // it sinks in before anybody moves
+    await Scenes.Drama.still(1.2, { tone: false });
+    if (!this._alive) return;
     // the chair goes back, and they stand
     this._standUp(target, fig);
-    await this._sleep(1.0);
+    await this._sleep(1.4);
     if (!this._alive) return;
     await this._say(this._setFor('lastWords', target), { name: target.name }, null);
     if (!this._alive) return;
@@ -373,6 +380,10 @@ class RoundtableScene extends CastleScene {
     await this._turnFloor(target.id, Session.LAST_WORDS_SECONDS);
     if (!this._alive) return;
     await Scenes.barrier('table-banish-' + Session.state.day + '-' + target.id);
+    if (!this._alive) return;
+    // their words are done; a moment of nothing before they turn to the room
+    if (this.music && this.music.soften) this.music.soften(0.25, 1.5);
+    await Scenes.Drama.still(1.3);
     if (!this._alive) return;
     /* "I am…" — and the build, with the bars in and the room gone dark
        at the edges: a pulse that doubles until it is a roll, a line that
@@ -385,7 +396,7 @@ class RoundtableScene extends CastleScene {
        climbs: the show never cuts away from the face before the answer. */
     const face = target.local ? null : 'on:' + target.id;
     const build = Scenes.Drama.build(st, this.music, 'banish', { camera: !!face, shot: face, speed: 0.35, bed: 'drumroll', ramp: 3.6 });
-    await Scenes.Drama.peak(build, { since: t0, min: 3.6, max: 6 });
+    await Scenes.Drama.peak(build, { since: t0, min: 4.2, max: 6.5 });
     if (!this._alive) { build.cancel(); return; }
     // they are let walk out of the door before the stage takes them
     if (st && st.letLeave && !target.local) st.letLeave(target.id, 40000);
@@ -412,12 +423,12 @@ class RoundtableScene extends CastleScene {
     /* An innocent sent home is left to ring: the hit, and then a long
        nothing before the lament comes in. A Traitor caught is the
        opposite — the band is straight back in. */
-    await this._strike(role, target.id, traitor ? 'banishTraitor' : 'banishFaithful', build, { ring: traitor ? 0.6 : 4.2 });
+    await this._strike(role, target.id, traitor ? 'banishTraitor' : 'banishFaithful', build, { ring: traitor ? 5 : 10 });
     if (!this._alive) return;
     Voice.show(target.local ? 'You' : target.name, traitor ? 'I am a Traitor.' : 'I am a Faithful.');
     this._react(traitor ? ['clap', 'relief', 'nod', 'relief'] : ['handsFace', 'gasp', 'shake', 'headDown'],
                 target.id, traitor ? 0.5 : 0.85);
-    await this._sleep(traitor ? 1.2 : 1.6);
+    await this._sleep(traitor ? 1.6 : 2.4);
     if (!this._alive) return;
     // the table, taking it: two or three of them, one face at a time
     const faces = st ? st.seats.filter(x => x.id !== target.id && !x.local && st.figureOf(x.id))
@@ -430,7 +441,7 @@ class RoundtableScene extends CastleScene {
     if (!traitor) {
       // the weight of it: back on the one they got wrong, and nobody speaks
       if (face) Scenes.Drama.shot(st, face, { speed: 0.3, push: 0.1 });
-      await Scenes.Drama.still(1.8);
+      await Scenes.Drama.still(2.6, { tone: false });
       if (!this._alive) return;
     }
     await this._say(this._setFor(traitor ? 'banishedTraitor' : 'banishedFaithful', target),
@@ -442,9 +453,13 @@ class RoundtableScene extends CastleScene {
       if (this.music) { this.music.stinger('walkout', { at: 'beat' }); this.music.section('walkout', { at: 'bar', glide: 0.5 }); }
       await this._walkOut(target, false);
     } else {
-      // an innocent goes out in silence, and the music only comes back once the door has shut
+      // an innocent goes out with the music sunk low under them, and it rises again once the door has shut
       await this._walkOut(target, true);
-      if (this._alive && this.music) { this.music.silence(false); this.music.section('walkout', { at: 'bar', glide: 2.5 }); }
+      if (this._alive && this.music) {
+        if (!this.music.soften) this.music.silence(false);
+        this.music.section('walkout', { at: 'bar', glide: 3 });
+        if (this.music.soften) this.music.soften(1, 3);
+      }
     }
     if (this._alive && this.stage) this.stage.setCinematic(false);
   }
@@ -459,7 +474,11 @@ class RoundtableScene extends CastleScene {
     const fig = st.figureOf(target.id);
     const V = (x, z) => new THREE.Vector3(x, 0, z);
     const side = fig.position.x >= 0 ? 1 : -1;
-    if (quiet && this.music && this.music.silence) this.music.silence(true);
+    // `quiet`: the band sinks under the walk (the recorded score), or goes (the synth)
+    if (quiet && this.music) {
+      if (this.music.soften) this.music.soften(0.3, 3);
+      else if (this.music.silence) this.music.silence(true);
+    }
     const secs = st.walkPath(target.id, [fig.position.clone(), V(side * 3.4, 3.2), V(side * 0.7, 7.6), V(side * 0.4, 9.4)],
                              { speed: 1.05, sit: false });
     // follow them to the door, from across the table
@@ -471,7 +490,7 @@ class RoundtableScene extends CastleScene {
     // the chair they left, for a moment, in silence
     const seat = st.seats.find(x => x.id === target.id);
     if (seat) st.aim(seat.home.clone().multiplyScalar(0.35).setY(1.6), seat.home.clone().setY(0.9), { fov: 40, speed: 0.8 });
-    await Scenes.Drama.still(1.5, { tone: quiet });
+    await Scenes.Drama.still(2.2, { tone: quiet && !(this.music && this.music.soften) });
   }
 
   /* On their feet, a step back from the table, facing the room. */
@@ -532,7 +551,7 @@ class RoundtableScene extends CastleScene {
     this._closeVote();
     if (this.music) {
       const V = Music.verdictCue(o);
-      this.music.stop(0.8);
+      this.music.stop(1.6);
       this.music = Music.finale(Music.dayMusic(Session.state.seed, Session.state.day));
       this.music.stinger(V.sting);
       this.music.section(V.section, { at: 'bar', glide: 2 });

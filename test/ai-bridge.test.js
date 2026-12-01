@@ -74,6 +74,11 @@ function fakeDeepgram() {
           ws.send(Buffer.alloc(4800, 1), { binary: true });
           ws.send(JSON.stringify({ type: 'ConversationText', role: 'assistant',
             content: m.message || 'I have a feeling about Bo.' }));
+          if (m.type === 'InjectUserMessage' && /^CHAT/.test(m.content)) {
+            // a written reply that also makes the turret choice
+            ws.send(JSON.stringify({ type: 'FunctionCallRequest', functions: [
+              { id: 'call-chat', name: 'turret_choice', arguments: '{"kind":"none"}', client_side: true }] }));
+          }
           if (m.type === 'InjectUserMessage' && /vote/i.test(m.content)) {
             ws.send(JSON.stringify({ type: 'FunctionCallRequest', functions: [
               { id: 'call-1', name: 'vote_banish', arguments: '{"name":"Bo"}', client_side: true }] }));
@@ -88,7 +93,16 @@ function fakeDeepgram() {
             setTimeout(() => ws.send(JSON.stringify({ type: 'AgentAudioDone' })), 250);
           } else ws.send(JSON.stringify({ type: 'AgentAudioDone' }));
         }
-        if (m.type === 'FunctionCallResponse') seen.toolResults.push(m);
+        if (m.type === 'FunctionCallResponse') {
+          seen.toolResults.push(m);
+          if (m.id === 'call-chat') {
+            // the model speaks again once the tool has answered
+            ws.send(JSON.stringify({ type: 'AgentStartedSpeaking' }));
+            ws.send(Buffer.alloc(4800, 3), { binary: true });
+            ws.send(JSON.stringify({ type: 'ConversationText', role: 'assistant', content: 'Nobody tonight, then.' }));
+            ws.send(JSON.stringify({ type: 'AgentAudioDone' }));
+          }
+        }
       });
       ws.on('close', () => seen.closed++);
     } else if (req.url.startsWith('/v1/listen')) {
@@ -302,6 +316,25 @@ function fakeDeepgram() {
       A.Party.ai({ op: 'tool', id: BOT, callId: call.callId, name: call.name, content: '{"ok":true}' });
       await until(() => dg.seen.toolResults.length === 1);
       eq(dg.seen.toolResults[0].id, 'call-1', 'answered to the call it came from');
+    });
+
+    await atest('a written turn that calls a tool stays silent when it speaks again after the answer', async () => {
+      await delay(300);                       // the last test's spoken turn has played out
+      const heard = [];
+      B.Party.room.onAudio = (p) => heard.push(p);
+      const tools = fromHost.filter(m => m.op === 'tool').length;
+      const results = dg.seen.toolResults.length;
+      A.Party.ai({ op: 'ask', id: BOT, text: 'CHAT reply to your partner', muted: true });
+      await until(() => fromHost.filter(m => m.op === 'tool').length > tools);
+      const call = fromHost.filter(m => m.op === 'tool').pop().calls[0];
+      A.Party.ai({ op: 'tool', id: BOT, callId: call.callId, name: call.name, content: '{"ok":true}' });
+      await until(() => dg.seen.toolResults.length > results);
+      await until(() => fromHost.some(m => m.op === 'text' && m.text === 'Nobody tonight, then.'));
+      await delay(250);
+      eq(heard.length, 0, 'nothing from the chat turn is heard, before or after its tool');
+      A.Party.ai({ op: 'ask', id: BOT, text: 'Say something.' });
+      await until(() => heard.length > 0);
+      ok(true, 'and the next spoken turn is heard again');
     });
 
     await atest('each person is transcribed separately, and the host is told who said it', async () => {

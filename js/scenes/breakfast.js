@@ -140,8 +140,16 @@ class BreakfastScene extends CastleScene {
       build = Scenes.Drama.build(this.stage, this.music, 'letter', { secs: knockAt, camera: false });
       if (this.stage.aim) this.stage.aim(new THREE.Vector3(0.6, 1.6, -0.4), new THREE.Vector3(6.2, 1.5, 3.5), { fov: 42, speed: 0.35 });
     }
+    /* The band lets go a little before the knock — a second and a bit
+       to die away into the silence the knock lands in — rather than
+       being snapped off on it. */
+    if (final) {
+      this._later(Math.max(0.2, knockAt - 1.3), () => {
+        if (build) build.cancel(1.1);
+        if (this.music && this.music.silence) this.music.silence(true, 1.1);
+      });
+    }
     this._later(knockAt, () => {
-      if (build) { build.cancel(0.05); if (this.music && this.music.silence) this.music.silence(true); }
       AudioBus.play('bf-knock');
       // everybody at the table looks at the door
       this.stage.setGaze(new THREE.Vector3(6.2, 1.5, 3.5));
@@ -202,12 +210,13 @@ class BreakfastScene extends CastleScene {
       const empty = this.stage && this.stage.seats.find(x => x.id === b.victim);
       if (empty && this.stage) this.stage.setGaze(empty.home.clone().setY(1.0));
       // the breath is the band's: cut, held, and the hit with the lament under it on bar one
-      const wait = this.music && this.music.ok ? this.music.strike('breakfast-absent', { then: 'absence', breath: 1.6 }) : 1.6;
+      const wait = this.music && this.music.ok ? this.music.strike('breakfast-absent', { then: 'absence', breath: 2.4, ring: 4 }) : 2.4;
       await Scenes.Drama.hush(this.stage, null, 'on:' + b.victim, { hold: wait, silent: false });
       if (!this._alive) return;
       Scenes.Drama.hit(this.stage, null, null, { shake: 0.35, flash: 'rgba(150,10,20,.5)' });
       this._react(['handsFace', 'gasp', 'headDown', 'shake'], b.victim);
-      await this._sleep(0.5);
+      // let it land: nobody says anything for a moment
+      await this._sleep(1.8);
       Scenes.Drama.shot(this.stage, 'claudiaTight');
       await this._say('breakfastAbsent', { name: b.name }, null);
       Scenes.Drama.end(this.stage, this.music);
@@ -221,7 +230,7 @@ class BreakfastScene extends CastleScene {
          at each other; and only then the name. */
       await this._say('breakfastSomebody', {}, 'claudiaTight');
       if (!this._alive) return;
-      const wait = this.music && this.music.ok ? this.music.strike('shield-held', { then: 'saved', breath: 1.5 }) : 1.5;
+      const wait = this.music && this.music.ok ? this.music.strike('shield-held', { then: 'saved', breath: 2.2 }) : 2.2;
       const faces = this.stage ? this.stage.seats.filter(x => !x.local && this.stage.figureOf(x.id)).map(x => x.id)
         .sort(() => Math.random() - 0.5).slice(0, 2) : [];
       const t0 = Date.now();
@@ -250,6 +259,8 @@ class BreakfastScene extends CastleScene {
     // straight from the empty chair to the round table
     await this._say('breakfastSend', {}, null);
     if (!this._alive) return;
+    // the morning's music lands on its bar line and dies away, instead of being cut by the next room
+    if (this.music && this.music.coda) this.music.coda();
     await Scenes.barrier('breakfast-done-' + Session.state.day);
     if (Session.isHost) Net.send({ type: 'advance' });
   }

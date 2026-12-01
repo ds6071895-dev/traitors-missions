@@ -13,10 +13,7 @@
 ------------------------------------------------------------------ */
 // how long each person has to say why they wrote the name they wrote
 const WHY_SECONDS = 10;
-/* An AI's answer is one or two sentences, but it takes a few seconds to
-   write and voice before the first word: eight was over before some of
-   them started. It hands the floor back as soon as it has finished. */
-const BOT_WHY_SECONDS = 14;
+// (AIs are not asked why: their slates are read and the ceremony moves on)
 
 class CastleScene {
 
@@ -392,7 +389,7 @@ class CastleScene {
          between them. Now the bars stay up from the first slate to the
          last and the edit is a cut to a face, a push in, a cut. */
       await Scenes.Drama.hush(this.stage, null, 'on:' + voter.id,
-                              { hold: last ? 1.6 : 0.35 + 0.45 * heat, silent: false, cut: true, push: 0.14, speed: 0.55 });
+                              { hold: last ? 2.4 : 0.45 + 0.6 * heat, silent: false, cut: true, push: 0.14, speed: 0.55 });
       if (!this._alive) { if (build) build.cancel(); return; }
       if (this.music) {
         const wait = build ? build.release('slate-turn', { n: said }) : (this.music.stinger('slate-turn', { n: said }), 0);
@@ -423,21 +420,22 @@ class CastleScene {
       }], this);
       if (!this._alive) return;
       /* Then Claudia turns to them: why? Up to ten seconds, theirs alone,
-         and they can finish early. Everybody is asked, the AIs too (they
-         get a shorter turn: one or two sentences). On the last slate the
-         camera ends on the face of the one it was about. */
-      if (voter.alive) {
+         and they can finish early. Only people are asked — the AIs' slates
+         speak for themselves, and the ceremony keeps moving. On the last
+         slate the camera ends on the face of the one it was about. */
+      if (voter.alive && !voter.bot) {
         Scenes.Drama.shot(this.stage, 'on:' + voter.id, { cut: true, push: 0.06, speed: 0.4 });
         // she asks the voter about the name on their slate — by name, even when it is yours
         await Scenes.run([{ line: { text: (voter.local ? 'You' : voter.name) + '. Why ' + (target.local ? 'you' : target.name) + '?' }, hold: 0.1 }], this);
         if (!this._alive) return;
-        await this._turnFloor(voter.id, voter.bot ? BOT_WHY_SECONDS : WHY_SECONDS);
+        await this._turnFloor(voter.id, WHY_SECONDS);
         if (!this._alive) return;
-        if (last && !target.local) {
-          Scenes.Drama.shot(this.stage, 'on:' + target.id, { cut: true, push: 0.14, speed: 0.35 });
-          await Scenes.Drama.still(1.0);
-          if (!this._alive) return;
-        }
+      }
+      // the last slate: the camera holds on the one it was about, and nobody speaks
+      if (last && !target.local) {
+        Scenes.Drama.shot(this.stage, 'on:' + target.id, { cut: true, push: 0.14, speed: 0.35 });
+        await Scenes.Drama.still(1.8);
+        if (!this._alive) return;
       }
       this._countIn(tally, voter.id, target.id);
       await this._countMoment(tally, counted, said);

@@ -132,8 +132,9 @@ const Game = (() => {
     AudioBus.setVolume('music', MUSIC_LEVELS[m]);
     const b = document.getElementById('music-btn');
     if (b) {
-      b.dataset.level = m;
-      b.title = 'Music: ' + m + ' (M)';
+      // with the whole sound off the band is silent whatever its level says
+      b.dataset.level = AudioBus.muted ? 'off' : m;
+      b.title = AudioBus.muted ? 'Sound is off — press to turn it on (M)' : 'Music: ' + m + ' (M)';
       b.setAttribute('aria-label', b.title);
     }
     const chip = document.getElementById('play-music');
@@ -144,6 +145,11 @@ const Game = (() => {
     return m;
   }
   function cycleMusic() {
+    /* Sound off (the front door's Sound chip, saved) silences the band
+       and Claudia but not the people — and in a game nothing showed it:
+       the music button still said "normal" and M cycled levels nobody
+       could hear. So with the sound off, M brings the sound back first. */
+    if (AudioBus.muted) { soundOn(); return; }
     const now = MUSIC_ORDER.indexOf(GameState.settings.music);
     GameState.settings.music = setMusic(MUSIC_ORDER[(Math.max(0, now) + 1) % MUSIC_ORDER.length]);
     GameState.save();
@@ -167,13 +173,24 @@ const Game = (() => {
         + 'border:1px solid rgba(214,170,90,.45);transition:opacity .35s;opacity:0';
       document.body.appendChild(toastEl);
     }
-    toastEl.textContent = (lead || '') + (m === 'off' ? 'Music off — press M to bring it back'
+    toastEl.textContent = (lead || '') + (m === 'muted' ? 'Sound is off — Claudia and the music are silent. Press M to turn it on'
+      : m === 'off' ? 'Music off — press M to bring it back'
       : m === 'quiet' ? 'Music quiet (M)' : 'Music on (M)');
     toastEl.style.opacity = '1';
     clearTimeout(toastT);
-    toastT = setTimeout(() => { if (toastEl) toastEl.style.opacity = '0'; }, m === 'off' ? 4200 : 2200);
+    toastT = setTimeout(() => { if (toastEl) toastEl.style.opacity = '0'; }, m === 'muted' ? 6000 : m === 'off' ? 4200 : 2200);
   }
 
+  function soundOn() {
+    AudioBus.setMuted(false);
+    GameState.settings.muted = false; GameState.save();
+    Voice.setMuted(false);
+    const mb = document.getElementById('mute-btn');
+    if (mb) mb.classList.remove('muted');
+    syncMuteChip(); setMusic(GameState.settings.music); syncOverture();
+    AudioBus.play('ui-click');
+    musicToast(GameState.settings.music, 'Sound on · ');
+  }
   function syncMuteChip() {
     const b = document.getElementById('play-mute');
     if (b) {
@@ -380,7 +397,7 @@ const Game = (() => {
       const m = AudioBus.toggleMute();
       GameState.settings.muted = m; GameState.save();
       Voice.setMuted(m);
-      syncMute(m); syncMuteChip(); syncOverture();
+      syncMute(m); syncMuteChip(); setMusic(GameState.settings.music); syncOverture();
     };
 
     /* ---- the verdict ---- */
@@ -412,7 +429,7 @@ const Game = (() => {
       // the browser will not let speech through the audio graph, so it
       // has to be muted by hand or Claudia talks over a muted game
       Voice.setMuted(m);
-      syncMute(m); syncMuteChip(); syncOverture();
+      syncMute(m); syncMuteChip(); setMusic(GameState.settings.music); syncOverture();
     };
     syncMute(GameState.settings.muted);
 
@@ -424,7 +441,8 @@ const Game = (() => {
     Engine.addUpdater(() => { if (Input.pressed('mute')) cycleMusic(); });
     setMusic(GameState.settings.music);
     // a saved "off" is the first thing a player who lost the band should hear about
-    if (GameState.settings.music === 'off') setTimeout(() => musicToast('off'), 1500);
+    if (GameState.settings.muted) setTimeout(() => musicToast('muted'), 1500);
+    else if (GameState.settings.music === 'off') setTimeout(() => musicToast('off'), 1500);
 
     showAttract();
     EstateMaterials.preload();
