@@ -415,7 +415,7 @@ class CastleScene {
       // nobody announces their own vote: Claudia reads each slate out
       await Scenes.run([{
         line: { text: (voter.local ? 'You vote' : voter.name + ' votes') + ' for '
-                      + (target.local ? 'you' : target.name) + '.' },
+                      + (target.local ? 'You' : target.name) + '.' },
         hold: 0.2,
       }], this);
       if (!this._alive) return;
@@ -426,7 +426,7 @@ class CastleScene {
       if (voter.alive && !voter.bot) {
         Scenes.Drama.shot(this.stage, 'on:' + voter.id, { cut: true, push: 0.06, speed: 0.4 });
         // she asks the voter about the name on their slate — by name, even when it is yours
-        await Scenes.run([{ line: { text: (voter.local ? 'You' : voter.name) + '. Why ' + (target.local ? 'you' : target.name) + '?' }, hold: 0.1 }], this);
+        await Scenes.run([{ line: { text: (voter.local ? 'You' : voter.name) + '. Why ' + (target.local ? 'You' : target.name) + '?' }, hold: 0.1 }], this);
         if (!this._alive) return;
         await this._turnFloor(voter.id, WHY_SECONDS);
         if (!this._alive) return;
@@ -489,7 +489,7 @@ class CastleScene {
     counted.n++; counted.last = said; counted.key = m.key;
     const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
     const w = (n) => WORDS[n] || String(n);
-    const nm = (id) => { const p = Session.playerById(id); return p ? (p.local ? 'you' : p.name) : 'somebody'; };
+    const nm = (id) => { const p = Session.playerById(id); return p ? (p.local ? 'You' : p.name) : 'somebody'; };
     const top = m.rows.filter(r => r[1] === m.rows[0][1]);
     const votes = (n) => w(n) + (n === 1 ? ' vote' : ' votes');
     let text;
@@ -536,7 +536,7 @@ class CastleScene {
     const st = this.stage, music = this.music;
     const t0 = Date.now();
     const build = Scenes.Drama.build(st, music, 'slate', { shot: 'on:' + voter.id, speed: 0.5, cut: true });
-    Scenes.Cine.card({ kicker: 'Last time, ' + (voter.local ? 'you' : voter.name) + ' wrote',
+    Scenes.Cine.card({ kicker: 'Last time, ' + (voter.local ? 'You' : voter.name) + ' wrote',
                        title: was.local ? 'YOU' : was.name.toUpperCase(), tone: 'slate', cls: 'heat-2',
                        sub: 'And now?' });
     Scenes.Drama.shot(st, 'on:' + voter.id, { cut: true, push: 0.22, speed: 0.35 });
@@ -558,15 +558,15 @@ class CastleScene {
     Scenes.Drama.hit(st, null, null, { shake: 0.95, flash: 'rgba(230,20,32,.78)', haptic: 120 });
     Scenes.Cine.card({ kicker: (voter.local ? 'You' : voter.name) + ' changed their vote',
                        title: target.local ? 'YOU' : target.name.toUpperCase(), tone: 'bad',
-                       cls: 'last heat-3', sub: 'Not ' + (was.local ? 'you' : was.name) + ' — not any more.' });
+                       cls: 'last heat-3', sub: 'Not ' + (was.local ? 'You' : was.name) + ' — not any more.' });
     if (st && st.setMood) { st.setMood(was.id, 'relief'); st.setMood(target.id, 'gasp'); }
     await this._sleep(1.1);
     if (!this._alive) return;
     if (!target.local) Scenes.Drama.shot(st, 'on:' + target.id, { cut: true, push: 0.14, speed: 0.4 });
     await Scenes.run([{
       line: { text: (voter.local ? 'You have' : voter.name + ' has') + ' changed ' + (voter.local ? 'your' : 'their')
-                    + ' vote. Not ' + (was.local ? 'you' : was.name) + ' this time — '
-                    + (target.local ? 'you' : target.name) + '.' },
+                    + ' vote. Not ' + (was.local ? 'You' : was.name) + ' this time — '
+                    + (target.local ? 'You' : target.name) + '.' },
       hold: 0.4,
     }], this);
     if (!this._alive) return;
@@ -625,7 +625,7 @@ class CastleScene {
     this._accuse(voter.id, target.id);
     await Scenes.run([{
       line: { text: (voter.local ? 'You vote' : voter.name + ' votes') + ' for '
-                    + (target.local ? 'you' : target.name) + '.' },
+                    + (target.local ? 'You' : target.name) + '.' },
       hold: 0.6,
     }], this);
     Scenes.Drama.end(st, music);

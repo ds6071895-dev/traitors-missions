@@ -80,16 +80,16 @@ const Interlude = (() => {
 
   // a Scots pine in silhouette: tiers of ragged boughs on a thin trunk
   function pine(x, base, h, w, r) {
-    const tiers = 5;
+    const tiers = h > 80 ? 22 : 6;
     let right = '', left = '';
     for (let i = 1; i <= tiers; i++) {
       const y = base - h + h * (i / tiers) * 0.9;
       const hw = (w / 2) * (0.35 + 0.65 * i / tiers) * (0.85 + r() * 0.3);
-      const up = h * 0.05;
-      right += ` L${f1(x + hw)} ${f1(y)} L${f1(x + hw * 0.42)} ${f1(y - up)}`;
-      left = ` L${f1(x - hw * 0.42)} ${f1(y - up)} L${f1(x - hw)} ${f1(y)}` + left;
+      const up = h * .64 / tiers;
+      right += ` L${f1(x + hw)} ${f1(y)} L${f1(x + hw * 0.57)} ${f1(y - up)}`;
+      left = ` L${f1(x - hw * 0.57)} ${f1(y - up)} L${f1(x - hw)} ${f1(y)}` + left;
     }
-    const tw = Math.max(1.2, w * 0.05);
+    const tw = Math.max(1.2, w * 0.025);
     return `M${f1(x)} ${f1(base - h)}${right} L${f1(x + tw)} ${f1(base - h * 0.1)} L${f1(x + tw)} ${base}`
       + ` L${f1(x - tw)} ${base} L${f1(x - tw)} ${f1(base - h * 0.1)}${left} Z`;
   }
@@ -124,18 +124,12 @@ const Interlude = (() => {
       + `M${cx - 1.2} ${peak + 2} V${peak - 14} H${cx + 1.2} V${peak + 2} Z`
       + `M${cx} ${peak - 18} m-3 0 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0`;
   }
-  // a turret hung on a corner, on a cone of corbels
-  function bartizan(cx, y, r, len = 38, roof = 46) {
-    return rect(cx - r, cx + r, y, y + len) + `M${cx - r} ${y + len} L${cx} ${y + len + r * 1.6} L${cx + r} ${y + len} Z`
-      + cone(cx, r, y, y - roof);
-  }
   // a crow-stepped gable between two eaves
   function crowGable(x0, x1, eave, peak, steps = 5) {
     const mid = (x0 + x1) / 2, sw = (mid - x0) / steps, sh = (eave - peak) / steps;
     let d = `M${x0} ${eave}`;
-    for (let i = 0; i < steps; i++) d += ` V${f1(eave - sh * (i + 1))} H${f1(x0 + sw * (i + 1))}`;
-    d += ` H${f1(mid + 4)}`;
-    for (let i = steps - 1; i >= 0; i--) d += ` V${f1(eave - sh * i)} H${f1(x1 - sw * i)}`;
+    for (let i = 1; i <= steps; i++) d += ` V${f1(eave - sh*i)} H${f1(x0 + sw*i)}`;
+    for (let i = steps; i > 0; i--) d += ` H${f1(x1 - sw*(i-1))} V${f1(eave - sh*(i-1))}`;
     return d + ` V${eave} Z`;
   }
   const chimney = (x, w, top, base) => rect(x, x + w, top, base) + rect(x - 2, x + w + 2, top - 4, top)
@@ -143,73 +137,119 @@ const Interlude = (() => {
   const roof = (x0, x1, eave, top) => `M${x0} ${eave} L${x0 + 14} ${top} H${x1 - 14} L${x1} ${eave} Z`;
 
   // the rock the house stands on: a ragged shelf out into the water
-  const ROCK = `M462 ${SHORE + 3} L478 590 L500 584 L512 574 L534 570 L548 562 L600 560 L700 557 L860 556 L1000 556`
-    + ` L1072 558 L1098 562 L1118 570 L1140 578 L1160 588 L1186 ${SHORE + 3} Z`;
+  const ROCK = `M337 ${SHORE + 3} L390 580 L418 557 L467 541 L1175 541`
+    + ` L1199 550 L1228 562 L1248 570 L1270 578 L1320 588 L1340 ${SHORE + 3} Z`;
 
-  /* Three layers, back to front: the roofs behind parapets and gables,
-     the harled walls, and the slate cones and caps in front of them.
-     Ardross is white by day with grey slate on its turrets; the hour's
-     variables do the rest. */
-  function castleParts() {
-    const back = [], walls = [], roofs = [];
-    // the curtain wall round the terrace (the rock under it is drawn on its own)
-    walls.push(rect(540, 1110, 528, 566) + merlons(540, 1110, 528, 10, 8, 8));
-    for (const x of [560, 700, 900, 1040, 1090]) walls.push(`M${x} 566 V532 H${x + 12} V566 Z`);
-    // the far west tower, small, with its cap — standing on the rock itself, beyond the curtain wall
-    back.push(cone(512, 17, 432, 384));
-    walls.push(`M492 588 V436 H532 V572 Z` + parapet(492, 532, 436, 3, 8));
-    // the west wing: two crow-stepped gables to the front, a ridge behind, a chimney on each
-    back.push(roof(530, 646, 452, 410));
-    walls.push(rect(528, 648, 452, 540) + crowGable(528, 588, 452, 398, 4) + crowGable(588, 648, 452, 404, 4));
-    walls.push(chimney(552, 14, 370, 452) + chimney(612, 14, 378, 452));
-    // the keep: a tall block, a steep roof behind its parapet, turrets on its corners
-    back.push(`M666 358 L700 318 H816 L850 358 Z`);
-    walls.push(rect(648, 868, 372, 540) + parapet(648, 868, 372));
-    walls.push(chimney(690, 16, 276, 358) + chimney(812, 16, 284, 358));
-    for (const x of [724, 760, 796]) {                       // dormers on the keep roof
-      walls.push(rect(x + 4, x + 20, 326, 344));
-      roofs.push(`M${x + 1} 327 L${x + 12} 311 L${x + 23} 327 Z`);
+  // Build the illuminated elevation once. The water uses the same group
+  // so the clock, window lights and entrance stay aligned with the house.
+  function elevation() {
+    let art = '', index = 0;
+    const path = (d, fill, opacity = 1) => {
+      art += `<path d="${d}" fill="${fill}" opacity="${opacity}"/>`;
+    };
+    const line = (d, stroke, width = 1, opacity = 1) => {
+      art += `<path d="${d}" stroke="${stroke}" stroke-width="${width}" opacity="${opacity}" fill="none"/>`;
+    };
+    const stone = 'var(--castle)', rim = 'var(--rim)', slate = 'var(--roof)', ink = '#07131c';
+    const wall = (d, curved = false) => {
+      path(d, stone);
+      path(d, 'url(#ilStone)', .55);
+      path(d, curved ? 'url(#ilRound)' : 'url(#ilShade)');
+      path(d, 'url(#ilFoot)', .7);
+    };
+    const cap = d => {
+      path(d, slate);
+      path(d, 'url(#ilSlates)');
+      path(d, 'url(#ilRound)', .8);
+    };
+    const course = (x, end, y, h = 4) => {
+      path(rect(x, end, y, y + h), stone);
+      line(`M${x} ${y}H${end}`, rim, 2, .7);
+      line(`M${x} ${y + h}H${end}`, ink, 3, .46);
+    };
+    const pane = (x, y, w = 16, h = 27) => {
+      const d = rect(x - w / 2, x + w / 2, y, y + h);
+      line(d, rim, 5, .45);
+      path(d, 'var(--glass)');
+      art += `<g class="il-win${index % 5 === 0 ? ' il-dim' : ''}" style="--i:${index++ * 11 % 31}"><ellipse cx="${x}" cy="${y+h/2}" rx="${w*2.1}" ry="${h*1.35}" fill="url(#ilGlow)"/><path d="${d}"/></g>`;
+      line(`M${x} ${y}v${h}M${x-w/2} ${y+h*.38}h${w}M${x-w/2} ${y+h*.72}h${w}`, stone, 1.5);
+      line(`M${x-w/2} ${y+h}v-${h}h${w}`, ink, 2, .62);
+      line(`M${x-w/2-3} ${y+h+1}h${w+6}`, rim, 2, .68);
+    };
+    const turret = (x, y, r, h, bottom) => {
+      const l = x-r, b = bottom;
+      wall(`M${l} ${y}h${2*r}V${b}q-${r} ${r*1.6} -${r*2} 0Z`, true);
+      cap(cone(x, r, y, y-h));
+      course(l-2, x+r+2, y, 3);
+      course(l, x+r, b-7, 3);
+      path(rect(x-2,x+2,y+14,y+32), ink, .85);
+      line(`M${x+3} ${y+14}v18`,rim,1,.6);
+      if (b < 480) {
+        course(l+3, x+r-3, b+1, 3);
+        course(l+7, x+r-7, b+7, 2);
+      }
+    };
+    // Chimney pots, long slate ridge and the two lower wings.
+    for (const x of [518,615,853,934,1066]) wall(chimney(x, 22, 272 + x%21, 350));
+    cap(roof(474, 1120, 358, 302));
+    wall(rect(482, 1120, 358, 528));
+    course(478, 1124, 357, 6);
+    for (const y of [377,429,481]) {
+      for (const x of [530,584,635,850,902,1048]) pane(x,y,24,32);
     }
-    for (const cx of [662]) {                                // a corner turret, on the keep's face (the other corner is the stair)
-      walls.push(rect(cx - 13, cx + 13, 342, 404) + `M${cx - 13} 404 L${cx} 425 L${cx + 13} 404 Z`);
-      roofs.push(cone(cx, 13, 342, 296));
+    turret(487,335,15,46,523);
+    turret(880,342,15,52,525);
+    // Clock gable and the curved, glazed bay under its stepped gable.
+    for (const [x, w, y] of [[1110,112,263],[980,120,290]]) {
+      const gable = crowGable(x-w/2,x+w/2,352,y,8);
+      wall(gable + rect(x-w/2,x+w/2,352,527));
+      line(gable.split(' Z')[0],rim,2,.72);
+      course(x-w/2-2,x+w/2+2,395);
+      pane(x,y+27,12,18);
     }
-    // the stair tower, slim, with an ogee cap
-    walls.push(rect(866, 888, 330, 540));
-    roofs.push(`M864 331 Q867 302 877 290 Q887 302 890 331 Z` + rect(876, 878, 272, 292));
-    // the great round tower, the tallest thing in the glen
-    back.push(cone(934, 42, 292, 168) + rect(933, 935.4, 104, 152));
-    walls.push(rect(890, 978, 300, 540) + parapet(890, 978, 300, 7, 12));
-    // the east wing: lower, a long roof and dormers, a gable at the end
-    back.push(`M978 462 L992 430 H1070 L1098 462 Z`);
-    walls.push(rect(978, 1098, 462, 540) + crowGable(1060, 1098, 462, 420, 3));
-    for (const x of [1000, 1032]) {
-      walls.push(rect(x + 2, x + 16, 444, 462));
-      roofs.push(`M${x} 446 L${x + 9} 432 L${x + 18} 446 Z`);
+    for (const y of [418,478]) pane(1110,y,19,32);
+    art += `<circle cx="1110" cy="358" r="23" fill="${ink}" stroke="${rim}" stroke-width="3"/><circle cx="1110" cy="358" r="18" fill="none" stroke="${rim}" stroke-width="3" stroke-dasharray="1.5 7.925"/>`;
+    line('M1099 351L1110 358L1121 348',rim,2);
+    wall(rect(931,1029,388,524),true);
+    cap('M926 387L964 354H996L1034 387Z');
+    for (const y of [388,451]) {
+      course(928,1032,y,5);
+      for (const x of [943,967,993,1017]) pane(x,y+12,x===943||x===1017?15:21,40);
     }
-    walls.push(chimney(1016, 12, 404, 450));
-    // the gatehouse and its arch, at the front of the terrace
-    walls.push(rect(738, 812, 486, 566) + merlons(734, 816, 486, 8, 6, 8) + rect(734, 816, 480, 486));
-    return { back, walls, roofs };
+    for (const x of [919,1041]) turret(x,374,10,33,525);
+    // Four corner turrets, a tall central dormer and corbel table.
+    for (const x of [699,803]) turret(x,216,15,59,261);
+    cap(roof(672,830,238,180));
+    wall(rect(678,824,236,530));
+    wall(rect(732,770,177,237));
+    course(728,774,175);
+    pane(751,190,21,37);
+    wall(parapet(678,824,259,4,11));
+    course(672,830,242,6);
+    for (const y of [274,333,392]) pane(751,y,22,39);
+    for (const x of [681,821]) turret(x,204,20,71,272);
+    // Recessed porch, fanlight, door panels and the split front steps.
+    wall(rect(668,834,449,538));
+    course(662,840,446,6);
+    for (const x of [677,825]) turret(x,438,11,28,535);
+    const arch = 'M707 536V501a44 44 0 0 1 88 0V536';
+    line(arch, ink, 15,.36); line(arch, rim, 9,.65); path(arch,ink);
+    path('M713 500a38 38 0 0 1 76 0Z','var(--win)',.73);
+    for (let j=1;j<8;j++) line(`M751 500l${f1(38*Math.cos(j*Math.PI/8))} ${f1(-38*Math.sin(j*Math.PI/8))}`,slate,2);
+    for (const x of [719,755]) line(rect(x,x+28,505,534),rim,1.3,.65);
+    for (const [l,r] of [[473,698],[804,1172]]) {
+      wall(rect(l,r,525,548));
+      course(l,r,511,3);
+      for (let x=l+3;x<r-12;x+=15) line(`M${x} 514l12 12m-12 0l12 -12`,stone,3);
+    }
+    for(let i=0;i<7;i++) course(703-i*10,799+i*10,537+i*4,2);
+    for (const x of [470,599,695,807,946,1060,1172]) {
+      wall(rect(x-6,x+6,505,548));
+      course(x-9,x+9,503);
+      art += `<circle cx="${x}" cy="497" r="28" fill="url(#ilGlow)"/><circle cx="${x}" cy="497" r="5" fill="var(--win)"/>`;
+    }
+    return art;
   }
-
-  // the lights: [x, y, w, h, arched]
-  const LIGHTS = (() => {
-    const L = [];
-    for (const y of [400, 446, 494]) for (let x = 668; x <= 840; x += 30) L.push([x, y, 9, 18, y === 400]);
-    for (const y of [330, 384, 440, 496]) L.push([926, y, 9, 20, true], [952, y + 6, 6, 14, true]);
-    for (const y of [350, 400, 452]) L.push([874.5, y, 5, 12, false]);
-    for (const y of [470, 506]) for (const x of [540, 566, 600, 626]) L.push([x, y, 8, 16, y === 470]);
-    for (const y of [484, 512]) for (const x of [992, 1018, 1046, 1074]) L.push([x, y, 8, 14, false]);
-    L.push([563, 432, 6, 10, true], [623, 438, 6, 10, true], [509, 470, 6, 14, true], [509, 506, 6, 14, true]);
-    L.push([1004, 436, 6, 8, false], [1036, 436, 6, 8, false], [1077, 440, 6, 9, true]);
-    L.push([733, 330, 6, 9, true], [769, 330, 6, 9, true], [805, 330, 6, 9, true]);
-    L.push([660, 362, 4, 10, true]);
-    return L;
-  })();
-  const winPath = (x, y, w, h, arch) => arch
-    ? `M${x} ${y + h} V${y + w / 2} A${w / 2} ${w / 2} 0 0 1 ${x + w} ${y + w / 2} V${y + h} Z`
-    : rect(x, x + w, y, y + h);
 
   function svg() {
     const far = ridge(11, 452, [[180, 150, 260], [520, 110, 230], [1180, 190, 300], [1500, 130, 220]], 10);
@@ -225,20 +265,9 @@ const Interlude = (() => {
     for (const [x, h] of [[-30, 760], [40, 620], [118, 540], [1500, 600], [1575, 780], [1440, 470]]) {
       frame += pine(x, H + 10, h, h * 0.36, rf);
     }
-    const parts = castleParts();
-    const paths = (list) => list.map(d => `<path d="${d}"/>`).join('');
-    // one layer of the house: its colour, then stone, light and the shade at its foot
-    const layer = (id, cls) => `<use href="#${id}" class="${cls}"/><use href="#${id}" class="il-stone" fill="url(#ilStone)"/>`
-      + `<use href="#${id}" fill="url(#ilShade)"/><use href="#${id}" fill="url(#ilFoot)"/>`;
-    const house = layer('ilRoofsBack', 'il-roof') + layer('ilWalls', 'il-castle') + layer('ilRoofs', 'il-roof');
-    const houseFlat = '<use href="#ilRoofsBack" class="il-roof"/><use href="#ilWalls" class="il-castle"/><use href="#ilRoofs" class="il-roof"/>';
-    const panes = LIGHTS.map(([x, y, w, h, a]) => `<path d="${winPath(x, y, w, h, a)}"/>`).join('');
-    const lights = LIGHTS.map(([x, y, w, h, a], i) =>
-      `<g class="il-win" style="--i:${(i * 7) % LIGHTS.length}"><ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w * 1.9}" ry="${h * 1.1}" fill="url(#ilGlow)"/>`
-      + `<path d="${winPath(x, y, w, h, a)}"/></g>`).join('');
-    // the clouds: soft heaps of ellipses that drift
-    const cloud = (cx, cy, s) => [[0, 0, 70, 18], [-46, 6, 46, 14], [44, 5, 52, 15], [10, -12, 40, 16], [-20, -6, 34, 12]]
-      .map(([dx, dy, rx, ry]) => `<ellipse cx="${cx + dx * s}" cy="${cy + dy * s}" rx="${rx * s}" ry="${ry * s}"/>`).join('');
+    const fringe = forest(78, 360, 470, x => 584 - (x-360)*.29, 63, 140, 19)
+      + forest(79, 1170, 1280, x => 549 + (x-1170)*.31, 61, 148, 18);
+    const cloud = (x, y, s) => `<path transform="translate(${x} ${y}) scale(${s})" d="M-212 6Q-96 2 -80 -7Q-46 -23 -15 -17Q38 -54 104 -18Q129 -12 150 -13L219 -4L62 -3L104 3L-32 5L-68 11Z M-158 18L30 13L-80 21Z"/>`;
     const glints = (cx, n, seed) => {
       const r = rngOf(seed);
       let g = '';
@@ -248,6 +277,12 @@ const Interlude = (() => {
       }
       return g;
     };
+    const rw = rngOf(91);
+    let wave = '';
+    for (let i = 0; i < 190; i++) {
+      const y = SHORE + rw()*220;
+      wave += `M${f1(rw()*W)} ${f1(y)}h${f1(7 + rw()*(y-SHORE)*.7)}`;
+    }
     const birds = [[0, 0, 1], [26, 10, 0.8], [-22, 14, 0.7], [48, 22, 0.6]]
       .map(([dx, dy, s]) => `<path d="M${dx - 9 * s} ${dy} Q${dx - 4 * s} ${dy - 5 * s} ${dx} ${dy} Q${dx + 4 * s} ${dy - 5 * s} ${dx + 9 * s} ${dy}"/>`).join('');
     const stop = (o, v, a = 1) => `<stop offset="${o}" style="stop-color:var(${v});stop-opacity:${a}"/>`;
@@ -268,7 +303,8 @@ const Interlude = (() => {
         <pattern id="ilRipple" width="220" height="9" patternUnits="userSpaceOnUse">
           <path d="M0 2H90M120 6H200M60 8H110" stroke="var(--loch-a)" stroke-opacity=".5" stroke-width="1.2"/></pattern>
         <clipPath id="ilBelow"><rect x="0" y="${SHORE}" width="${W}" height="${H - SHORE}"/></clipPath>
-        <g id="ilRoofsBack">${paths(parts.back)}</g><g id="ilWalls">${paths(parts.walls)}</g><g id="ilRoofs">${paths(parts.roofs)}</g>
+        <linearGradient id="ilRound"><stop stop-color="#061322" stop-opacity=".62"/><stop offset=".48" stop-color="#061322" stop-opacity=".05"/>${stop(.83,'--rim',.44)}${stop(1,'--rim',.08)}</linearGradient>
+        <pattern id="ilSlates" width="12" height="5" patternUnits="userSpaceOnUse"><path d="M0 .5H12" stroke="var(--rim)" opacity=".19"/></pattern>
         <g id="ilHills"><path class="il-far" d="${far.d}"/><path class="il-far2" d="${far2.d}"/>
           <path class="il-mid" d="${mid.d}"/><path class="il-mid" d="${midTrees}"/></g>
       </defs>
@@ -281,17 +317,22 @@ const Interlude = (() => {
         <g transform="translate(1010 310)"><g class="il-flock" fill="none" stroke="var(--fg)" stroke-width="2.2" stroke-linecap="round">${birds}</g></g>
         <use href="#ilHills"/>
         <path class="il-near" d="${bankL.d}"/><path class="il-near" d="${bankR.d}"/><path class="il-near" d="${bankTrees}"/>
-        <path class="il-rock" d="${ROCK}"/>
-        <path d="${ROCK}" fill="url(#ilShade)"/>
-        ${house}
-        <g class="il-panes">${panes}</g>
-        <g class="il-windows">${lights}</g>
-        <g transform="translate(935.4 106)"><path class="il-flag" d="M0 0 Q14 -5 27 2 Q40 9 54 2 V22 Q40 29 27 22 Q14 15 0 21 Z"/></g>
+        <g id="ilEstate">
+          <path class="il-rock" d="${ROCK}"/><path d="${ROCK}" fill="url(#ilShade)"/>
+          ${elevation()}
+          <path class="il-near" d="${fringe}"/>
+        </g>
+        <path d="M751 178V94" stroke="var(--roof)" stroke-width="3"/>
+        <g transform="translate(752 95)"><path class="il-flag" d="M0 0Q18 -6 38 2T80 2L64 16L80 30Q60 37 38 29T0 28Z"/></g>
         <rect class="il-loch" x="0" y="${SHORE}" width="${W}" height="${H - SHORE}" fill="url(#ilLochG)"/>
         <g clip-path="url(#ilBelow)"><g class="il-reflect" transform="translate(0 ${SHORE * 2}) scale(1 -1)">
-          <use href="#ilHills"/><path class="il-rock" d="${ROCK}"/>${houseFlat}<g class="il-panes">${panes}</g><g class="il-windows">${lights}</g></g></g>
+          <use href="#ilHills"/><use href="#ilEstate"/></g></g>
+        <path d="${wave}" stroke="var(--shore)" stroke-width="1.4" opacity=".29"/>
         <rect class="il-ripple" x="-220" y="${SHORE}" width="${W + 440}" height="${H - SHORE}" fill="url(#ilRipple)"/>
         <g class="il-glint il-glint-sun" fill="var(--orb)">${glints(1210, 18, 3)}</g>
+        <g class="il-glint il-glint-moon" fill="var(--win)" opacity=".58">
+          ${[530,584,635,751,850,970,1000,1110].map((x,i) => glints(x,8+i%4,x)).join('')}
+        </g>
         <g class="il-glint il-glint-moon" fill="#e8eefc">${glints(380, 16, 4)}</g>
         <path class="il-shore" d="M0 ${SHORE + 1} H${W} V${SHORE + 3} H0Z"/>
         <path class="il-fg" d="${frame}"/>

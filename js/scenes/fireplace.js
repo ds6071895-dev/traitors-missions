@@ -654,7 +654,7 @@ class FinaleScene {
       await Scenes.run([{
         shot: 'on:' + voter.id,
         line: { text: (voter.local ? 'You vote' : voter.name + ' votes') + ' for '
-                      + (target.local ? 'you' : target.name) + '.' },
+                      + (target.local ? 'You' : target.name) + '.' },
         hold: 0,
       }], this);
       if (!this._alive) return;

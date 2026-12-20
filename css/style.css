@@ -295,32 +295,32 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
 /* the hours: sky, distant hills, the house, the water */
 #interlude.h-night, #interlude.turn.to-night{
   --far-top:#1d2a44; --far:#131e33; --far2-top:#121b2e; --far2:#0d1626; --mid:#0a121f; --near:#070d17; --fg:#03060b;
-  --castle:#161e2d; --roof:#0b111c; --glass:#0a0f18; --rim:#4d6288; --win:#ffc66a; --orb:#e8eefc; --cloud:#1b2740;
+  --castle:#344761; --roof:#0b111c; --glass:#0a0f18; --rim:#4d6288; --win:#ffc66a; --orb:#e8eefc; --cloud:#1b2740;
   --loch-a:#1c2c48; --loch-b:#0b1424; --loch-c:#050a12; --flag:#5b1020; --shore:#9fb4d8}
 #interlude.h-dusk, #interlude.turn.to-dusk{
-  --far-top:#7d5a86; --far:#4a3a63; --far2-top:#4a3658; --far2:#2e2643; --mid:#251f38; --near:#171426; --fg:#0a0911;
-  --castle:#4c3d58; --roof:#251d33; --glass:#1d1626; --rim:#ffb57a; --win:#ffcf7a; --orb:#ffc27a; --cloud:#d98670;
+  --far-top:#9a796c; --far:#435462; --far2-top:#44575a; --far2:#304147; --mid:#1d3439; --near:#12282b; --fg:#071419;
+  --castle:#92705b; --roof:#251d33; --glass:#1d1626; --rim:#ffb57a; --win:#ffcf7a; --orb:#ffc27a; --cloud:#d98670;
   --loch-a:#c27c6c; --loch-b:#4a3550; --loch-c:#1b1626; --flag:#8a1426; --shore:#ffcf9a}
 #interlude.h-dawn, #interlude.turn.to-dawn{
-  --far-top:#a693b8; --far:#6c6590; --far2-top:#6a6488; --far2:#4a4769; --mid:#38375a; --near:#24243b; --fg:#11111e;
-  --castle:#80759a; --roof:#3a3550; --glass:#2a2638; --rim:#ffd2a8; --win:#ffd890; --orb:#fff1cc; --cloud:#f3b49a;
+  --far-top:#a8b7bc; --far:#6c8791; --far2-top:#5f7c81; --far2:#43595e; --mid:#29474d; --near:#193335; --fg:#0c2023;
+  --castle:#ab9680; --roof:#3a3550; --glass:#2a2638; --rim:#ffd2a8; --win:#ffd890; --orb:#fff1cc; --cloud:#f3b49a;
   --loch-a:#e8ad8f; --loch-b:#5c5576; --loch-c:#25243a; --flag:#8a1426; --shore:#ffe2c0}
 #interlude.h-morning, #interlude.turn.to-morning{
   --far-top:#a9c6dc; --far:#7f9fbb; --far2-top:#6f8fa5; --far2:#557a8a; --mid:#3d6556; --near:#2b4a3c; --fg:#13241c;
-  --castle:#e6dfd2; --roof:#4c5563; --glass:#2b3138; --rim:#fff4dc; --win:#ffe9b0; --orb:#fffbea; --cloud:#ffffff;
+  --castle:#e1bd91; --roof:#4c5563; --glass:#2b3138; --rim:#fff4dc; --win:#ffe9b0; --orb:#fffbea; --cloud:#ffffff;
   --loch-a:#a2cfe6; --loch-b:#3f6f88; --loch-c:#1c3a4a; --flag:#a3172e; --shore:#e6f2fa}
 #interlude.h-golden, #interlude.turn.to-golden{
-  --far-top:#d6b494; --far:#9c8aa0; --far2-top:#8a8a86; --far2:#69725f; --mid:#4f6040; --near:#38462c; --fg:#1a2114;
+  --far-top:#d6b494; --far:#81979c; --far2-top:#8a8a86; --far2:#69725f; --mid:#4f6040; --near:#38462c; --fg:#1a2114;
   --castle:#f1dcb6; --roof:#5b5560; --glass:#3a3236; --rim:#ffe1a0; --win:#ffdc90; --orb:#fff0bc; --cloud:#fff0d4;
   --loch-a:#ecc893; --loch-b:#4f6872; --loch-c:#22323a; --flag:#a3172e; --shore:#fff0cc}
 
 .il-sky{transition:opacity 1.3s ease-in-out}
 .il-sky-b{opacity:0}
 #interlude.turn .il-sky-b{opacity:1}
-.h-dawn .il-sky-a, .to-dawn .il-sky-b{background:linear-gradient(180deg,#2a375c 0%,#7d6a8e 40%,#e9a07a 70%,#f8d9a0 100%)}
+.h-dawn .il-sky-a, .to-dawn .il-sky-b{background:linear-gradient(180deg,#2a375c 0%,#8195a4 25%,#e9a07a 47%,#f8d9a0 100%)}
 .h-morning .il-sky-a, .to-morning .il-sky-b{background:linear-gradient(180deg,#4f8fd0 0%,#8fc0e6 50%,#e2f0f8 100%)}
-.h-golden .il-sky-a, .to-golden .il-sky-b{background:linear-gradient(180deg,#467fbf 0%,#8db6dc 46%,#f2d290 100%)}
-.h-dusk .il-sky-a, .to-dusk .il-sky-b{background:linear-gradient(180deg,#171d40 0%,#56396a 40%,#c46a58 70%,#f0a463 100%)}
+.h-golden .il-sky-a, .to-golden .il-sky-b{background:linear-gradient(180deg,#467fbf 0%,#ecba83 41%,#ffdf9f 62%)}
+.h-dusk .il-sky-a, .to-dusk .il-sky-b{background:linear-gradient(180deg,#171d40 0%,#43586a 18%,#d57654 40%,#f0a463 100%)}
 .h-night .il-sky-a, .to-night .il-sky-b{background:radial-gradient(120% 70% at 24% 18%,#1a2b52 0%,rgba(10,20,44,0) 55%),linear-gradient(180deg,#02050c 0%,#0a1530 58%,#172846 100%)}
 
 .il-land{width:100%; height:100%; transform:scale(1.07); transform-origin:50% 58%}
@@ -333,8 +333,6 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
 .il-fg{fill:var(--fg)}
 .il-castle{fill:var(--castle)}
 .il-roof{fill:var(--roof)}
-.il-panes{fill:var(--glass); opacity:.85}
-.il-stone{opacity:.6}
 .il-rock{fill:var(--near)}
 .il-shore{fill:var(--shore); opacity:.18}
 .il-flag{fill:var(--flag); transform-box:fill-box; transform-origin:0 50%; animation:ilFlag 1.6s ease-in-out infinite alternate}
@@ -343,18 +341,18 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
 .il-ripple{opacity:.55; animation:ilRipple 7s linear infinite}
 @keyframes ilRipple{from{transform:translateX(0)}to{transform:translateX(220px)}}
 /* the windows, lit one by one as it gets dark */
-.il-win{fill:var(--win); opacity:0; transition:opacity .45s ease calc(var(--i) * 32ms + .35s)}
+.il-win{fill:var(--win); opacity:0; transition:opacity .45s ease calc(var(--i) * 26ms + .2s)}
 .h-night .il-win, .h-dusk .il-win{opacity:.85}
 .turn.to-night .il-win, .turn.to-dawn .il-win, .turn.to-dusk .il-win{opacity:1}
 .turn.to-dawn .il-win:nth-child(2n), .turn.to-dusk .il-win:nth-child(3n){opacity:.15}
-.turn.to-night .il-win:nth-child(5n){opacity:.2}
+.turn.to-night .il-win.il-dim{opacity:.2}
 .turn.to-morning .il-win, .turn.to-golden .il-win{opacity:0}
 /* the clouds, drifting */
-.il-clouds{opacity:.7}
+.il-clouds{opacity:.36}
 .il-c1{animation:ilDrift 26s linear infinite alternate}
-.il-c2{opacity:.55; animation:ilDrift 34s linear infinite alternate-reverse}
-.to-night .il-clouds{opacity:.55}
-.to-morning .il-clouds{opacity:.85}
+.il-c2{opacity:.28; animation:ilDrift 34s linear infinite alternate-reverse}
+.to-night .il-clouds{opacity:.3}
+.to-morning .il-clouds{opacity:.55}
 @keyframes ilDrift{from{transform:translateX(-30px)}to{transform:translateX(40px)}}
 .il-flock{opacity:0; animation:ilFly 5s linear infinite}
 .to-morning .il-flock, .to-golden .il-flock, .to-dawn .il-flock{opacity:.55}
@@ -1261,6 +1259,47 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
 .cine-card.t-shield{border-color:rgba(150,200,255,.6); box-shadow:0 0 50px rgba(120,180,255,.2)}
 .cine-card.t-shield .cc-title{color:#cfe6ff; text-shadow:0 0 44px rgba(120,180,255,.7)}
 .cine-card.t-wise .cc-title{color:#ffd877; text-shadow:0 0 50px rgba(242,193,78,.75), 0 0 12px rgba(255,236,170,.5)}
+/* Private ceremony cards, with the eye and rays of the court standards. */
+.cc-seal{display:none}
+.cine-card.ceremony{
+  --seal:#e7bd74; --velvet:#30261a;
+  width:min(532px,90vw); padding:26px 32px 34px;
+  border-radius:4px; border:1px solid #d2ac70;
+  background:radial-gradient(ellipse at 50% 0%,var(--velvet),#0b1015 88%);
+  box-shadow:0 0 0 4px #111417,0 0 0 5px #977347,0 20px 70px #000b,0 0 0 120vmax #02070a66;
+}
+.cine-card.ceremony::before{content:""; position:absolute; inset:7px; border:1px solid #d2ac7059}
+.ceremony.t-traitor{--seal:#ff9a8e; --velvet:#531823}
+.ceremony.t-faithful{--seal:#98e7cc; --velvet:#103f39}
+.ceremony .cc-seal{display:block; width:clamp(50px,11vh,88px); margin:0 auto 12px; color:var(--seal)}
+.ceremony .cc-kicker{font-weight:700; color:#f4cf93; letter-spacing:.31em; font-size:clamp(10px,2.6vw,12px)}
+.cine-card.ceremony .cc-title{
+  color:var(--seal); font-family:'Cinzel',Georgia,serif; font-weight:700;
+  font-size:clamp(24px,6.8vw,48px); text-shadow:0 1px 18px #0005;
+  line-height:1.12; overflow-wrap:anywhere; text-wrap:balance;
+}
+.ceremony .cc-sub{color:#f8efdf; line-height:1.5; max-width:380px; margin:14px auto 0; text-wrap:balance}
+.ceremony .cc-sub::before{content:''; display:block; width:56%; height:1px; margin:0 auto 13px;
+  background:linear-gradient(to right,transparent,#deb463,transparent)}
+.ceremony.counting .cc-seal{display:none}
+.ceremony.counting .cc-title{position:relative; width:1.95em; height:1.95em; margin:auto; display:grid; place-items:center}
+.ceremony.counting .cc-title::before{content:''; position:absolute; inset:0; border-radius:50%;
+  background:conic-gradient(var(--seal) calc(var(--remaining,1)*1turn), #dab56333 0);
+  mask:radial-gradient(farthest-side, transparent 92%, black 94%)}
+@media (prefers-reduced-motion:no-preference){
+  .ceremony.on .cc-seal{animation:unseal .9s ease-out both}
+  .ceremony.on:not(.counting) .cc-title{animation:reveal-role .75s .12s ease-out both}
+}
+@keyframes unseal{from{opacity:0;transform:scale(1.35)}}
+@keyframes reveal-role{from{opacity:0;transform:translateY(6px);filter:blur(5px)}}
+@media (max-height:560px){
+  .cine-card.ceremony{top:36%; padding:19px 22px}
+  .ceremony .cc-seal{display:none}
+  .cine-card.ceremony .cc-title{font-size:clamp(22px,6vh,32px)}
+  .ceremony .cc-sub{max-width:100%; margin-top:8px; font-size:12px}
+  .ceremony .cc-sub::before{display:none}
+}
+
 /* A slate turned at the round table: chalk on slate, in a wooden frame.
    It sits up under the top bar, so the face the camera is on stays in the
    shot and Claudia's subtitle (she reads every slate out) is never

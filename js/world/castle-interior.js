@@ -40,29 +40,30 @@ const CastleInterior = (() => {
   /* How each room is finished: oak panelling to `wains`, then `upper`
      to the ceiling, and what the ceiling is. */
   const FINISH = {
-    hall:            { wains: 1.3, upper: 'masonry', ceil: 'coffered' },
-    great:           { wains: 1.1, upper: 'masonry', ceil: 'coffered' },
-    round:           { wains: 1.4, upper: 'masonry', ceil: 'vault' },
+    hall:            { wains: 1.3, upper: 'ochre', ceil: 'coffered' },
+    great:           { wains: 1.1, upper: 'rose', ceil: 'coffered' },
+    round:           { wains: 0, upper: 'walnut', ceil: 'vault' },
     corridor:        { wains: 1.0, upper: 'damaskRed', ceil: 'beams' },
-    'west-passage':  { wains: 1.0, upper: 'masonry', ceil: 'beams' },
-    'north-passage': { wains: 1.0, upper: 'masonry', ceil: 'beams' },
+    'west-passage':  { wains: 1.0, upper: 'rose', ceil: 'beams' },
+    'north-passage': { wains: 1.0, upper: 'walnut', ceil: 'beams' },
     stair:           { wains: 0, upper: 'masonry', ceil: 'beams' },
     turret:          { wains: 0, upper: 'masonry', ceil: 'cone' },
     bed:             { wains: 0.9, upper: 'damaskGreen', ceil: 'plain' },
-    library:         { wains: 1.0, upper: 'damaskGreen', ceil: 'coffered' },
-    whisky:          { wains: 0.9, upper: 'masonry', ceil: 'beams' },
-    kitchen:         { wains: 0, upper: 'masonry', ceil: 'beams' },
-    scullery:        { wains: 0, upper: 'masonry', ceil: 'beams' },
-    'west-link':     { wains: 1.0, upper: 'masonry', ceil: 'beams' },
-    'east-link':     { wains: 1.0, upper: 'masonry', ceil: 'beams' },
-    gallery:         { wains: 1.1, upper: 'damaskRed', ceil: 'coffered' },
-    billiard:        { wains: 1.2, upper: 'damaskGreen', ceil: 'coffered' },
-    drawing:         { wains: 0.9, upper: 'damaskRed', ceil: 'plain' },
-    study:           { wains: 1.3, upper: 'damaskGreen', ceil: 'beams' },
-    gun:             { wains: 1.2, upper: 'masonry', ceil: 'beams' },
+    bedRed:          { wains: 0.9, upper: 'damaskRed', ceil: 'plain' },
+    library:         { wains: 1.0, upper: 'peacock', ceil: 'coffered' },
+    whisky:          { wains: 0.9, upper: 'ochre', ceil: 'beams' },
+    kitchen:         { wains: 0, upper: 'oxblood', ceil: 'beams' },
+    scullery:        { wains: 0, upper: 'plaster', ceil: 'beams' },
+    'west-link':     { wains: 1.0, upper: 'peacock', ceil: 'beams' },
+    'east-link':     { wains: 1.0, upper: 'ochre', ceil: 'beams' },
+    gallery:         { wains: 1.1, upper: 'rose', ceil: 'coffered' },
+    billiard:        { wains: 1.2, upper: 'tartanHunt', ceil: 'coffered' },
+    drawing:         { wains: 0.9, upper: 'tartanGreen', ceil: 'plain' },
+    study:           { wains: 1.3, upper: 'walnut', ceil: 'beams' },
+    gun:             { wains: 1.2, upper: 'walnut', ceil: 'beams' },
     conservatory:    { wains: 0, upper: 'masonry', ceil: 'glass' },
   };
-  const finishOf = (r) => FINISH[r.id] || (r.id.startsWith('bed') ? FINISH.bed : FINISH.stair);
+  const finishOf = (r) => FINISH[r.id] || (r.id.startsWith('bed') ? (+r.id.slice(3)%2 ? FINISH.bedRed : FINISH.bed) : FINISH.stair);
 
   /* Windows, on walls with nothing outside them but the view. Rect
      rooms by side and span; round rooms by angle and width. */
@@ -79,8 +80,6 @@ const CastleInterior = (() => {
       [[-20.8, -18.8], [-13.2, -11.2]].map(span => ({ side: 's', span, y: [1.0, 6.2], arch: true, curtains: true })));
     // the north side looks into the library now: the windows there are doors
     if (r.id === 'corridor') return ['n', 's'].map(side => ({ side, span: [26.4, 27.6], y: [1.0, 3.5], arch: true }));
-    if (r.id === 'round') return [-7 * P / 8, -5 * P / 8, -3 * P / 8, -P / 8]
-      .map(a => ({ a, w: 1.7, y: [1.6, 8.2], arch: true, candles: true }));
     /* The wings. Windows only on walls with nothing behind them but the
        view or the courtyard; a wall two rooms share has none. */
     const run = (side, spans, y, more) => spans.map(span => Object.assign({ side, span, y, arch: true }, more || {}));
@@ -114,6 +113,14 @@ const CastleInterior = (() => {
   /* What everything is made of. `fam` borrows an estate texture family;
      `tex` is one of the castle's painted cloths; `uv` is metres per tile. */
   const MATS = {
+    walnut:   { fam: 'timber', uv: 1.6, opts: { color: '#ae785e', roughness: .45 } },
+    rose:     { surf: 'plaster', flat: '#e0bfae', uv: 2.2 },
+    ochre:    { surf: 'plaster', flat: '#ce995f', uv: 2.2 },
+    peacock:  { surf: 'lacquer', flat: '#176377', rough: .52, uv: 1.8 },
+    oxblood:  { surf: 'plaster', flat: '#872d2a', uv: 2.2 },
+    amberVelvet: { surf: 'velvet', flat: '#df842f', uv: .55 },
+    marble:   { surf: 'plaster', flat: '#fff6ea', rough: .29, uv: 1.8 },
+    tiles:    { tex: () => CastleProps.tiles(), uv: 1.25 },
     masonry:  { fam: 'masonry', uv: 2.6, opts: { color: '#f4e8d6' } },
     dressed:  { fam: 'masonry', uv: 1.4, opts: { color: '#fff3df' } },
     flags:    { fam: 'paving', uv: 2.4, opts: { color: '#efe4d2' } },
@@ -414,6 +421,9 @@ const CastleInterior = (() => {
       }
       // what is laid on it, on the room side only
       const wains = f.wains;
+      const painted = ['hall', 'great', 'gallery'].includes(r.id);
+      const base = painted ? 'plaster' : r.id === 'library' ? 'peacock' : 'oak';
+      const trim = painted ? 'marble' : r.id === 'library' ? 'peacock' : 'darkoak';
       const fieldGap = W.toS(0.07);
       for (const [a, b, free] of stretches) {
         const s0 = Math.max(a, W.in0), s1 = Math.min(b, W.in1);
@@ -421,10 +431,10 @@ const CastleInterior = (() => {
         for (const [y0, y1] of free) {
           if (wains > 0 && y0 < wains) {
             const top = Math.min(wains, y1);
-            W.band('oak', s0, s1, y0, top, 0, 0.05);
-            if (y0 < 0.01) W.band('darkoak', s0, s1, 0, 0.16, 0, 0.075);
+            W.band(base, s0, s1, y0, top, 0, 0.05);
+            if (y0 < 0.01) W.band(trim, s0, s1, 0, 0.16, 0, 0.075);
             // the rail, unless a window sill sits on the panelling here instead
-            if (top >= wains - 0.01 && y1 > wains + 0.05) W.band('darkoak', s0, s1, wains - 0.06, wains + 0.03, 0, 0.09);
+            if (top >= wains - 0.01 && y1 > wains + 0.05) W.band(trim, s0, s1, wains - 0.06, wains + 0.03, 0, 0.09);
             // raised fields, about ninety centimetres apiece
             if (y0 < 0.01 && wains > 0.7) {
               const len = W.metres(s1 - s0);
@@ -432,7 +442,7 @@ const CastleInterior = (() => {
               const step = (s1 - s0) / n;
               if (W.metres(step) > 0.3) {
                 for (let k = 0; k < n; k++) {
-                  W.band('darkoak', s0 + k * step + fieldGap, s0 + (k + 1) * step - fieldGap,
+                  W.band(trim, s0 + k * step + fieldGap, s0 + (k + 1) * step - fieldGap,
                          0.28, wains - 0.15, 0.05, 0.072);
                 }
               }
@@ -441,6 +451,15 @@ const CastleInterior = (() => {
           if (f.upper !== 'masonry') {
             const b0 = Math.max(y0, wains);
             if (y1 > b0) W.band(f.upper, s0, s1, b0, y1, 0, 0.02);
+            if (painted && y1 - b0 > 1.1 && s1 - s0 > .7) {
+              // Narrow applied mouldings round plaster fields between the openings.
+              const n = Math.ceil((s1-s0)/3.5);
+              for (let k=0;k<n;k++) {
+                const a=s0+k*(s1-s0)/n+.125, b=s0+(k+1)*(s1-s0)/n-.125;
+                for (const x of [a,b]) W.band('plaster',x-.025,x+.025,b0+.19,y1-.48,.02,.055);
+                for (const y of [b0+.21,y1-.50]) W.band('plaster',a,b,y-.025,y+.025,.02,.055);
+              }
+            }
           }
         }
       }
@@ -469,7 +488,16 @@ const CastleInterior = (() => {
       const c = (o.a + o.b) / 2;
       const w = W.metres(o.b - o.a), wo = W.outer(o.b - o.a);
       const stone = o.kind === 'gate' || W.room.id === 'stair' || W.room.id === 'turret';
-      const id = stone ? 'dressed' : 'darkoak';
+      const id = stone ? 'dressed' : ['great','hall','gallery'].includes(W.room.id) ? 'marble' : 'darkoak';
+      if (id === 'marble') {
+        for (const x of [o.a-.19, o.b+.19]) {
+          W.band('plaster',x-.1,x+.1,0,o.y1+.35,0,.16);
+          W.band('gold',x-.018,x+.018,.25,o.y1+.3,.16,.174);
+          W.band('marble',x-.15,x+.15,o.y1+.32,o.y1+.46,0,.2);
+        }
+        W.band('plaster',o.a-.46,o.b+.46,o.y1+.42,o.y1+.57,0,.235);
+        W.band('gold',o.a-.38,o.b+.38,o.y1+.39,o.y1+.42,0,.211);
+      }
       const jw = W.toS(o.kind === 'gate' ? 0.32 : 0.16), lap = W.toS(LAP);
       /* The case laps a few millimetres into the opening, so the ends of
          the panelling and paper finish inside it rather than flush with
@@ -577,7 +605,7 @@ const CastleInterior = (() => {
         onWall(W, c, g, 'velvet');
         onWall(W, c, new THREE.TorusGeometry(0.1, 0.018, 5, 12).rotateX(Math.PI / 2).translate(sx * (w / 2 + 0.22), 1.1, 0.24), 'gold');
       }
-      onWall(W, c, lbox(w + 1.45, 0.36, 0.1, 0, poleY + 0.06, 0.3), 'tartanRed');
+      onWall(W, c, lbox(w + 1.45, 0.36, 0.1, 0, poleY + 0.06, 0.3), 'velvet');
       onWall(W, c, lbox(w + 1.5, 0.05, 0.11, 0, poleY - 0.13, 0.325), 'gold');
     }
 
@@ -608,7 +636,8 @@ const CastleInterior = (() => {
     if (!kit) {
     for (const r of L.ROOMS) {
       const fy = r.y || 0, f = finishOf(r);
-      const floorId = FLOOR[r.floor] || 'flags';
+      const floorId = r.id === 'round' ? 'walnut' : r.id === 'kitchen' ? 'tiles'
+        : r.id === 'hall' ? 'boards' : FLOOR[r.floor] || 'flags';
       if (r.shape === 'rect') {
         const w = r.x1 - r.x0, d = r.z1 - r.z0, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
         box(floorId, w, 0.2, d, cx, fy - 0.1, cz);
@@ -781,9 +810,9 @@ const CastleInterior = (() => {
     /* An oil portrait in a gilt frame. */
     function portrait(W, s, y, w, h, tile, d = 0.02) {
       d += sag(W, w + 0.2);
-      const g = CastleProps.portraitUV(new THREE.PlaneGeometry(w, h), tile).translate(0, y, d + 0.035);
+      const g = CastleProps.portraitUV(new THREE.PlaneGeometry(w, h), tile).translate(0, y, d + 0.058);
       onWall(W, s, g, 'portrait');
-      const fw = 0.09;
+      const fw = Math.min(.09,w*.082);
       onWall(W, s, lbox(w + fw * 2, fw, 0.07, 0, y + h / 2 + fw / 2, d + 0.035), 'gold');
       onWall(W, s, lbox(w + fw * 2, fw, 0.07, 0, y - h / 2 - fw / 2, d + 0.035), 'gold');
       for (const sx of [-1, 1]) onWall(W, s, lbox(fw, h, 0.07, sx * (w / 2 + fw / 2), y, d + 0.035), 'gold');
@@ -885,21 +914,31 @@ const CastleInterior = (() => {
       const g = lbox;
       // the hearth stone, standing just proud of the floor
       onWall(W, s, g(w + 0.6, 0.05, 1.0, 0, 0.025, d + 0.5), 'dressed');
+      const gallery = opts.overmantel === 'gallery';
+      const stone = gallery ? 'marble' : 'dressed';
       // jambs, lintel and mantel shelf
       for (const sx of [-1, 1]) {
-        onWall(W, s, g(0.5, 1.75, 0.62, sx * (w / 2 - 0.25), 0.875, d + 0.31), 'dressed');
-        onWall(W, s, g(0.6, 0.12, 0.7, sx * (w / 2 - 0.25), 0.06, d + 0.35), 'dressed');
-        onWall(W, s, g(0.36, 1.2, 0.08, sx * (w / 2 - 0.25), 0.95, d + 0.64), 'dressed');
+        onWall(W, s, g(0.5, 1.75, 0.62, sx * (w / 2 - 0.25), 0.875, d + 0.31), stone);
+        onWall(W, s, g(0.6, 0.12, 0.7, sx * (w / 2 - 0.25), 0.06, d + 0.35), stone);
+        onWall(W, s, g(0.36, 1.2, 0.08, sx * (w / 2 - 0.25), 0.95, d + 0.64), stone);
       }
-      onWall(W, s, g(w, 0.42, 0.66, 0, 1.96, d + 0.33), 'dressed');
-      onWall(W, s, g(w + 0.3, 0.1, 0.82, 0, 2.22, d + 0.41), 'dressed');
-      // the chimney breast, to the ceiling, with a carved shield
-      onWall(W, s, g(w - 0.5, top - 2.27, 0.48, 0, 2.27 + (top - 2.27) / 2, d + 0.24), 'masonry');
-      onWall(W, s, g(w - 0.3, 0.14, 0.56, 0, 2.34, d + 0.28), 'dressed');
-      onWall(W, s, new THREE.CylinderGeometry(0.45, 0.45, 0.08, 6).rotateX(Math.PI / 2).scale(1, 1.25, 1)
-        .translate(0, 3.5, d + 0.52), 'gold');
-      onWall(W, s, new THREE.CylinderGeometry(0.36, 0.36, 0.08, 6).rotateX(Math.PI / 2).scale(1, 1.25, 1)
-        .translate(0, 3.5, d + 0.55), 'velvet');
+      onWall(W, s, g(w, 0.42, 0.66, 0, 1.96, d + 0.33), stone);
+      onWall(W, s, g(w + 0.3, 0.1, 0.82, 0, 2.22, d + 0.41), stone);
+      // Chimney breast with a shield or portrait grid
+      onWall(W, s, g(w - 0.5, top - 2.27, 0.48, 0, 2.27 + (top - 2.27) / 2, d + 0.24), gallery ? 'rose' : 'masonry');
+      onWall(W, s, g(w - 0.3, 0.14, 0.56, 0, 2.34, d + 0.28), stone);
+      if (gallery) {
+        for (let row=0;row<5;row++) {
+          const count = row===4 ? 2 : 5;
+          for (let k=0;k<count;k++)
+            portrait(W,s+(k-(count-1)/2)*.62,2.95+row*.83,.46,.61,(row*5+k)%6,d+.49);
+        }
+      } else {
+        onWall(W, s, new THREE.CylinderGeometry(0.45, 0.45, 0.08, 6).rotateX(Math.PI / 2).scale(1, 1.25, 1)
+          .translate(0, 3.5, d + 0.52), 'gold');
+        onWall(W, s, new THREE.CylinderGeometry(0.36, 0.36, 0.08, 6).rotateX(Math.PI / 2).scale(1, 1.25, 1)
+          .translate(0, 3.5, d + 0.55), 'velvet');
+      }
       // the firebox: soot at the back and sides, logs, and the fire
       const ow = w - 1.0;
       onWall(W, s, g(ow, 1.55, 0.06, 0, 0.8, d + 0.13), 'soot');
@@ -1000,19 +1039,19 @@ const CastleInterior = (() => {
       const railY = (z) => z >= top7 ? 3.0 + 0.9 : rise + 0.9 + (z - z0) * rise / run;
       for (let i = 0; i < 8; i++) {
         const top = (i + 1) * rise;
-        box('dressed', sx1 - sx0, top, run + 0.002, (sx0 + sx1) / 2, top / 2, z0 + (i + 0.5) * run);
+        box('marble', sx1 - sx0, top, run + 0.002, (sx0 + sx1) / 2, top / 2, z0 + (i + 0.5) * run);
         if (i < 7) box('tartanRed', 1.2, 0.014, run - 0.03, (sx0 + sx1) / 2, top + 0.007, z0 + (i + 0.5) * run + 0.01);
         if (i < 7) for (const k of [0.3, 0.75]) {
           const z = z0 + (i + k) * run;
-          add(CastleProps.turnedLeg(railY(z) - top, 0.026), 'darkoak', bx, top, z);
+          add(CastleProps.turnedLeg(railY(z) - top, 0.047), 'marble', bx, top, z);
         }
       }
       const land0 = z0 + 8 * run;
-      box('dressed', sx1 - sx0, 3.0, 17.75 - land0, (sx0 + sx1) / 2, 1.5, (land0 + 17.75) / 2);
-      for (let z = top7 + 0.25; z < 17.6; z += 0.24) add(CastleProps.turnedLeg(0.9, 0.026), 'darkoak', bx, 3.0, z);
+      box('marble', sx1 - sx0, 3.0, 17.75 - land0, (sx0 + sx1) / 2, 1.5, (land0 + 17.75) / 2);
+      for (let z = top7 + 0.25; z < 17.6; z += 0.24) add(CastleProps.turnedLeg(0.9, 0.047), 'marble', bx, 3.0, z);
       add(CastleProps.stick(V(bx, railY(z0), z0), V(bx, railY(top7), top7), 0.04, 0.04, 8), 'darkoak');
       add(CastleProps.stick(V(bx, railY(top7), top7), V(bx, railY(top7), 17.75), 0.04, 0.04, 8), 'darkoak');
-      box('darkoak', 0.2, railY(z0) + 0.1, 0.2, bx, (railY(z0) + 0.1) / 2, z0 - 0.02);
+      box('marble', 0.2, railY(z0) + 0.1, 0.2, bx, (railY(z0) + 0.1) / 2, z0 - 0.02);
       add(CastleProps.lathe([[0.1, 0], [0.11, 0.04], [0.05, 0.1], [0.09, 0.2], [0.0, 0.28]], 12), 'darkoak', bx, railY(z0) + 0.1, z0 - 0.02);
       box('darkoak', 0.18, 1.0, 0.18, bx, 3.5, top7);
       add(CastleProps.lathe([[0.09, 0], [0.1, 0.04], [0.04, 0.1], [0.08, 0.18], [0.0, 0.26]], 12), 'darkoak', bx, 4.0, top7);
@@ -1044,14 +1083,13 @@ const CastleInterior = (() => {
        two chandeliers. */
     {
       const great = L.byId('great'), Ww = walls.great.w, We = walls.great.e, Wn = walls.great.n, Ws = walls.great.s;
-      fireplace(Ww, 9.0, { w: 3.8, overmantel: 'stag' });
+      fireplace(Ww, 9.0, { w: 3.8, overmantel: 'gallery' });
       sconce(Ww, 3.0, 2.6, 0); sconce(Ww, 15.0, 2.6, 0);
-      // behind Claudia: a great portrait over a sideboard, banners either side
       sideboard(Wn, -16, 3.0, 0.09);
       solid.push({ x0: -17.6, x1: -14.4, z0: great.z0, z1: great.z0 + 0.95 });
-      portrait(Wn, -16, 3.9, 1.6, 2.1, 0, 0);
-      banner(Wn, -17.6, 7.3, 0.8, 2.6, 'tartanRed');
-      banner(Wn, -14.4, 7.3, 0.8, 2.6, 'tartanRed');
+      portrait(Wn, -16, 3.76, 2.48, 3.2, 0, .065);
+      for (const x of [-17.62,-14.38]) sconce(Wn,x,3.02,.07);
+      for (const x of [-20.5,-11.5]) pottedFern(x,-1.1,13);
       // the east wall: portraits, a sideboard of silver, stag heads
       for (const [z, t] of [[1.6, 1], [5.4, 3], [14.2, 4]]) portrait(We, z, 3.5, 1.1, 1.45, t, 0);
       sideboard(We, 17.0, 2.6, 0.09);
@@ -1062,39 +1100,59 @@ const CastleInterior = (() => {
       // the south wall: a landscape and a dresser
       portrait(Ws, -16, 3.6, 2.4, 1.6, 7, 0);
       sconce(Ws, -17.9, 2.6, 0); sconce(Ws, -14.1, 2.6, 0);
-      rug('tartanHunt', -16, 7.85, 4.6, 9.8);
+      rug('velvet', -16, 7.85, 4.6, 9.8);
       chandelier(-16, 5.6, 3.6, 1.35, 10, great.h);
       chandelier(-16, 5.6, 12.0, 1.35, 10, great.h);
     }
 
-    /* The round table chamber, under its vault. Panelled low, stone
-       above, six tall windows round the north side where the hills are,
-       stag heads and portraits on the south side, a circle of tartan
-       under the table, and tall church candles on iron stands. */
+    /* Banishment chamber. A screened gallery sits above the four entrances.
+       The lower bays stop at the door jambs so the stairs stay accessible. */
     {
       const round = L.byId('round'), W = walls.round.circle;
-      add(new THREE.CylinderGeometry(4.3, 4.3, 0.02, 72), 'tartanRed', round.cx, 0.01, round.cz);
-      add(new THREE.TorusGeometry(4.3, 0.03, 4, 72).rotateX(P / 2), 'gold', round.cx, 0.02, round.cz);
-      const wallAt = (a) => W.norm(a);
-      for (const a of [-3 * P / 4, -P / 4]) stagHead(W, wallAt(a), 5.6, 0, 1.15);
-      for (const a of [-3 * P / 4, -P / 4, -P / 16, -15 * P / 16]) sconce(W, wallAt(a), 2.8, 0);
-      // the south side, round the door
-      portrait(W, wallAt(P / 5), 4.0, 1.3, 1.75, 0, 0);
-      portrait(W, wallAt(4 * P / 5), 4.0, 1.3, 1.75, 1, 0);
-      stagHead(W, wallAt(P / 5), 6.6, 0, 1.0);
-      stagHead(W, wallAt(4 * P / 5), 6.6, 0, 1.0);
-      banner(W, wallAt(0.38 * P), 8.4, 1.0, 3.6, 'tartanRed');
-      banner(W, wallAt(0.62 * P), 8.4, 1.0, 3.6, 'tartanRed');
-      for (const a of [P / 10, 0.3 * P, 0.7 * P, 0.9 * P]) sconce(W, wallAt(a), 2.8, 0);
-      // the candles, on tall stands round the room
-      for (const a of [-3 * P / 4, -P / 4, P / 12, P / 3.2, P - P / 3.2, P - P / 12, -15 * P / 16, -P / 16]) {
-        const rr = round.r - 1.05;
-        const x = round.cx + Math.cos(a) * rr, z = round.cz + Math.sin(a) * rr;
-        candleStand(x, z, 0, 1.5);
-        solid.push({ x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3 });
+      const rail = (id,y,h,depth) => W.band(id,W.a0,W.a1,y,y+h,0,depth);
+      rail('darkoak',3.54,.22,.32);
+      rail('gold',3.76,.035,.34);
+      rail('soot',3.8,.96,.045);
+      rail('walnut',4.76,.26,.48);
+      rail('gold',5.02,.044,.5);
+      rail('ochre',5.07,4.53,.036);
+      rail('darkoak',6.24,.13,.52);
+      const step=TAU/32;
+      for(let k=0;k<32;k++) {
+        const a=W.norm(k*step), mid=a+step/2;
+        const place=(id,x,y,w,h,depth,d)=>onWall(W,mid,lbox(w,h,depth,x,y,d),id);
+        if (k%8!==0 && k%8!==7) {
+          place('darkoak',0,1.78,1.45,3.52,.07,.095);
+          place('walnut',0,1.79,1.27,2.97,.08,.15);
+          for(const x of [-.62,.62])place('gold',x,1.79,.022,2.92,.028,.2);
+          for(const y of [.34,3.24])place('gold',0,y,1.25,.024,.028,.2);
+          place('darkoak',0,.125,1.53,.24,.18,.15);
+          place('darkoak',0,3.44,1.53,.14,.18,.15);
+          onWall(W,a,lbox(.16,3.63,.25,0,1.82,.15),'walnut');
+          if(k%2) {
+            const p=wallPoint(W,mid,0,.32);
+            cyl('gold',.075,.1,.16,10,p.x,.1,p.z);
+            glow(new THREE.CylinderGeometry(.07,.07,.01,10),'#ffd092',p.x,.185,p.z);
+          }
+        }
+        place('darkoak',0,4.28,1.49,.77,.08,.105);
+        for (let j=-3;j<=3;j++) {
+          const x=j*.187;
+          for (const dir of [-1,1]) onWall(W,mid,lbox(.023,.76,.03,0,0,0).rotateZ(dir*.24).translate(x,4.28,.165),'oak');
+          onWall(W,mid,CastleProps.turnedLeg(1.18,.044,8).translate(x,5.06,.425),'darkoak');
+        }
+        if(k%4===0) {
+          onWall(W,a,lbox(.34,5,.48,0,7.48,.28),'walnut');
+          for(const y of [5.24,6.22,9.42])onWall(W,a,lbox(.5,.17,.6,0,y,.32),'gold');
+          sconce(W,a,7.3,.56);
+        }
       }
-      chandelier(0, 6.4, -6, 2.0, 16, round._crown);
-      chandelier(0, 7.4, -6, 1.0, 8, round._crown);
+      for (const radius of [3.8,4.02]) {
+        const ring=new THREE.RingGeometry(radius,radius+.031,128).rotateX(-P/2);
+        glow(ring,'#ffdda0',round.cx,.012,round.cz);
+      }
+      chandelier(0,6.3,-6,2.15,16,round._crown);
+      chandelier(0,7.5,-6,1.35,10,round._crown);
     }
 
     /* The turret: where the Traitors meet. Bare stone, lancet windows,
@@ -1140,6 +1198,20 @@ const CastleInterior = (() => {
           onWall(W, at(a), new THREE.SphereGeometry(0.018, 6, 5).translate(Math.cos(t) * 0.19, 2.55 + Math.sin(t) * 0.19, d + 0.09), 'gold');
         }
       }
+      // Candles sit on stone ledges between the lancets, clear of the
+      // table and the stairs. A timber wall plate takes the roof ribs.
+      W.band('walnut',W.a0,W.a1,5.62,5.94,0,.17);
+      W.band('gold',W.a0,W.a1,5.62,5.66,.17,.2);
+      for (const a of [-2.12,-1.02,-.12,Math.PI+.12]) {
+        const centre=at(a);
+        onWall(W,centre,lbox(.93,.12,.38,0,1.07,.2),'dressed');
+        for(const u of [-.31,.31])
+          onWall(W,centre,lbox(.13,.22,.22,u,.9,.13),'dressed');
+        for(let j=0;j<5;j++){
+          const p=wallPoint(W,centre,.16*(j-2),.17+.08*(j%2));
+          candle(p.x,ty+1.13,p.z,[.22,.37,.31,.19,.29][j],.049);
+        }
+      }
       // a red rug under the table, with a gold border
       add(new THREE.CylinderGeometry(2.3, 2.3, 0.02, 64), 'velvet', turret.cx, ty + 0.01, turret.cz);
       add(new THREE.TorusGeometry(2.18, 0.035, 6, 64).rotateX(Math.PI / 2).scale(1, 0.3, 1), 'gold', turret.cx, ty + 0.021, turret.cz);
@@ -1182,17 +1254,23 @@ const CastleInterior = (() => {
       const wallZ = north ? r.z0 + T / 2 : r.z1 - T / 2, dir = north ? 1 : -1;
       const bx = r.x0 + T / 2 + 0.95, len = 2.15, bw = 1.55;
       const bz = wallZ + dir * len / 2;
+      const canopy = ['tartanGreen','velvet','tartanHunt','tartanRed'][k%4];
+      for(const side of [-1,1]) {
+        const px=bx+side*(bw/2+.02);
+        for (const pz of [.06,len-.04]) sph('gold',.064,px,2.4,wallZ+dir*pz);
+        box('gold',.033,.026,len,px+side*.06,1.965,bz);
+      }
       box('darkoak', bw, 0.3, len, bx, 0.25, bz);
       box('linen', bw - 0.1, 0.22, len - 0.12, bx, 0.51, bz + dir * 0.04);
-      box('tartanGreen', bw + 0.04, 0.1, len * 0.62, bx, 0.6, bz + dir * len * 0.2);
+      box(canopy, bw + 0.04, 0.1, len * 0.62, bx, 0.6, bz + dir * len * 0.2);
       for (const sx of [-0.35, 0.35]) box('linen', 0.6, 0.14, 0.36, bx + sx, 0.69, wallZ + dir * 0.32);
       box('darkoak', bw + 0.1, 1.25, 0.08, bx, 0.62, wallZ + dir * 0.04);
       for (const [px, pz] of [[-1, 0.06], [1, 0.06], [-1, len - 0.04], [1, len - 0.04]]) {
         add(CastleProps.turnedLeg(2.25, 0.04), 'darkoak', bx + px * (bw / 2 + 0.02), 0, wallZ + dir * pz);
       }
       box('darkoak', bw + 0.14, 0.1, len + 0.04, bx, 2.3, bz);
-      for (const sx of [-1, 1]) box('tartanGreen', 0.025, 0.32, len, bx + sx * (bw / 2 + 0.08), 2.12, bz);
-      box('tartanGreen', bw + 0.18, 0.32, 0.025, bx, 2.12, wallZ + dir * (len + 0.06));
+      for (const sx of [-1, 1]) box(canopy, 0.025, 0.32, len, bx + sx * (bw / 2 + 0.08), 2.12, bz);
+      box(canopy, bw + 0.18, 0.32, 0.025, bx, 2.12, wallZ + dir * (len + 0.06));
       // bedside table and its candle, under the window
       const tx = bx + bw / 2 + 0.45, tz = wallZ + dir * 0.3;
       box('oak', 0.5, 0.04, 0.42, tx, 0.62, tz);
@@ -1239,14 +1317,15 @@ const CastleInterior = (() => {
     function bookcase(W, s, len, h = 3.0, seed = 1) {
       const rng = U.makeRng(seed);
       const dep = 0.4;
-      onWall(W, s, lbox(len, h, 0.03, 0, h / 2, OFF + 0.015), 'darkoak');
-      for (const sx of [-1, 1]) onWall(W, s, lbox(0.05, h, dep, sx * (len / 2 - 0.025), h / 2, OFF + dep / 2), 'darkoak');
-      onWall(W, s, lbox(len + 0.1, 0.1, dep + 0.06, 0, h + 0.05, OFF + (dep + 0.06) / 2), 'darkoak');
-      onWall(W, s, lbox(len - 0.11, 0.12, dep - 0.03, 0, 0.06, OFF + 0.03 + (dep - 0.03) / 2), 'darkoak');
+      const frame = W.room.id === 'library' ? 'peacock' : 'darkoak';
+      onWall(W, s, lbox(len, h, 0.03, 0, h / 2, OFF + 0.015), frame);
+      for (const sx of [-1, 1]) onWall(W, s, lbox(0.05, h, dep, sx * (len / 2 - 0.025), h / 2, OFF + dep / 2), frame);
+      onWall(W, s, lbox(len + 0.1, 0.1, dep + 0.06, 0, h + 0.05, OFF + (dep + 0.06) / 2), frame);
+      onWall(W, s, lbox(len - 0.11, 0.12, dep - 0.03, 0, 0.06, OFF + 0.03 + (dep - 0.03) / 2), frame);
       const shelves = Math.floor((h - 0.2) / 0.38);
       for (let i = 0; i < shelves; i++) {
         const y = 0.1075 + i * 0.38;
-        if (i) onWall(W, s, lbox(len - 0.11, 0.025, dep - 0.04, 0, y, OFF + 0.03 + (dep - 0.04) / 2), 'oak');
+        if (i) onWall(W, s, lbox(len - 0.11, 0.025, dep - 0.04, 0, y, OFF + 0.03 + (dep - 0.04) / 2), frame);
         // runs of books in one binding, short of the shelf above, with gaps
         let x = -len / 2 + 0.07;
         while (x < len / 2 - 0.12) {
@@ -1483,7 +1562,13 @@ const CastleInterior = (() => {
       solid.push({ x0: -27.9, x1: -23.2, z0: -20, z1: -18.2 });
 
       // the tasting table, a decanter and the glasses set out, stools round it
-      table(-25.6, -14.0, 1.1, 2.4, 0.9, 'oak');
+      box('peacock',1,.87,2.26,-25.6,.435,-14);
+      box('marble',1.16,.07,2.48,-25.6,.865,-14);
+      for (const side of [-1,1]) {
+        for(let j=-10;j<=10;j++)box('gold',.04,.76,.025,-25.6+side*.51,.445,-14+j*.105);
+        box('gold',.06,.055,2.26,-25.6+side*.54,.145,-14);
+      }
+      for(let k=0;k<4;k++) onWall(w.e,sAt,lbox(SH,.018,.026,0,.149+k*.44,OFF+SD),null,0,'#ffd696');
       add(CastleProps.lathe([[0.07, 0], [0.09, 0.05], [0.09, 0.14], [0.05, 0.2], [0.025, 0.25], [0.025, 0.29],
                              [0.04, 0.3], [0, 0.31]], 16), 'amber', -25.6, 0.9, -14.5);
       sph('silver', 0.04, -25.6, 1.25, -14.5);
@@ -1509,25 +1594,43 @@ const CastleInterior = (() => {
       chandelier(-25.6, 4.0, -14.0, 0.7, 8, wr.h);
     }
 
-    /* ---- the kitchen: a roasting hearth, a long scrubbed table, copper
-       on a rack over it, a dresser of plates, the wine rack ---- */
+    /* The kitchen, with an island beneath brass lamps, a copper pan rack and a dresser. */
     {
       const k = L.byId('kitchen'), w = walls.kitchen;
       fireplace(w.w, -5.75, { w: 3.2 });
       onWall(w.w, -5.75, new THREE.CylinderGeometry(0.018, 0.018, 2.0, 6).rotateZ(Math.PI / 2).translate(0, 0.95, 0.45), 'iron');
-      table(-36, -5.75, 1.2, 5.0, 0.8, 'boards');
+      box('oxblood',1.12,.74,4.8,-36,.37,-5.75);
+      box('marble',1.44,.09,5.04,-36,.755,-5.75);
       for (const sx of [-1, 1]) {
-        box('oak', 0.32, 0.05, 4.6, -36 + sx * 0.95, 0.45, -5.75);
-        for (const dz of [-2.0, 2.0]) box('darkoak', 0.26, 0.42, 0.06, -36 + sx * 0.95, 0.21, -5.75 + dz);
+        for (const dz of [-1.85,-.64,.64,1.85]) {
+          const x=-36+sx*1.05,z=-5.75+dz;
+          cyl('gold',.045,.065,.52,12,x,.26,z);
+          cyl('gold',.18,.21,.045,16,x,.0225,z);
+          cyl('leather',.22,.21,.09,18,x,.56,z);
+        }
       }
       solid.push({ x0: -37.3, x1: -34.7, z0: -8.35, z1: -3.15 });
-      // the pan rack, on chains from the ceiling
-      box('iron', 0.05, 0.05, 4.0, -36, 2.7, -5.75);
-      for (const dz of [-1.9, 1.9]) add(CastleProps.stick(V(-36, 2.7, -5.75 + dz), V(-36, k.h, -5.75 + dz), 0.012), 'iron');
-      for (let i = 0; i < 7; i++) {
-        const z = -5.75 - 1.65 + i * 0.55, r = 0.12 + (i % 3) * 0.03;
-        add(CastleProps.stick(V(-36, 2.42, z), V(-36, 2.7, z), 0.008), 'iron');
-        cyl('copper', r, r * 0.9, 0.12 + (i % 2) * 0.06, 16, -36, 2.3, z);
+      for (const z of [-7.32,-5.75,-4.18]) {
+        cyl('iron',.014,.014,k.h-2.52,8,-36,(k.h+2.52)/2,z);
+        add(CastleProps.lathe([[.39,0],[.4,.04],[.35,.07],[.3,.25],[.21,.34],[.07,.39],[.045,.47]],24),'gold',-36,2.08,z);
+        glow(new THREE.SphereGeometry(.24,12,6).scale(1,.32,1),'#ffe49b',-36,2.09,z);
+      }
+      // A fitted range between the scullery entrance and larder.
+      const range=-35.12;
+      onWall(w.n,range,lbox(3.35,.94,.52,0,.47,.29),'walnut');
+      onWall(w.n,range,lbox(3.48,.075,.63,0,.95,.32),'marble');
+      for(let j=-2;j<=2;j++) {
+        const u=j*.65;
+        onWall(w.n,range,lbox(.6,.74,.05,u,.46,.57),'oxblood');
+        onWall(w.n,range,lbox(.48,.62,.038,u,.46,.61),'walnut');
+        onWall(w.n,range,lbox(.19,.03,.06,u,.68,.65),'gold');
+      }
+      wallSolid(w.n,range,3.48,.68);
+      onWall(w.n,range,lbox(3.45,.06,.12,0,2.24,.16),'gold');
+      for(let j=0;j<7;j++){
+        const x=range+(j-3)*.49;
+        onWall(w.n,x,lbox(.045,.4,.055,0,2.06,.18),'copper');
+        onWall(w.n,x,new THREE.CylinderGeometry(.18,.16,.16,16).rotateX(P/2).translate(0,1.77,.2),'copper');
       }
       // the dresser: a sideboard with plates racked above it
       sideboard(w.e, -11.2, 2.6, OFF, false);
@@ -1642,8 +1745,8 @@ const CastleInterior = (() => {
       for (let i = 0; i < 6; i++) onWall(w.w, -12.5, CastleProps.stick(V(-0.36 + i * 0.145, 0.3, OFF + 0.08), V(-0.36 + i * 0.145, 1.6, OFF + 0.08), 0.014, 0.008), 'oak');
       wallSolid(w.w, -12.5, 1.0, OFF + 0.2);
       fireplace(w.e, -13.0, { w: 2.6 });
-      seat(26.2, -15.3, -Math.PI / 2, 'leather', true);
-      seat(26.2, -10.7, -Math.PI / 2, 'leather', true);
+      seat(26.2, -15.3, -Math.PI / 2, 'amberVelvet', true);
+      seat(26.2, -10.7, -Math.PI / 2, 'amberVelvet', true);
       solid.push({ x0: 25.9, x1: 26.5, z0: -15.6, z1: -15.0 }, { x0: 25.9, x1: 26.5, z0: -11.0, z1: -10.4 });
       // the decanters, on a table by the door
       table(25.4, -8.75 - OFF, 0.8, 0.45, 0.8);
@@ -1661,8 +1764,8 @@ const CastleInterior = (() => {
     {
       const dr = L.byId('drawing'), w = walls.drawing;
       fireplace(w.n, 34, { w: 2.6 });
-      sofa(32.0, -14.2, 2.0, -Math.PI / 2);
-      sofa(36.0, -14.2, 2.0, Math.PI / 2);
+      sofa(32.0, -14.2, 2.0, -Math.PI / 2, 'amberVelvet');
+      sofa(36.0, -14.2, 2.0, Math.PI / 2, 'amberVelvet');
       solid.push({ x0: 31.5, x1: 32.5, z0: -15.4, z1: -13.0 }, { x0: 35.5, x1: 36.5, z0: -15.4, z1: -13.0 });
       table(34, -14.2, 1.0, 0.6, 0.45);
       solid.push({ x0: 33.5, x1: 34.5, z0: -14.5, z1: -13.9 });
@@ -1956,8 +2059,11 @@ const CastleInterior = (() => {
 
     /* ---------------- light ---------------- */
 
-    const hemiI = SKY.hemi * daylight * (1 - 0.18 * late);
-    const sunI = SKY.lightI * daylight * daylight * (1 - 0.25 * late);
+    // The gallery screens the daylight during banishment. Keep the
+    // table and sconces at full strength so faces remain readable.
+    const ambient = opts.room === 'round' ? .55 : opts.room === 'turret' ? .78 : 1;
+    const hemiI = SKY.hemi * ambient * daylight * (1 - 0.18 * late);
+    const sunI = SKY.lightI * ambient * daylight * daylight * (1 - 0.25 * late);
     const hemi = new THREE.HemisphereLight('#fff1de', '#7c5e45', hemiI);
     const sun = new THREE.DirectionalLight(SKY.light, sunI);
     sun.position.copy(outside.userData.sun).multiplyScalar(60);

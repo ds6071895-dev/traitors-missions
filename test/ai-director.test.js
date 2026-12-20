@@ -1720,4 +1720,74 @@ test('a Traitor that starts to give itself away out loud is cut off, but a defen
   eq(cues.filter(c => c.id === 'm').length, 1, 'a defence is not a confession');
 });
 
+test('another microphone cannot erase a direct question, including before the first audio', () => {
+  for (const delay of [0.1, 0.7]) {
+    const W = world({ random: [0.9] });
+    W.say('p1', 'Fergus, why did you accuse Morag?');
+    W.step(delay);
+    W.say('p2', 'I remember that too.');
+    W.step(2);
+    const turn = W.asked[W.asked.length-1];
+    eq(turn.id, 'f');
+    ok(/why did you accuse Morag/.test(turn.text), 'the actual question reaches the addressee');
+  }
+});
+
+test('a dropped bot retries an unanswered question once and restores its voice', () => {
+  const W = world();
+  let spawns = 0;
+  W.say('p1', 'Morag, was it the library?');
+  W.step(1);
+  W.ctx.AI.agent = () => null;
+  W.ctx.AI.close = () => {};
+  W.ctx.AI.spawn = () => { spawns++; };
+  W.emit('closed', { id: 'm' });
+  W.step(1);
+  eq(spawns, 1);
+  eq(W.asked.map(a => a.id), ['m', 'm']);
+  W.emit('closed', { id: 'm' });
+  W.step(1);
+  eq(W.asked.length, 2, 'no infinite retry loop');
+});
+
+test('a group question still gets an answer after another human has spoken', () => {
+  const W = world();
+  W.say('p1', 'I remember that room.');
+  W.step(0.2);
+  W.say('p2', 'Has anyone seen the library?');
+  W.step(2);
+  eq(W.asked.length, 1);
+  ok(/Has anyone seen the library/.test(W.asked[0].text));
+});
+
+test('an immediate contradiction is not a replay of the last AI line', () => {
+  const W = world({ random: [0.9] });
+  W.say('p1', 'Morag, where were you?');
+  W.step(1);
+  W.reply('m', 'I was in the kitchen.');
+  W.say('p1', 'I was not in the kitchen.');
+  W.step(2);
+  eq(W.asked.length, 2);
+  ok(/was not in the kitchen/.test(W.asked[1].text));
+});
+
+test('a queued question cannot cross a doorway when the listener changes', () => {
+  const W = world({ phase: 'tasks' });
+  const N = W.ctx.CastleNet;
+  N.start('d0');
+  N.publish('p1', 0, 10, 0);
+  N.publish('m', 1, 10, 0);
+  for (const id of ['p2', 'f', 'i', 's']) N.publish(id, 0, -22, 0);
+  W.say('p1', 'Morag, can we talk about the letter?');
+  W.step(0.1);
+  N.publish('m', 0, -22, 0);
+  N.publish('f', 1, 10, 0);
+  W.step(2);
+  eq(W.asked.length, 0, 'no response from the departing listener or the new arrival');
+  W.say('p1', 'Fergus, where were you?');
+  W.step(1);
+  eq(W.asked.map(a => a.id), ['f']);
+  ok(!W.asked[0].text.includes('letter'), 'unrelated earlier question stays private');
+});
+
 H.report();

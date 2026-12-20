@@ -106,7 +106,7 @@ function fakeDeepgram() {
       });
       ws.on('close', () => seen.closed++);
     } else if (req.url.startsWith('/v1/listen')) {
-      seen.ears.push({ auth, url: req.url });
+      seen.ears.push({ auth, url: req.url, ws });
       let pending = false, silence = 0, utterances = 0;
       ws.on('message', (data, binary) => {
         if (!binary) return;
@@ -359,6 +359,18 @@ function fakeDeepgram() {
       const frames = dg.seen.audioIn;
       await delay(100);
       eq(dg.seen.audioIn, frames, 'padding is bounded, not an endless silent stream');
+    });
+
+    await atest('a dropped listener recovers the first word spoken during reconnection', async () => {
+      const start = fromHost.length;
+      const ear = dg.seen.ears[0];
+      ear.ws.close(1011);
+      await until(() => ear.ws.readyState === WebSocket.CLOSED);
+      B.Party.room.sendAudio(new Int16Array(480).fill(1234).buffer);
+      await until(() => dg.seen.ears.length === 2);
+      await until(() => fromHost.slice(start).some(m => m.op === 'heard' && m.id === B.Party.selfId()));
+      eq(dg.seen.ears[1].url, ear.url, 'same codec and cast names');
+      eq(fromHost.slice(start).filter(m => m.op === 'heard').length, 1);
     });
 
     await atest('the socket cap holds, and is said', async () => {

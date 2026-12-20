@@ -95,7 +95,11 @@ H.atest('tied once: a stand-off between the tied, then the revote', async () => 
   const scene = {
     _alive: true, music: { silence() {}, stinger() {} },
     stage: { act() {}, setMood() {}, flare: (v) => flares.push(v), shake() {} },
-    _say: (set, vars) => { said.push(set); return Promise.resolve(); },
+    _say: (set, vars) => {
+      if (set === 'voteNameTie') eq(vars.names, 'Ross, You and Isla', 'local name in Claudia’s roll call');
+      said.push(set);
+      return Promise.resolve();
+    },
   };
   await c.TieDraw.fireStandoff(scene, { line: 'voteNameTie' });
   eq(said, ['voteNameTie', 'fireTieStakes', 'fireTieFaces', 'fireTieAgain'], 'the split, the stakes, the face-off, the revote');

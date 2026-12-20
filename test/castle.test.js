@@ -192,6 +192,25 @@ test('no job shows an emoji', () => {
   }
 });
 
+section('castle — the grounds');
+
+test('tree roots and flower stems sample the two drawn faces on uneven terrain cells', () => {
+  const { Highlands } = H.load(['js/world/highlands.js']);
+  const xs = [-5, -1, 1], zs = [0, 2];
+  // The last vertex is high enough that bilinear interpolation would
+  // incorrectly lift plants on the lower triangle above the ground.
+  const ground = Highlands.groundSampler(xs, zs, new Float32Array([
+    -5, 4, 0, -1, 8, 0, 1, 10, 0,
+    -5, 6, 2, -1, 10, 2, 1, 20, 2,
+  ]));
+  eq(ground(-3, .5), 6.5);
+  eq(ground(-.5, .5), 9);
+  eq(ground(0, 1), 10);
+  eq(ground(.5, 1.5), 15);
+  eq(ground(-1, 1), 9);
+  eq(ground(1, 2), 20);
+});
+
 section('castle — the look');
 
 test('nothing in the house is a flat colour: every material has a grain', () => {

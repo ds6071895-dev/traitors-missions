@@ -105,6 +105,9 @@ const Voice = (() => {
       && Session.state.players.some(p => p.bot && p.name === speaker);
     if (text && speaker !== 'Claudia' && (bot || hostSpeaking || (live && live.claudia))) return;
     if (dom.speaker) dom.speaker.textContent = speaker || '';
+    // Some beats begin with a substituted local name, including after
+    // a full stop in a multi-sentence take. Keep ordinary pronouns intact.
+    if (speaker === 'Claudia' && text) text = text.replace(/(^|[.!?…]\s+)([“"‘']?)you\b/g, '$1$2You');
     if (dom.text) dom.text.textContent = text || '';
     if (dom.wrap) dom.wrap.classList.toggle('on', !!text);
   }

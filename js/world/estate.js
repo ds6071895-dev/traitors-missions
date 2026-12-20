@@ -8,7 +8,7 @@ const Estate = (() => {
     const turn=opts.location==='fire'?Math.PI-Math.atan2(147,138):0,axisY=V(0,1,0);
     const toLocal=p=>p.applyAxisAngle(axisY,turn),toWorld=(x,z)=>V(x,0,z).applyAxisAngle(axisY,-turn).add(V(origin[0],0,origin[2]));
     const group=new THREE.Group();group.name='highland-estate';group.rotation.y=turn;group.position.copy(toLocal(V(-origin[0],0,-origin[2])));scene.add(group);
-    const mats={}, batches=new Map(),lights=[],windows=[],gates=[];
+    const mats={}, batches=new Map(),lights=[],gates=[];
     const mat=id=>mats[id]||(mats[id]=EstateMaterials.material(id));
     function mesh(g,id,x=0,y=0,z=0,ry=0,staticMesh=true){
       EstateMaterials.uv(g,EstateMaterials.families[id][1]);
@@ -21,25 +21,7 @@ const Estate = (() => {
       const shape=new THREE.Shape();shape.moveTo(-d/2,0);shape.lineTo(0,h);shape.lineTo(d/2,0);shape.closePath();
       const g=new THREE.ExtrudeGeometry(shape,{depth:w,bevelEnabled:false,steps:1});g.rotateY(Math.PI/2);g.translate(-w/2,0,0);mesh(g,'slate',x,y,z);
     }
-    function wing(x,z,w,d,h){
-      box('masonry',w,h,d,x,22+h/2,z);box('rock',w+.2,1.6,d+.2,x,22.8,z);roof(x,z,w+1,d+1,22+h,5);
-      for(let floor=0;floor<Math.floor(h/3.7);floor++)for(let xx=x-w/2+2;xx<x+w/2-1;xx+=3.4){
-        const yy=25.1+floor*3.5,zz=z+d/2+.03;
-        box('iron',1.15,1.75,.12,xx,yy,zz);
-        for(const side of [-1,1])box('masonry',.18,1.95,.35,xx+side*.66,yy,zz+.1);
-        box('masonry',1.6,.2,.5,xx,yy-.94,zz+.1);box('masonry',1.5,.22,.35,xx,yy+.94,zz+.1);
-        const pane=new THREE.Mesh(new THREE.PlaneGeometry(.82,1.4),new THREE.MeshBasicMaterial({color:'#d1b285'}));
-        pane.position.set(xx,yy,zz+.08);group.add(pane);windows.push(pane);
-        box('timber',.06,1.4,.07,xx,yy,zz+.15);box('timber',.9,.06,.07,xx,yy,zz+.15);
-      }
-      for(const side of [-1,1])box('masonry',1.2,3,1.3,x+side*w*.3,22+h+4,z);
-    }
-    // Asymmetrical tower and lower residential wings, seen from a playable forecourt.
-    wing(-12,-43,15,16,27);wing(8,-42,24,13,13);wing(-20,-28,8,17,10);
-    for(const x of [-19,-5])for(const z of [-50,-36]){
-      mesh(new THREE.CylinderGeometry(1.5,1.7,5,8),'masonry',x,49,z);
-      mesh(new THREE.ConeGeometry(2,5,8),'slate',x,54,z);
-    }
+    const lightHouse=EstateHouse.build(group,low);
     function arch(z){
       for(let i=0;i<13;i++){
         const a=i/13*Math.PI,b=(i+1)/13*Math.PI,shape=new THREE.Shape();
@@ -51,13 +33,22 @@ const Estate = (() => {
         mesh(g,'masonry',0,25.5,z-3);
       }
     }
-    arch(-24);arch(38);
-    // Recessed entrance: a real 6m gap through the gate block, no hidden wall.
-    for(const x of [-6,6]){box('masonry',6,10,6,x,27,-24);roof(x,-24,6.7,7,32,5);}
-    box('masonry',6,3,6,0,30.5,-24);
-    for(const x of [-2.9,2.9])box('timber',.24,5.3,2.6,x,24.65,-23);
-    box('paving',45,.2,55,0,21.99,3);
-    box('gravel',11,.12,17,10,22.08,-10);box('gravel',12,.12,17,14,22.08,20);
+    arch(38);
+    box('gravel',45,.2,55,0,21.99,3);
+    box('paving',7.7,.22,20,0,22.005,-14);
+    // Mown lawns along the two sides of the gravel sweep. Leave both
+    // the lantern walk and the turning circle at the gate clear.
+    const lawn=EstateMaterials.material('ground',{color:'#98d272'});
+    for (const [left,right,near,far] of [[-22.5,-6,-18,1],[-22.5,-6,7,28],[16,22.5,-18,1],[18,22.5,15,28]]) {
+      const w=right-left,d=far-near,x=(left+right)/2,z=(near+far)/2;
+      const lawnGeo=EstateMaterials.uv(new THREE.PlaneGeometry(w,d).rotateX(-Math.PI/2),4);
+      const grass=new THREE.Mesh(lawnGeo,lawn);
+      grass.position.set(x,22.113,z);group.add(grass);
+      for(const sx of [-1,1]){
+        box('paving',.19,.055,d,x+sx*w/2,22.115,z);
+        box('paving',w,.055,.19,x,22.115,z+sx*d/2);
+      }
+    }
     box('masonry',1,1.3,55,-23,22.65,3);
     // The lantern path leaves through a gateway in the east wall, cut exactly
     // to its kerbs: piers either side and a threshold stone level with both.
@@ -146,7 +137,7 @@ const Estate = (() => {
       }
       // Heather crowns the wall; a softer fringe spills down the open side.
       for(const r of rows){
-        if(r.w>.8&&rng()<.75)pathTufts.push(across(r.s,(half+.2+.15*r.w)*side+rng.range(-.12,.12),r.top+.04));
+        if(r.w>.8&&rng()<.75)pathTufts.push([...across(r.s,(half+.2+.15*r.w)*side+rng.range(-.09,.09),r.top),true]);
         if(side<0&&r.s>F.level-2&&rng()<.8){const p=across(r.s,-(half+.8+rng()*1.3),0);p[1]=EstateLayout.heightAt(p[0],p[2]);pathTufts.push(p);}
       }
     }
@@ -204,57 +195,38 @@ const Estate = (() => {
       const x=xs[i],z=zs[j],tr=Math.hypot(x-T.x,z-T.z),pad=tr<12.4+reach*EstateLayout.terraceWall(Math.atan2(z-T.z,x-T.x));
       const bed=F.nearest(x,z,2.45).distance<2.45||pad?.38:.08,h=EstateLayout.heightAt(x,z);
       positions.push(x,(pad?Math.min(h,T.y):h)-bed,z);uvs.push(x/7,z/7);
-      /* A lit summer glen: bright grass, with drifts of purple heather and
+      /* A lit summer glen: bright grass, with drifts of green bracken and
          golden gorse where two slow waves agree. */
       const heath=Math.sin(x*.031+z*.012)*Math.sin(z*.027-x*.009),gorse=Math.sin(x*.019-z*.024)*Math.cos(z*.015+x*.02);
-      c.set(heath>.42?'#f2dcf6':gorse>.5?'#fff6c8':'#f4fbe6').multiplyScalar(.96+.08*Math.sin(x*.021)*Math.sin(z*.018));colors.push(c.r,c.g,c.b);
+      c.set(heath>.34?'#81c970':gorse>.38?'#e8d37b':'#a8ed87').multiplyScalar(1.35+.54*Math.sin(x*.041+z*.013)*Math.sin(z*.048));colors.push(c.r,c.g,c.b);
       if(i&&j){const n=j*xs.length+i;indices.push(n-xs.length-1,n-1,n-xs.length,n-xs.length,n-1,n);}
     }
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
     g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();
     const terrain=new THREE.Mesh(g,EstateMaterials.material('ground',{vertexColors:true}));terrain.name='estate-terrain';group.add(terrain);
     // Enclosed lake meshes, never a following ocean plane with exposed edges.
-    const water=[];
+    const wind={value:0}, water=Highlands.loch(wind);
     for(const l of EstateLayout.lakes){
       const shape=new THREE.Shape();for(let i=0;i<=96;i++){const a=i/96*Math.PI*2,rr=1+.025*Math.sin(a*7);const x=Math.cos(a)*l.rx*rr,z=Math.sin(a)*l.rz*rr;if(!i)shape.moveTo(x,z);else shape.lineTo(x,z);}
       const geo=new THREE.ShapeGeometry(shape,1);geo.rotateX(-Math.PI/2);
-      const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:'#435f67',metalness:.35,roughness:.25,transparent:true,opacity:.91,side:THREE.DoubleSide}));m.position.set(l.x,l.y,l.z);group.add(m);water.push(m);
+      const m=new THREE.Mesh(geo,water);m.position.set(l.x,l.y,l.z);group.add(m);
     }
     const streamShape=new THREE.Shape();for(let i=0;i<=64;i++){const a=i/64*Math.PI*2,x=Math.cos(a)*39,z=Math.sin(a)*(4.5+.4*Math.sin(a*5));if(!i)streamShape.moveTo(x,z);else streamShape.lineTo(x,z);}
-    const stream=new THREE.Mesh(new THREE.ShapeGeometry(streamShape),water[0].material);stream.rotation.x=-Math.PI/2;stream.position.set(-20,8,220);group.add(stream);
-    // Spatially grouped instancing gives the forest broken edges and cheap distant silhouettes.
-    const cells=new Map();
-    const woods=[[-90,115],[-110,280],[125,355],[-150,430],[155,470],[-260,130],[310,450],[-380,320],[-120,-90],[110,-145]];
+    const stream=new THREE.Mesh(new THREE.ShapeGeometry(streamShape),water);stream.rotation.x=-Math.PI/2;stream.position.set(-20,8,220);group.add(stream);
+    const ground=Highlands.groundSampler(xs,zs,g.attributes.position.array);
+    const forest=[],dummy=new THREE.Object3D();
+    const woods=[[329,75],[277,253],[340,192],[190,391],[169,-139],[-90,115],[-110,280],[125,355],[-150,430],[155,470],[-260,130],[310,450],[-380,320],[-120,-90],[110,-145]];
     for(let i=0;i<(low?1000:medium?2100:3600);i++){
       const center=woods[i%woods.length],a=rng()*Math.PI*2,rr=Math.sqrt(rng())*65;
       const x=center[0]+Math.cos(a)*rr,z=center[1]+Math.sin(a)*rr,r=EstateLayout.route.nearest(x,z);
       if(r.distance<8||EstateLayout.walkable(x,z)||F.nearest(x,z,6).distance<6||Math.abs(x)<40&&z<55||Math.hypot(x-48,z+8)<20||EstateLayout.lakes.some(l=>EstateLayout.basin(x,z,l)<1.14))continue;
-      if(Math.sin(x*.016)*Math.cos(z*.018)<-.1)continue;
-      const key=Math.floor(x/100)+':'+Math.floor(z/100);if(!cells.has(key))cells.set(key,[]);
-      cells.get(key).push([x,EstateLayout.heightAt(x,z),z,rng.range(5,14),rng.range(.7,1.4)]);
+      if(x<250&&Math.sin(x*.016)*Math.cos(z*.018)<-.1)continue;
+      const y=ground(x,z),h=rng.range(7,17);
+      if(y<1||Math.abs(ground(x+2,z)-ground(x-2,z))>2.4||Math.abs(ground(x,z+2)-ground(x,z-2))>2.4)continue;
+      forest.push([x,y,z,h,true,Math.hypot(x,z)>95]);
     }
-    const trunkGeo=new THREE.CylinderGeometry(.12,.25,1,7),leafGeo=new THREE.ConeGeometry(1,1,8),dummy=new THREE.Object3D();
-    const leaves=EstateMaterials.material('foliage',{color:'#6aa856',roughness:1});
-    const wind={value:0},leafSurface=leaves.onBeforeCompile;leaves.onBeforeCompile=shader=>{leafSurface(shader);shader.uniforms.estateTime=wind;shader.vertexShader='uniform float estateTime;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n transformed.x += sin(estateTime * 1.5 + instanceMatrix[3].x * .14) * .018 * (position.y + .5);');};
-    for(const list of cells.values()){
-      const trunks=new THREE.InstancedMesh(trunkGeo,mat('bark'),list.length),canopies=new THREE.InstancedMesh(leafGeo,leaves,list.length*2);
-      list.forEach((p,i)=>{
-        dummy.position.set(p[0],p[1]+p[3]/2,p[2]);dummy.scale.set(p[4],p[3],p[4]);dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
-        for(let k=0;k<2;k++){dummy.position.y=p[1]+p[3]*(.55+k*.23);dummy.scale.set(p[3]*(.28-k*.065),p[3]*.65,p[3]*(.28-k*.065));dummy.updateMatrix();canopies.setMatrixAt(i*2+k,dummy.matrix);}
-      });trunks.computeBoundingSphere();canopies.computeBoundingSphere();group.add(trunks,canopies);
-    }
-    // Fixed mountain shoulders; seed variation never shifts the estate geography.
-    for(const [x,z,radius,h]of [[-510,100,195,210],[-520,450,230,285],[-280,780,250,320],[120,1000,280,360],[620,210,230,270],[740,700,230,335],[-330,-270,190,210],[160,-380,230,270]]){
-      const geo=new THREE.ConeGeometry(radius,h,low?18:30,low?8:14);const p=geo.attributes.position,col=[],c=new THREE.Color();
-      for(let i=0;i<p.count;i++){
-        const yy=p.getY(i),t=(yy+h/2)/h,angle=Math.atan2(p.getZ(i),p.getX(i));
-        const rough=1+.16*Math.sin(angle*5+t*3)+.12*Math.cos(angle*9-t*6);
-        p.setX(i,p.getX(i)*rough+t*t*radius*.21);p.setZ(i,p.getZ(i)*rough+t*radius*.15);
-        c.set(t>.8&&h>280?'#f6f8fb':t>.62?'#a9b3ae':t>.35?'#8fae80':'#76a463');c.multiplyScalar(.88+.12*Math.sin(angle*7));col.push(c.r,c.g,c.b);
-      }
-      geo.computeVertexNormals();geo.setAttribute('color',new THREE.Float32BufferAttribute(col,3));EstateMaterials.uv(geo,8);
-      const mountain=new THREE.Mesh(geo,EstateMaterials.material('rock',{vertexColors:true,roughness:1}));mountain.position.set(x,h/2+15,z);group.add(mountain);
-    }
+    const haze=Highlands.ridges(group,low);
+    Highlands.gardens(group,U.makeRng(714),low,ground,forest,wind,g,xs,zs);
     // Exposed schist outcrops and rough ridgelines interrupt the soft glen.
     const crags=[];
     for(let i=0;i<(low?35:90);i++){
@@ -264,49 +236,10 @@ const Estate = (() => {
     }
     const cg=EstateMaterials.uv(new THREE.IcosahedronGeometry(1,1),2),rocks=new THREE.InstancedMesh(cg,mat('rock'),crags.length);
     crags.forEach((p,i)=>{dummy.position.set(p[0],p[1]+p[3]*.2,p[2]);dummy.rotation.set(.1,rng()*6.28,.3);dummy.scale.set(p[3]*1.3,p[3]*.8,p[3]);dummy.updateMatrix();rocks.setMatrixAt(i,dummy.matrix);});rocks.computeBoundingSphere();group.add(rocks);
-    // Close grass/heather and reeds are silhouettes with textured surfaces.
-    const cover=[];
-    for(let i=0;i<(low?300:1200);i++){
-      const x=rng.range(-65,125),z=rng.range(-65,120);
-      if(EstateLayout.walkable(x,z)||F.nearest(x,z,3.4).distance<3.4||Math.hypot(x-T.x,z-T.z)<13.3||Math.abs(x)<30&&z<40||EstateLayout.route.nearest(x,z).distance<3.5||EstateLayout.lakes.some(l=>EstateLayout.basin(x,z,l)<1.02))continue;
-      cover.push([x,EstateLayout.heightAt(x,z),z]);
-    }
-    cover.push(...pathTufts);
-    const blades=[],bladeUV=[];
-    for(let k=0;k<5;k++){const a=k*2.4,h=.32+k*.065,x=Math.cos(a)*.11,z=Math.sin(a)*.11;
-      blades.push(x-.035,0,z,x+.035,0,z,x+Math.cos(a)*.14,h,z+Math.sin(a)*.14);bladeUV.push(0,0,.3,0,.15,1);}
-    const grassGeo=new THREE.BufferGeometry();grassGeo.setAttribute('position',new THREE.Float32BufferAttribute(blades,3));grassGeo.setAttribute('uv',new THREE.Float32BufferAttribute(bladeUV,2));grassGeo.computeVertexNormals();
-    mat('heather').side=THREE.DoubleSide;const grass=new THREE.InstancedMesh(grassGeo,mat('heather'),cover.length);
-    cover.forEach((p,i)=>{dummy.position.set(p[0],p[1]-.06,p[2]);dummy.rotation.set(0,rng()*6.28,0);dummy.scale.setScalar(rng.range(.6,1.5));dummy.updateMatrix();grass.setMatrixAt(i,dummy.matrix);});grass.computeBoundingSphere();group.add(grass);
-    /* Wildflowers among the grass: heather, gorse, harebells and the odd
-       white daisy, each a small bright head on the tuft it grew from. */
-    {
-      const FLOWERS=['#b35bc4','#c46fd6','#f2c230','#ffd84a','#6f8fe8','#ffffff','#e85b7a'];
-      const heads=[];
-      for(const p of cover){ if(rng()<.55) heads.push(p); }
-      for(let i=0;i<(low?200:700);i++){
-        const x=rng.range(-60,120),z=rng.range(-60,115);
-        if(EstateLayout.walkable(x,z)||Math.hypot(x-T.x,z-T.z)<13.3||Math.abs(x)<30&&z<40||EstateLayout.route.nearest(x,z).distance<3||EstateLayout.lakes.some(l=>EstateLayout.basin(x,z,l)<1.02))continue;
-        heads.push([x,EstateLayout.heightAt(x,z),z]);
-      }
-      const fg=new THREE.IcosahedronGeometry(.09,0);
-      const fm=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.6,emissive:'#222222'});
-      const flowers=new THREE.InstancedMesh(fg,fm,heads.length);
-      const fc=new THREE.Color();
-      heads.forEach((p,i)=>{
-        dummy.position.set(p[0]+rng.range(-.3,.3),p[1]+rng.range(.18,.42),p[2]+rng.range(-.3,.3));
-        dummy.rotation.set(0,0,0);dummy.scale.set(1,.6,1).multiplyScalar(rng.range(.8,1.6));dummy.updateMatrix();
-        flowers.setMatrixAt(i,dummy.matrix);
-        flowers.setColorAt(i,fc.set(FLOWERS[Math.floor(rng()*FLOWERS.length)]));
-      });
-      flowers.computeBoundingSphere();group.add(flowers);
-    }
+    Highlands.meadow(group,ground,U.makeRng(712),low,pathTufts);
     for(const [id,parts]of batches){const merged=EstateMaterials.merge(parts);group.add(new THREE.Mesh(merged,mat(id)));parts.forEach(p=>p.dispose());}
-    const paneParts=windows.map(w=>{const g=w.geometry.clone();g.translate(w.position.x,w.position.y,w.position.z);group.remove(w);w.geometry.dispose();w.material.dispose();return g;});
-    windows.length=0;
-    if(paneParts.length){const m=new THREE.Mesh(EstateMaterials.merge(paneParts),new THREE.MeshBasicMaterial({color:'#d1b285'}));group.add(m);windows.push(m);paneParts.forEach(g=>g.dispose());}
     let night=!!opts.night;
-    function setNight(on){night=!!on;windows.forEach(w=>w.material.color.set(night?'#ffc887':'#777469'));lights.forEach(l=>l.intensity=night?2.2:.15);water.forEach(w=>w.material.color.set(night?'#1e394b':'#3d86a3'));}
+    function setNight(on){night=!!on;lightHouse(night);lights.forEach(l=>l.intensity=night?2.2:.15);haze(night);water.color.set(night?'#405977':'#9bcbdc');}
     setNight(night);
     const local=p=>toLocal(V(p[0]-origin[0],p[1],p[2]-origin[2]));
     const anchors=Object.fromEntries(Object.entries(EstateLayout.anchors).map(([k,p])=>[k,local(p)]));
@@ -314,21 +247,21 @@ const Estate = (() => {
     return {group,anchors,origin,landmark:anchors.castle.clone().add(V(0,27,0)),heightAt,setNight,
       walkable:(x,z)=>{const p=toWorld(x,z);return EstateLayout.walkable(p.x,p.z);},
       constrain(pos,prev){
-        const bad=(q)=>!EstateLayout.walkable(q.x,q.z) || q.x>-24&&q.x<-16&&q.z<-19.5;
+        const bad=(q)=>!EstateLayout.walkable(q.x,q.z);
         // a step from somewhere already out of bounds is let through, or you would be stuck there
         if(bad(toWorld(pos.x,pos.z)) && !bad(toWorld(prev.x,prev.z))){pos.x=prev.x;pos.z=prev.z;}},
       road:{length:EstateLayout.route.length,sample(distance){const s=EstateLayout.route.sample(distance);s.position=local([s.position.x,s.position.y,s.position.z]);s.tangent=toLocal(V(s.tangent.x,s.tangent.y,s.tangent.z));s.normal=toLocal(V(s.normal.x,s.normal.y,s.normal.z));return s;}},
-      colliders:[{minX:-24-origin[0],maxX:-16-origin[0],minZ:-36-origin[2],maxZ:-19.5-origin[2]}],
+      colliders:[],
       setGates(open,dt){gates.forEach(g=>{g.rotation.y=U.damp(g.rotation.y,-g.userData.sign*(open?Math.PI/2:0),2,dt);});},
-      setWind(){},update(dt,cam,t){wind.value=t||0;water.forEach((w,i)=>w.material.roughness=.25+Math.sin((t||0)*.3+i)*.015);},
+      setWind(){},update(dt,cam,t){wind.value=t||0;},
       dispose(){Engine.disposeObject(group);}
     };
   }
   function atmosphere(night=false){
-    Sky.setPreset(night?{id:'estate-night',zenith:'#101f34',middle:'#263b51',horizon:'#586676',fog:'#4c5c6a',glow:'#93b1c6',sunDir:[-.4,.52,-.6],sunScale:750,
+    Sky.setPreset(night?{id:'estate-night',starCount:1400,zenith:'#101f34',middle:'#263b51',horizon:'#586676',fog:'#4c5c6a',glow:'#54667f',sunDir:[-.4,.52,-.6],sunScale:750,
       sunInner:'rgba(217,234,245,.8)',sunOuter:'rgba(133,170,211,.12)',cloud:'#455769',cloudEmissive:'#233244',cloudIntensity:.12,
       peakRock:'#4c5a68',peakGrass:'#344852',nearRock:'#425361',nearGrass:'#344c4c'}:
-      {id:'estate-golden',zenith:'#2d7fda',middle:'#86c8f0',horizon:'#e3f3ff',fog:'#cde6f4',glow:'#fff0c2',sunDir:[-.55,.6,-.58],sunScale:1150,
+      {id:'estate-golden',zenith:'#2d6297',middle:'#77b0d9',horizon:'#ffe0bc',fog:'#c1d5de',glow:'#ffda96',sunDir:[-.78,.44,.44],sunScale:1150,
       sunInner:'rgba(255,251,236,.95)',sunOuter:'rgba(255,238,196,.24)',cloud:'#ffffff',cloudEmissive:'#e4edf6',cloudIntensity:.42,
       peakRock:'#8f9ead',peakGrass:'#5f9c66',nearRock:'#86928f',nearGrass:'#5fa05c'});
   }

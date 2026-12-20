@@ -78,7 +78,7 @@ const TieDraw = (() => {
     if (st && st.act) between.forEach((p, i) => setTimeout(() => {
       if (scene._alive && scene.stage) scene.stage.act(p.id, i % 2 ? 'handChest' : 'gasp');
     }, 250 * i));
-    const names = between.map(p => (p.local ? 'you' : p.name));
+    const names = between.map(p => (p.local ? 'You' : p.name));
     await scene._say('tieDrawRoll', { names: names.length > 1
       ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names.join('') }, null);
     if (!alive()) { build.cancel(); return; }
@@ -145,7 +145,7 @@ const TieDraw = (() => {
     const alive = () => scene._alive && Session.state.finale && Session.state.finale.nameRound === round;
     const counts = (f.lastTally && f.lastTally.counts) || {};
     const each = counts[tied[0].id] || 0;
-    const names = tied.map(p => (p.local ? 'you' : p.name));
+    const names = tied.map(p => (p.local ? 'You' : p.name));
     const said = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names.join('');
     let build = null;
     const done = () => { if (build) build.cancel(0.6); Scenes.Cine.card(null); Scenes.Drama.end(st, music); };
@@ -223,7 +223,7 @@ const TieDraw = (() => {
     const alive = () => scene._alive && Session.state.finale && Session.state.finale.nameRound === round;
     const counts = (f.lastTally && f.lastTally.counts) || {};
     const each = counts[tied[0].id] || 0;
-    const names = tied.map(p => (p.local ? 'you' : p.name));
+    const names = tied.map(p => (p.local ? 'You' : p.name));
     const said = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names.join('');
     const votes = (n) => n + (n === 1 ? ' vote' : ' votes');
     const fire = (v) => { if (st && st.flare) st.flare(v); };

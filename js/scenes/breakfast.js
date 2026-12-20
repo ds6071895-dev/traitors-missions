@@ -56,7 +56,8 @@ class BreakfastScene extends CastleScene {
       if (!f) return;
       const id = this.stage.seats[i].id;
       f.userData.hidden = !arrived.has(id);
-      if (arrived.has(id)) Figure.setSeated(f, true, { instant: true });
+      Figure.setSeated(f, arrived.has(id), { instant: true });
+      if (!arrived.has(id)) Figure.leaveChair(f);
     });
     if (this._spectator) {
       this.stage.rig.pos.set(0, 0, 5.4);
@@ -97,21 +98,18 @@ class BreakfastScene extends CastleScene {
      the first step inside it. */
   _door() { return new THREE.Vector3(6.6, 0, 3.5); }
 
-  /* The long way round: in through the door, down the near side, round
-     the foot of the table if your chair is on the far side, and up to
-     your own chair from behind it. */
-  _route(id, k) {
+  /* Use the outside aisles, then turn across the gap halfway to the
+     next row. Stage pulls this chair out and handles the last sidestep. */
+  _route(id) {
     const V = (x, z) => new THREE.Vector3(x, 0, z);
     const seat = this.stage.seats.find(s => s.id === id);
     if (!seat) return null;
-    const side = seat.home.x > 0 ? 1 : -1;
-    const lane = side * 2.15;
-    const step = k * 0.55;
-    const pts = [this._door(), V(5.0, 3.5 + step * 0.4)];
+    const side = Math.sign(seat.home.x);
+    const lane = 2.45, gap = seat.home.z + 0.6;
+    const pts = [this._door(), V(5, 3.5)];
     if (side > 0) pts.push(V(lane, 3.5));
-    else { pts.push(V(2.15, 5.15)); pts.push(V(-2.15, 5.15)); }
-    pts.push(V(lane, seat.home.z));
-    pts.push(seat.home.clone());
+    else pts.push(V(lane, 5.15), V(-lane, 5.15));
+    pts.push(V(side * lane, gap), V(side * 1.06, gap), seat.home.clone());
     return pts;
   }
 
@@ -165,18 +163,21 @@ class BreakfastScene extends CastleScene {
     });
     this._later(openAt, () => {
       if (final) { Scenes.Drama.end(this.stage, this.music); if (this.stage.setCinematic) this.stage.setCinematic(false); }
-      this._openDoor(3.4);
+      this._openDoor(3.4 + (ids.length - 1) * 0.8);
       /* Each one through the door adds a note to a chord that will not
          resolve — it cannot know yet whether a chair stays empty, so it
          never says. The reveal is what resolves it, one way or the other. */
       this._arrivals = (this._arrivals | 0) + 1;
       if (this.music) this.music.stinger('arrive', { n: Math.min(this._arrivals - 1, 5) });
-      ids.forEach((id) => {
+      ids.forEach((id, i) => {
         const p = Session.playerById(id);
         if (!p || p.local) return;
-        const pts = this._route(id, 0);
+        const pts = this._route(id);
         if (!pts) return;
-        this.stage.walkPath(id, pts, { speed: 1.4, pause: 0.6 });
+        this._later(i * 0.8, () => {
+          this.stage.walkPath(id, pts, { speed: 1.6, pause: 0.35, pullChair: true,
+            onPull: () => AudioBus.play('bf-chair') });
+        });
       });
       // somebody you were afraid for has walked in: a breath out, a nod
       this._react(['relief', 'nod', 'relief'], null, 0.3);
@@ -287,6 +288,11 @@ class BreakfastScene extends CastleScene {
        and then a quiet look at the chair nobody is in. */
     // (the last one in takes longer: see `_arrive`)
     await this._sleep(5.5 + 3.2);
+    // The far end of the opposite aisle takes longer than the near row.
+    // Do not start the empty-chair reveal while guests are still walking.
+    for (let i = 0; i < 50 && this._alive && this.stage &&
+         this.stage.figures.some(f => f && f.userData.walk); i++) await this._sleep(0.2);
+    if (!this._alive) return;
     const b = Session.state.breakfast;
     if (b && b.arrived.length < Session.alive().length) {
       await this._say('breakfastWait', {}, null);

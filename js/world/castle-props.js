@@ -126,10 +126,17 @@ const CastleProps = (() => {
     g.restore();
   }
 
-  /* The round table's top. A walnut field, a band of alternating oak
-     and burr segments laid with the grain running outward, two brass
-     rings, and an eight-pointed star in the middle — the one shape in
-     the room everything else is arranged round. */
+  function tiles() {
+    return canvasTexture('tiles',256,256,g=>{
+      g.fillStyle='#bb9479';g.fillRect(0,0,256,256);
+      for(let x=0;x<2;x++)for(let y=0;y<2;y++){
+        g.fillStyle=x===y?'#edddba':'#994633';
+        g.fillRect(128*x+1,128*y+1,126,126);
+      }
+    });
+  }
+
+  /* Radial oak veneer, compass points and a lunar calendar in brass. */
   function marquetry() {
     const S = low() ? 512 : 1024;
     return canvasTexture('marquetry', S, S, (g) => {
@@ -141,37 +148,42 @@ const CastleProps = (() => {
         if (r0 > 0) g.arc(c, c, r0, a1, a0, true); else g.lineTo(c, c);
         g.closePath();
       };
-      grain(g, rng, S, '#4a2a17', 0, 320);
-      // the segmented band
-      const N = 24;
-      for (let i = 0; i < N; i++) {
-        const a0 = i / N * TAU, a1 = (i + 1) / N * TAU;
+      grain(g, rng, S, '#b07142', 0, 320);
+      for (let i=0;i<24;i++) {
+        const a=i*TAU/24;
         g.save();
-        clipDisc(c * 0.66, c * 0.94, a0, a1);
+        clipDisc(0,c*.765,a,a+TAU/24);
         g.clip();
-        grain(g, rng, S, i % 2 ? '#a8733f' : '#6d4022', (a0 + a1) / 2, 60);
+        grain(g,rng,S,i%2?'#ae6430':'#b96f34',a+TAU/48,70);
         g.restore();
-        g.strokeStyle = 'rgba(20,10,4,0.55)'; g.lineWidth = S * 0.002;
-        g.beginPath();
-        g.moveTo(c + Math.cos(a0) * c * 0.66, c + Math.sin(a0) * c * 0.66);
-        g.lineTo(c + Math.cos(a0) * c * 0.94, c + Math.sin(a0) * c * 0.94);
-        g.stroke();
       }
-      // the heart, darker and laid across
-      g.save(); clipDisc(0, c * 0.645); g.clip();
-      grain(g, rng, S, '#3a2112', 0.5, 200);
+      clipDisc(c*.77,c*.942);
+      g.fillStyle='#171920';g.fill();
+      g.save();
+      g.translate(c,c);
+      for(let k=0;k<24;k++) {
+        g.rotate(TAU/24);
+        g.strokeStyle='#bf9a56';g.lineWidth=.003*S;
+        g.beginPath();g.ellipse(c*.85,0,c*.08,c*.205,0,0,TAU);g.stroke();
+        const phase=Math.cos(k*TAU/24);
+        g.fillStyle='#f1c677';
+        g.beginPath();
+        g.arc(c*.85,0,c*.049,-Math.PI/2,Math.PI/2);
+        g.ellipse(c*.85,0,c*.049*Math.abs(phase),c*.049,0,Math.PI/2,-Math.PI/2,phase>0);
+        g.fill();
+      }
       g.restore();
       // the star
       for (let k = 0; k < 8; k++) {
         const a = k / 8 * TAU - Math.PI / 2;
-        const tip = k % 2 ? 0.42 : 0.58;
+        const tip = k % 2 ? .61 : .724;
         for (const side of [-1, 1]) {
           g.beginPath();
           g.moveTo(c + Math.cos(a) * c * tip, c + Math.sin(a) * c * tip);
           g.lineTo(c + Math.cos(a + side * Math.PI / 8) * c * 0.15, c + Math.sin(a + side * Math.PI / 8) * c * 0.15);
           g.lineTo(c, c);
           g.closePath();
-          g.fillStyle = side > 0 ? (k % 2 ? '#a77a48' : '#d6a666') : (k % 2 ? '#6b4426' : '#8f5f33');
+          g.fillStyle = side > 0 ? '#f7e5bd' : '#17151a';
           g.fill();
         }
       }
@@ -181,9 +193,9 @@ const CastleProps = (() => {
         g.beginPath(); g.arc(c, c, r, 0, TAU); g.stroke();
       };
       ring(c * 0.948, S * 0.009, '#d0a752');
-      ring(c * 0.652, S * 0.008, '#d0a752');
+      ring(c * 0.765, S * 0.008, '#d0a752');
       ring(c * 0.16, S * 0.006, '#d0a752');
-      ring(c * 0.62, S * 0.002, 'rgba(20,10,4,0.6)');
+      ring(c * 0.737, S * 0.002, 'rgba(20,10,4,0.6)');
       g.fillStyle = '#2b170c';
       g.beginPath(); g.arc(c, c, c * 0.155, 0, TAU); g.fill();
       g.fillStyle = '#d0a752';
@@ -207,7 +219,7 @@ const CastleProps = (() => {
   const SKIES = {
     golden: {
       top: '#35578f', mid: '#b48e86', low: '#f2c88f', sunU: 0.75, sunY: 9, sun: '#fff1c8', glow: 'rgba(255,214,150,',
-      cloud: '#f7dcbc', cloudShade: '#8b7480', far: '#8a7f98', mid2: '#5f6567', near: '#4b5636', shore: '#27331f',
+      cloud: '#f7dcbc', cloudShade: '#8b7480', far: '#809198', mid2: '#5f6567', near: '#4b5636', shore: '#27331f',
       water: '#d7ab80', deep: '#4b5a6c', lawn: '#4f6b33', lawnFar: '#64813f', light: '#ffd29c', lightI: 1.8, hemi: 3.2,
     },
     morning: {
@@ -330,7 +342,7 @@ const CastleProps = (() => {
         if (heather) {
           for (let i = 0; i < (low() ? 160 : 520); i++) {
             const x = rng() * W, h = fn(x / W), y = Y(LOCH + rng() * (h - LOCH) * 0.8);
-            g.fillStyle = rng() < 0.6 ? 'rgba(110,60,95,0.14)' : 'rgba(150,120,60,0.12)';
+            g.fillStyle = rng() < 0.6 ? 'rgba(97,115,57,0.14)' : 'rgba(150,120,60,0.12)';
             g.beginPath(); g.ellipse(x, y, 10 + rng() * 40, 2 + rng() * 6, 0, 0, TAU); g.fill();
           }
         }
@@ -649,52 +661,17 @@ const CastleProps = (() => {
     instance(tuftGeo, CastleSurfaces.plant('tuftFlowers'), low() ? 300 : 1300,
              (wd, shore) => (wd < 2.2 ? 0.8 : shore < 9 ? 0.6 : 0.05), [0.8, 1.3]);
 
-    /* Trees, built of cards: an oak or a beech where the lawn is wide
-       enough, and Scots pines along the shore. */
-    const cards = [], needles = [], trunks = [];
-    const cardAt = (list, x, y, z, w, h, yaw, tilt) => {
-      list.push(new THREE.PlaneGeometry(w, h).rotateX(tilt).rotateY(yaw).translate(x, y, z));
-    };
-    const tree = (x, z, pine) => {
-      const h = pine ? 10 + rng() * 4 : 7 + rng() * 3;
-      const trunk = new THREE.CylinderGeometry(pine ? 0.16 : 0.22, pine ? 0.3 : 0.42, h * (pine ? 0.92 : 0.6), 8).translate(x, h * (pine ? 0.46 : 0.3), z);
-      const tu = trunk.attributes.uv;
-      for (let i = 0; i < tu.count; i++) tu.setXY(i, tu.getX(i) * 2, tu.getY(i) * h / 2.2);
-      trunks.push(trunk);
-      const n = pine ? 9 : 14;
-      for (let k = 0; k < n; k++) {
-        if (pine) {
-          const y = h * (0.62 + 0.38 * k / n), r = (1.4 + rng() * 1.2) * (1 - 0.4 * k / n);
-          cardAt(needles, x + (rng() - 0.5) * 0.6, y, z + (rng() - 0.5) * 0.6, r * 2.2, r * 1.1, rng() * Math.PI, -Math.PI / 2 + (rng() - 0.5) * 0.5);
-          cardAt(needles, x, y + 0.2, z, r * 2, r, rng() * Math.PI, (rng() - 0.5) * 0.4);
-        } else {
-          const a = rng() * TAU, r = rng() * 2.6, y = h * (0.55 + rng() * 0.4);
-          const s = 2.6 + rng() * 1.6;
-          for (const yaw of [0, Math.PI / 2]) cardAt(cards, x + Math.cos(a) * r, y, z + Math.sin(a) * r * 0.9, s, s * 0.9, yaw + a, (rng() - 0.5) * 0.4);
-        }
-      }
-    };
+    // Use the same branching trees as the approach, rooted at lawn height.
+    const trees = [];
     for (let k = 0, made = 0; k < 400 && made < (low() ? 10 : 22); k++) {
       const a = rng() * TAU, shore = rng() < 0.55;
       const R = shore ? rim(a) - 2 - rng() * 4 : 36 + rng() * (rim(a) - 46);
       const x = cx + Math.cos(a) * R, z = cz + Math.sin(a) * R;
       if (wallDist(x, z) < 6 || (Math.abs(x) < 6 && z > 18)) continue;
-      tree(x, z, shore);
+      trees.push([x,-.04,z,shore ? rng.range(10,14) : rng.range(7,10),shore,false]);
       made++;
     }
-    const light = new THREE.Color(Tn.light).multiplyScalar(1.6);
-    for (const [list, kind] of [[cards, 'canopy'], [needles, 'pine']]) {
-      if (!list.length) continue;
-      const leaves = EstateMaterials.merge(list);
-      list.forEach(c => c.dispose());
-      g.add(new THREE.Mesh(leaves, new THREE.MeshBasicMaterial({ map: CastleSurfaces.plant(kind), color: light,
-        alphaTest: 0.45, side: THREE.DoubleSide, fog: false })));
-    }
-    if (trunks.length) {
-      const bark = EstateMaterials.merge(trunks);
-      trunks.forEach(c => c.dispose());
-      g.add(new THREE.Mesh(bark, new THREE.MeshBasicMaterial({ map: CastleSurfaces.bark(), color: Tn.trunk, fog: false })));
-    }
+    Highlands.trees(g,trees,low(),null,Tn.light);
 
     g.userData.sun = new THREE.Vector3(Math.sin(P.sunU * TAU), 0.55, Math.cos(P.sunU * TAU)).normalize();
     return g;
@@ -1044,7 +1021,7 @@ const CastleProps = (() => {
   }
 
   return {
-    tartan, damask, marquetry, panorama, view, portraits, portraitUV,
+    tartan, damask, tiles, marquetry, panorama, view, portraits, portraitUV,
     lathe, turnedLeg, stick, merged, chair, chairMeshes, pillar,
     skyFor, SKIES, RADIUS, weatherView, rainMap,
   };
