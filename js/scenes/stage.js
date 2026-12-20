@@ -97,6 +97,11 @@ const Stage = (() => {
       ? { color: '#8e9cb4', opacity: 0.3 } : { color: '#c4cfdc', opacity: 0.34 }) : null;
     if (rainFx) scene.add(rainFx.object);
 
+    if (o.ceremony) {
+      // The gravel and stone paving sit just above the landscape mesh.
+      const ground = land.heightAt;
+      land.heightAt = (x,z) => ground(x,z) + 0.13 * (1-U.smoothstep(6,8,Math.hypot(x,z+3.4)));
+    }
     const summitY = land.heightAt(0, 0);
     // no car: the show starts with everybody already on the hill (only a scene that asks for one gets it)
     const parkedCar = !indoors && o.dress === 'none' && o.car ? EstateCar.build(o.players) : null;
@@ -132,7 +137,7 @@ const Stage = (() => {
     const seats = [];
     let mySeat = null;
     const n = Math.max(1, o.players.length);
-    const layout = seatLayout(o.dress, n, cPos, indoors);
+    const layout = seatLayout(o.ceremony ? 'welcome' : o.dress, n, cPos, indoors);
     // close enough to reach the table, far enough back from a fire
     const ring = layout.ring;
     for (let i = 0; i < o.players.length; i++) {
@@ -182,6 +187,7 @@ const Stage = (() => {
 
     const props = new THREE.Group();
     scene.add(props);
+    const ceremony = o.ceremony ? Ceremony.build(props, cPos, seats) : null;
     let fire = null, table = null;
 
     if (o.dress === 'table') table = buildTable(land, props, seats, indoors);
@@ -222,7 +228,7 @@ const Stage = (() => {
       pos: spawn,
       vel: V(0, 0, 0),
       yaw: lookAtFirst,
-      pitch: 0,
+      pitch: ceremony ? -0.085 : 0,
       bob: 0,
       controls: true,
       // seated at a table you can look round, but you cannot walk off
@@ -573,6 +579,7 @@ const Stage = (() => {
       const blockers = (o.dress === 'none' || o.dress === 'bedroom' ? []
         : o.dress === 'breakfast' ? [-1.7, -0.6, 0.5, 1.6, 2.7, 3.4].map(z => ({ pos: V(0, 0, z), r: 0.95 }))
         : [{ pos: V(0, 0, 0), r: PROP_R + 0.35 }])
+        .concat(ceremony ? ceremony.blockers : [])
         .concat(claudia.visible ? [{ pos: claudia.position, r: 0.62 }] : [])
         /* In a free scene people move, so it is where they are standing
            that is solid, not the chair they were given. */
@@ -692,6 +699,7 @@ const Stage = (() => {
           : (seats.find(s => s.id === focusId) || { pos: restFocus }).pos);
       }
 
+      if (ceremony) ceremony.update(dt,t);
       if (fire) {
         fireBoost = U.damp(fireBoost, fire.userData.want || 1, 3.4, dt);
         ForestKit.animateFire(fire, t, fireBoost);
@@ -739,6 +747,8 @@ const Stage = (() => {
       /* Somebody who is going to sit walks to the front of the chair,
          not into it; arriving, the figure's root moves back to the seat
          and its body is held where it stood, so nothing jumps. */
+      const chair = sit && opts2.pullChair && seat.chair;
+      const side = Math.sign(seat.home.x);
       let home = null;
       if (sit && pts.length >= 2) {
         home = pts[pts.length - 1].clone();
@@ -746,6 +756,7 @@ const Stage = (() => {
         if (fwd.lengthSq() > 1e-6) {
           const s = f.scale.y || 1;
           pts[pts.length - 1] = home.clone().addScaledVector(fwd.normalize(), 0.30 * s);
+          if (chair) pts[pts.length - 1].x += side * 0.22;
         }
       }
       let dist = 0;
@@ -758,6 +769,7 @@ const Stage = (() => {
       const first = pts[1].clone().sub(pts[0]);
       if (!rise) f.rotation.y = Math.atan2(first.x, first.z);
       f.userData.walk = { pts, k: 1, speed, pause: (opts2.pause || 0) + rise, sit, home,
+                          chair, side, chairX: chair && chair.position.x, onPull: opts2.onPull,
                           face, settle: 0, onArrive: opts2.onArrive || null };
       return dist / speed + (opts2.pause || 0) + rise + 0.8;
     }
@@ -766,16 +778,36 @@ const Stage = (() => {
       if (!w) return;
       if (w.pause > 0) { w.pause -= dt; Figure.setLocomotion(f, 0, 0); return; }
       if (!w.cleared) { w.cleared = true; Figure.leaveChair(f); }
+      // Make room before the guest steps between the table and the seat.
+      if (w.chair && w.k >= w.pts.length - 2 && !w.sitting) {
+        if (!w.pull && w.onPull) w.onPull();
+        w.pull = Math.min(1, (w.pull || 0) + dt / 0.65);
+        w.chair.position.x = w.chairX + w.side * 0.4 * U.smoothstep(0, 1, w.pull);
+      }
+      if (w.sitting) {
+        // The rig spends 1.05 seconds lowering onto the cushion. Bring the
+        // seat under it, then slide the seated guest and chair in together.
+        w.sitting += dt;
+        const shift = 0.22 * (1 - U.smoothstep(0.92, 1.55, w.sitting));
+        f.position.x = w.home.x + w.side * shift;
+        w.chair.position.x = w.chairX + w.side * (shift + 0.18 * (1 - U.smoothstep(0, 0.55, w.sitting)));
+        if (w.sitting >= 1.55) {
+          f.userData.walk = null;
+          if (w.onArrive) w.onArrive(f);
+        }
+        return;
+      }
       if (w.k < w.pts.length) {
         const to = w.pts[w.k];
         const dx = to.x - f.position.x, dz = to.z - f.position.z;
         const d = Math.hypot(dx, dz);
-        const mv = w.speed * dt;
+        const speed = w.chair && w.k === w.pts.length - 1 ? 0.85 : w.speed;
+        const mv = speed * dt;
         if (d <= mv) { f.position.copy(to); w.k++; }
         else { f.position.x += dx / d * mv; f.position.z += dz / d * mv; }
         f.position.y = land.heightAt(f.position.x, f.position.z);
         if (d > 1e-4) f.rotation.y = U.angLerp(f.rotation.y, Math.atan2(dx, dz), 1 - Math.exp(-8 * dt));
-        Figure.setLocomotion(f, w.speed, 0);
+        Figure.setLocomotion(f, speed, 0);
         return;
       }
       // there: turn to the table, a breath, and sit
@@ -784,12 +816,14 @@ const Stage = (() => {
       f.rotation.y = U.angLerp(f.rotation.y, want, 1 - Math.exp(-7 * dt));
       w.settle += dt;
       if (w.settle > 0.55) {
-        f.userData.walk = null;
         f.rotation.y = want;
         if (w.sit) {
           if (w.home) f.position.copy(w.home);
+          if (w.chair) f.position.x += w.side * 0.22;
           Figure.setSeated(f, true, { fromFront: !!w.home });
+          if (w.chair) { w.sitting = dt || 0.001; return; }
         }
+        f.userData.walk = null;
         if (w.onArrive) w.onArrive(f);
       }
     }
@@ -891,7 +925,7 @@ const Stage = (() => {
 
     return {
       view: { scene, camera }, scene, camera,
-      land, claudia, figures, seats, props, fire, table, parkedCar,
+      land, claudia, figures, seats, props, fire, table, parkedCar, ceremony,
       summitY, claudiaPos: cPos, indoors,
       mySeat,
       setShot, setSpeaking, setControls, setCinematic, shotOn, update, dispose,
@@ -941,6 +975,14 @@ const Stage = (() => {
      that person faces. Eight is the design case for all of them. */
   function seatLayout(dress, n, cPos, indoors) {
     const TAU = Math.PI * 2;
+    if (dress === 'welcome') {
+      // Everyone faces the host with the castle behind her, even at eight.
+      const ring = 3.75;
+      return { ring, at(i) {
+        const a = Math.PI/2 + (i - (n-1)/2) * Math.min(.42,1.78/Math.max(1,n-1));
+        return { x: Math.cos(a)*ring, z: cPos.z+Math.sin(a)*ring, a };
+      } };
+    }
     if (dress === 'table') {
       /* A full ring, open only where Claudia stands at its head. */
       const radius = n > 6 ? 1.85 : n > 4 ? 1.65 : 1.5;
@@ -1032,7 +1074,7 @@ const Stage = (() => {
   /* The round table. A marquetry top — walnut, a band of oak and burr
      segments, brass rings and a star — on a moulded edge and an apron,
      carried on one great turned pedestal with four carved feet. A ring
-     of high-backed chairs in tartan, and candles in the middle. The
+     of high-backed chairs in velvet around a low central drum. The
      inlay is the top's own texture, not a disc laid on it, so there is
      nothing for it to flicker against. */
   function buildTable(land, props, seats, indoors) {
@@ -1042,9 +1084,10 @@ const Stage = (() => {
     const n = seats.length;
     const R = n > 6 ? 1.85 : n > 4 ? 1.65 : 1.5;
     g.userData.radius = R;
-    const m = furnitureMats('stewart');
+    const m = furnitureMats('velvet');
     const dark = EstateMaterials.material('timber', { color: '#6e4c36', roughness: 0.45 });
-    const topMat = new THREE.MeshStandardMaterial({ map: CastleProps.marquetry(), roughness: 0.3, metalness: 0.04 });
+    m.cloth.color.set('#af913b');
+    const topMat = new THREE.MeshStandardMaterial({ map: CastleProps.marquetry(), roughness: 0.53, metalness: 0.04 });
 
     const TOP = 0.8, TH = 0.075;
     const top = new THREE.Mesh(new THREE.CylinderGeometry(R, R, TH, 96), [m.wood, topMat, m.wood]);
@@ -1079,19 +1122,29 @@ const Stage = (() => {
 
     for (const s of seats) seatChair(g, m, s, y, { back: 1.36 });
 
-    /* The middle: a brass tray of church candles, the only light on the
-       table itself. */
-    const [wax, flame, core] = flameMats();
-    const tray = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.3, 0.025, 40), m.brass);
-    tray.position.y = TOP + 0.0125; g.add(tray);
-    const trayRim = new THREE.Mesh(new THREE.TorusGeometry(0.335, 0.012, 6, 40), m.brass);
-    trayRim.rotation.x = Math.PI / 2; trayRim.position.y = TOP + 0.028; g.add(trayRim);
-    pillarCandles(g, [
-      [0, TOP + 0.025, 0, 0.36, 0.06], [0.16, TOP + 0.025, 0.1, 0.26, 0.05], [-0.15, TOP + 0.025, 0.12, 0.2, 0.05],
-      [0.02, TOP + 0.025, -0.17, 0.3, 0.055],
-    ], wax, flame, core);
-    const candles = [candleLight(g, 0, TOP + 0.55, 0, indoors ? 3.2 : 4.0, 7)];
-    g.userData.candles = candles;
+    // A low central drum keeps the sightline between seated players clear.
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(R*.231,R*.231,.125,48),dark);
+    drum.position.y=TOP+.063;g.add(drum);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(R*.255,R*.255,.044,48),m.wood);
+    EstateMaterials.uv(lid.geometry,1.15);
+    lid.position.y=TOP+.147;g.add(lid);
+    const goblet = CastleProps.lathe([[.05,0],[.052,.008],[.008,.018],[.008,.083],
+      [.037,.1],[.064,.168],[.055,.21],[.05,.21],[.052,.17],[0,.115]],14);
+    const glasses=[], slates=[];
+    for(const s of seats) {
+      const angle=Math.atan2(s.pos.x,s.pos.z);
+      glasses.push(goblet.clone().translate(.185,TOP,R*.785).rotateY(angle));
+      slates.push(new THREE.BoxGeometry(.235,.012,.14).translate(-.075,TOP+.006,R*.882).rotateY(angle));
+    }
+    if (seats.length) {
+      const crystal = new THREE.MeshStandardMaterial({color:'#d8f1ff',roughness:.13,metalness:.15,
+        transparent:true,opacity:.56,side:THREE.DoubleSide});
+      g.add(new THREE.Mesh(EstateMaterials.merge(glasses),crystal));
+      g.add(new THREE.Mesh(EstateMaterials.merge(slates),EstateMaterials.material('slate')));
+    }
+    goblet.dispose();
+    for (const part of [...glasses,...slates]) part.dispose();
+    candleLight(g,0,TOP+1.7,0,indoors?6:4,8);
     props.add(g);
     return g;
   }
@@ -1104,7 +1157,7 @@ const Stage = (() => {
     const g = new THREE.Group();
     const y = land.heightAt(0, 0);
     g.position.set(0, y, 0);
-    const m = furnitureMats('stewart');
+    const m = furnitureMats('velvet');
     const dark = EstateMaterials.material('timber', { color: '#6e4c36', roughness: 0.45 });
     const len = 6.6, width = 1.5, cz = 0.85, TOP = 0.8;
     const top = new THREE.Mesh(new THREE.BoxGeometry(width, 0.08, len), m.wood);
@@ -1113,7 +1166,7 @@ const Stage = (() => {
     const apron = new THREE.Mesh(new THREE.BoxGeometry(width - 0.16, 0.14, len - 0.3), dark);
     apron.position.set(0, TOP - 0.15, cz); g.add(apron);
     const runner = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.008, len - 0.5),
-      new THREE.MeshStandardMaterial({ map: CastleProps.tartan('stewart'), roughness: 0.9 }));
+      CastleSurfaces.material('linen', { color: '#e4c69b', roughness: .9 }));
     EstateMaterials.uv(runner.geometry, 0.5);
     runner.position.set(0, TOP + 0.004, cz); g.add(runner);
     for (const sz of [-1, 0, 1]) for (const sx of [-1, 1]) {
@@ -1128,7 +1181,7 @@ const Stage = (() => {
     const gobletG = CastleProps.lathe([[0.04, 0], [0.035, 0.008], [0.008, 0.02], [0.008, 0.09], [0.035, 0.11], [0.045, 0.17], [0.041, 0.17], [0.03, 0.115], [0, 0.11]], 14);
     for (const s of seats) {
       const side = s.pos.x > 0 ? 1 : -1;
-      seatChair(g, m, s, y, { back: 1.2 }, V(side * 0.05, 0, 0));
+      s.chair = seatChair(g, m, s, y, { back: 1.2 }, V(side * 0.05, 0, 0));
       const plate = new THREE.Mesh(plateG, china);
       plate.position.set(side * 0.44, TOP, s.pos.z); g.add(plate);
       const napkin = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.02, 0.15), linen);

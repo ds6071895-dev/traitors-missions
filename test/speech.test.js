@@ -168,5 +168,10 @@ function world() {
     eq(audios[0].muted, false, 'bot playback resumes after the handoff');
   });
 
+  test('Claudia capitalizes the local name at sentence boundaries only', () => {
+    const W = world();
+    W.ctx.Voice.show('Claudia', 'you. I asked you. “you” again? you decide.');
+    eq(W.elements.get('cine-sub').textContent, 'You. I asked you. “You” again? You decide.');
+  });
   H.report();
 })().catch(error => { console.error(error); process.exitCode = 1; });

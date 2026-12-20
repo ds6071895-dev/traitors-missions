@@ -29,7 +29,7 @@ class HillScene {
     this.stage = Stage.build({
       seed: s.seed,
       hour: 'golden',
-      dress: 'none',
+      dress: 'none', ceremony: true,
       players: s.players,
     });
     this.stage.update(0);
@@ -110,12 +110,12 @@ class HillScene {
       /* The build into the card: the same for everybody (it is chosen
          from the night's seed, never the role), so a room full of open
          microphones hears one crescendo, not who drew what. */
-      { then: () => { this._roleBuild = Scenes.Drama.build(this.stage, this.music, 'role', { secs: 3.2, camera: false }); },
+      { then: () => { this.stage.ceremony.swell(3.2); this._roleBuild = Scenes.Drama.build(this.stage, this.music, 'role', { secs: 3.2, camera: false }); },
         wait: 3.2 },
       // the one card that only you ever see
       { shot: 'claudiaTight',
         card: () => ({
-          kicker: 'And you are',
+          cls: 'ceremony', kicker: 'Your secret role',
           title: role === 'traitor' ? 'A TRAITOR' : 'A FAITHFUL',
           sub: role === 'traitor'
             ? 'Nobody else is told. Poison them in plain sight, lie at the table, and be sitting there at the end.'
@@ -138,7 +138,7 @@ class HillScene {
       // the other Traitor, if there is one: only the Traitors see this
       ...(partners.length ? [
         { shot: 'claudiaTight',
-          card: () => ({ kicker: 'Your fellow Traitor', tone: 'traitor',
+          card: () => ({ cls: 'ceremony', kicker: 'Your fellow Traitor', tone: 'traitor',
                          title: partners.map(p => p.name.toUpperCase()).join(' & '),
                          sub: 'Tonight you meet in the turret. Only you can hear.' }),
           wait: 1.2 },
@@ -194,7 +194,7 @@ class HillScene {
       this._choosing = true;
       this._paintWise();
     } else {
-      Scenes.Cine.card({ kicker: 'The Traitors are choosing', title: String(this._wiseSecs),
+      Scenes.Cine.card({ cls: 'ceremony counting', kicker: 'The Traitors are choosing', title: String(this._wiseSecs),
                          sub: 'Eyes front. Give nothing away.', tone: 'bad' });
       this._counting = true;
     }
@@ -207,6 +207,7 @@ class HillScene {
     /* The rise: three seconds of build, the same three on every screen,
        and nothing resolves until the name lands. */
     Scenes.Cine.card(null);
+    this.stage.ceremony.swell(3);
     const build = Scenes.Drama.build(this.stage, music, 'wise', { secs: 3.0, bed: 'wiseRise', camera: false });
     await Scenes.wait(3.0);
     if (!alive()) { build.cancel(); return; }
@@ -220,13 +221,13 @@ class HillScene {
     if (!alive()) return;
     Scenes.Drama.hit(this.stage, null, null, { shake: 0.45, flash: 'rgba(230,186,80,.55)', haptic: 50 });
     if (v.wiseOne) {
-      Scenes.Cine.card({ kicker: 'A Traitor has chosen you', title: 'YOU ARE THE WISE ONE', tone: 'wise',
+      Scenes.Cine.card({ cls: 'ceremony', kicker: 'A Traitor has chosen you', title: 'YOU ARE THE WISE ONE', tone: 'wise',
                          sub: 'Once, at a round table, you may overrule the vote: whoever you name is banished. Only the Traitors know.' });
     } else if (role === 'traitor' && chosen) {
-      Scenes.Cine.card({ kicker: 'Your Wise One', title: chosen.name.toUpperCase(), tone: 'traitor',
+      Scenes.Cine.card({ cls: 'ceremony', kicker: 'Your Wise One', title: chosen.name.toUpperCase(), tone: 'traitor',
                          sub: 'Nobody else knows. Once, their vote can overrule the whole table.' });
     } else {
-      Scenes.Cine.card({ kicker: 'The Wise One', title: 'HAS BEEN CHOSEN', tone: 'wise',
+      Scenes.Cine.card({ cls: 'ceremony', kicker: 'The Wise One', title: 'HAS BEEN CHOSEN', tone: 'wise',
                          sub: 'Only the Traitors know who. Their vote can overrule yours.' });
     }
     await Scenes.wait(1.4);
@@ -321,6 +322,7 @@ class HillScene {
     const left = this._wiseLeft();
     if (this._counting) {
       const el = document.getElementById('cine-card-title');
+      if (el) el.style.setProperty('--remaining', left / this._wiseSecs);
       if (el && el.textContent !== String(left)) {
         el.textContent = String(left);
         if (left > 0) AudioBus.play('ui-hover');

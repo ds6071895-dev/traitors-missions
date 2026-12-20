@@ -663,7 +663,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
 
   /* One person's transcription. A PCM ear is told the format; an Opus ear
      is sent Ogg pages and left to recognise them. */
-  function openEar(s, id, codec) {
+  function openEar(s, id, codec, previous) {
     if (live(s) >= maxSockets) { say(s, { op: 'error', id, message: 'Too many live AI sockets to transcribe everybody.' }); return; }
     const q = new URLSearchParams(codec === 'opus' ? {} : { encoding: 'linear16', sample_rate: '24000', channels: '1' });
     for (const [k, v] of Object.entries({ model: 'nova-3', punctuate: 'true', smart_format: 'true', interim_results: 'true',
@@ -673,13 +673,20 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     try { ws = new WebSocketImpl(listenUrl + '?' + q, { headers: { Authorization: 'Token ' + s.key } }); }
     catch (e) { say(s, { op: 'error', id, message: 'Could not open transcription.' }); return; }
     const ear = { id, ws, codec, ogg: codec === 'opus' ? oggOpus((Math.random() * 0xffffffff) >>> 0) : null,
-                  headed: false, keepalive: null, silence: null, lastAudio: 0, closed: false };
+                  headed: false, keepalive: null, silence: null, lastAudio: 0, closed: false,
+                  pending: previous ? previous.pending : [], failures: previous ? previous.failures : 0 };
     s.ears.set(id, ear);
     ws.on('open', () => {
+      if (ear.closed || s.ears.get(id) !== ear) return;
+      ear.opened = Date.now();
+      for (const frame of ear.pending) {
+        if (ear.opened - frame.at < 2000) transmit(ear, frame.data);
+      }
+      ear.pending.length = 0;
       ear.keepalive = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'KeepAlive' })); }, KEEPALIVE_MS);
     });
     ws.on('message', (data, binary) => {
-      if (binary) return;
+      if (binary || ear.closed || s.ears.get(id) !== ear) return;
       let m; try { m = JSON.parse(data.toString()); } catch { return; }
       if (m.type === 'Results') {
         const text = m.channel && m.channel.alternatives && m.channel.alternatives[0]
@@ -691,13 +698,24 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     ws.on('error', (e) => say(s, { op: 'error', id, message: 'Transcription failed: ' + str(e && e.message, 200) }));
     ws.on('close', () => {
       clearInterval(ear.keepalive); clearInterval(ear.silence);
-      if (s.ears.get(id) === ear) s.ears.delete(id);
+      if (ear.closed || s.ears.get(id) !== ear) return;
+      // Keep this listener's slot reserved during backoff. A new listen
+      // list, codec change or room teardown still cancels it immediately.
+      if (ear.opened && Date.now() - ear.opened > 10000) ear.failures = 0;
+      const delay = Math.min(15000, 300 * 2 ** Math.min(6, ear.failures++));
+      ear.retry = setTimeout(() => {
+        if (ear.closed || s.ears.get(id) !== ear) return;
+        s.ears.delete(id);
+        if (s.key && s.room.members.has(id)) openEar(s, id, codec, ear);
+      }, delay);
     });
     return ear;
   }
 
   function closeEar(ear) {
     ear.closed = true;
+    clearTimeout(ear.retry);
+    ear.pending.length = 0;
     clearInterval(ear.keepalive);
     clearInterval(ear.silence);
     try { if (ear.ws.readyState === 1) ear.ws.send(JSON.stringify({ type: 'CloseStream' })); ear.ws.close(1000); } catch (e) {}
@@ -719,10 +737,20 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     const want = codec === 1 ? 'opus' : 'pcm';
     if (ear.codec !== want) {
       closeEar(ear); s.ears.delete(speakerId);
-      if (s.key) openEar(s, speakerId, want);
+      ear = s.key && openEar(s, speakerId, want);
+      if (!ear) return;
+    }
+    // A name often occupies just the first few packets. Keep two seconds
+    // at most while connecting, including the packet that changed format.
+    if (ear.ws.readyState !== 1) {
+      if (ear.pending.length >= 100) ear.pending.shift();
+      ear.pending.push({ at: Date.now(), data: Buffer.from(payload) });
       return;
     }
-    if (ear.ws.readyState !== 1) return;
+    transmit(ear, payload);
+  }
+
+  function transmit(ear, payload) {
     feed(ear, payload);
     ear.lastAudio = Date.now();
     /* Capture drops silence after its hangover, before the recogniser's

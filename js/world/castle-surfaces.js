@@ -513,9 +513,9 @@ const CastleSurfaces = (() => {
         grd.addColorStop(1, 'hsl(' + (hue - 15) + ',45%,' + (42 + rng() * 18) + '%)');
         g.fillStyle = grd;
         g.beginPath();
-        g.moveTo(x - 2.4, H);
+        g.moveTo(W*.5 + (x-W*.5)*.55 - 2.4, H);
         g.quadraticCurveTo(x + lean * len * 0.3, H - len * 0.6, x + lean * len * 0.6, H - len);
-        g.quadraticCurveTo(x + lean * len * 0.3 + 1.5, H - len * 0.55, x + 2.4, H);
+        g.quadraticCurveTo(x + lean * len * 0.3 + 1.5, H - len * 0.55, W*.5 + (x-W*.5)*.55 + 2.4, H);
         g.fill();
       }
     }],
@@ -525,7 +525,7 @@ const CastleSurfaces = (() => {
         const x = W * (0.15 + rng() * 0.7), y = H * (0.1 + rng() * 0.45);
         g.strokeStyle = '#4b6a2a'; g.lineWidth = 1.2;
         g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rng() - 0.5) * 6, H); g.stroke();
-        const col = rng() < 0.5 ? '#f4f2e8' : rng() < 0.6 ? '#f2d23a' : '#b88ad8';
+        const col = rng() < 0.5 ? '#f4f2e8' : '#f2d23a';
         g.fillStyle = col;
         for (let p = 0; p < 6; p++) { const a = p / 6 * TAU; g.beginPath(); g.arc(x + Math.cos(a) * 3, y + Math.sin(a) * 3, 2.4, 0, TAU); g.fill(); }
         g.fillStyle = '#e8b020'; g.beginPath(); g.arc(x, y, 1.8, 0, TAU); g.fill();
@@ -540,6 +540,27 @@ const CastleSurfaces = (() => {
         g.fillStyle = 'hsl(' + (90 + rng() * 30).toFixed(0) + ',' + (30 + rng() * 20).toFixed(0) + '%,' + (24 + rng() * 14 - shade * 18).toFixed(0) + '%)';
         g.save(); g.translate(x, y); g.rotate(rng() * TAU);
         g.beginPath(); g.ellipse(0, 0, 5 + rng() * 4, 2.5 + rng() * 2, 0, 0, TAU); g.fill();
+        g.restore();
+      }
+    }],
+    // Dense, uneven fans of needles with a clear lower trunk.
+    fir: [384, 768, (g, rng, W, H) => {
+      g.fillStyle='#59442f';
+      g.beginPath();g.moveTo(W*.46,H);g.lineTo(W*.5,8);g.lineTo(W*.54,H);g.fill();
+      for(let k=0;k<125;k++) {
+        const t=k/125, y=H*(.73-.71*t), side=k%2?1:-1;
+        const length=W*(.45-.436*t)*rng.range(.61,1);
+        const drop=rng.range(.02,.44);
+        const light=rng.range(18,34)+t*9;
+        g.save();g.translate(W/2,y);g.scale(side,1);g.rotate(drop);
+        g.strokeStyle='#433829';g.lineWidth=3;
+        g.beginPath();g.moveTo(0,0);g.lineTo(length,0);g.stroke();
+        for(let j=0;j<55;j++) {
+          const u=rng(),x=u*length,l=(10+length*.25)*(1-.75*u);
+          const hue=rng.int(96,133);
+          blade(g,x,0,rng.range(-1.24,1.19),l*rng.range(.75,1.45),rng.range(3,10),
+            'hsl('+hue+',32%,'+(light+rng.range(-6,7))+'%)');
+        }
         g.restore();
       }
     }],

@@ -98,6 +98,7 @@ const AIDirector = (() => {
   let nextBreakAt = 0;
   let promptDirty = true;
   let judgeAsk = null;               // { at, verdict }
+  const unanswered = new Map();     // at most one outstanding question per person
   let heardLast = null;              // { id, name, text, at, named } — a person's words nobody has answered yet
   const asked = new Set();           // one-shot cue keys
   const chronicle = [];              // everything public that has happened, in order — never trimmed
@@ -208,6 +209,7 @@ const AIDirector = (() => {
     speaking = null;
     judgeAsk = null;
     heardLast = null;
+    unanswered.clear();
     /* A new night is a new cast. The voices were made in the lobby and
        may have played a whole game since; a prompt update does not wipe
        what they said and heard then, so the old night comes back as
@@ -247,6 +249,7 @@ const AIDirector = (() => {
          asked again while the floor is still its: given up, it said nothing. */
       const f = Session.state && Session.state.floor;
       if (speaking.firm && f && !f.done && f.playerId === m.id) asked.delete('floor:' + f.playerId + ':' + f.endsAt);
+      retryReply();
       speaking.after = null;
       finishTurn(m.id);
     }));
@@ -272,9 +275,16 @@ const AIDirector = (() => {
     }));
     offs.push(AI.on('tool', onTool));
     offs.push(AI.on('done', onDone));
+    offs.push(AI.on('closed', (m) => {
+      if (speaking && speaking.id === m.id) {
+        retryReply();
+        speaking = null;
+        thread = null;
+      }
+    }));
     offs.push(AI.on('error', (m) => {
       if (m.id === AI.CLAUDIA) hostSpeech(false);
-      if (speaking && m.id === speaking.id) { if (m.id !== AI.CLAUDIA && !speaking.chat) AI.hush(m.id, true); speaking = null; }
+      if (speaking && m.id === speaking.id) { retryReply(); if (m.id !== AI.CLAUDIA && !speaking.chat) AI.hush(m.id, true); speaking = null; }
     }));
     offs.push(Net.on(onNet));
     timer = setInterval(tick, TICK_MS);
@@ -1131,7 +1141,6 @@ const AIDirector = (() => {
     const words = String(m.text || '').toLowerCase().match(/[a-z\u00c0-\u024f0-9]+/g) || [];
     if (!words.some(w => !/^(?:u+h+|u+m+|e+r+m*|h+m+|m+h+m+)$/.test(w))) return null;
     if (Session.state.phase === 'night' && (Session.privateView(p.id) || {}).role !== 'traitor') return null;
-    if (isEcho(m.text)) return null;
     return p;
   }
 
@@ -1381,6 +1390,35 @@ const AIDirector = (() => {
     return speak(b.id, cue, null, true, null, { chat: true });
   }
 
+  // A second microphone must not replace the first player's question.
+  // Store the original audience too, so a new arrival cannot answer a
+  // conversation that took place behind a closed door.
+  const question = h => /\?|^(?:who|what|where|when|why|how|can|could|would|did|do|does|is|are|have|has)\b/i.test(h.text);
+  function rememberQuestion(h) {
+    if (h && (h.named.length || h.intent || question(h))) unanswered.set(h.id, h);
+  }
+  function retryReply() {
+    const h = speaking && speaking.audioAt === null && speaking.origin;
+    if (!h || h.retried || (heardLast && heardLast.id === h.id) || unanswered.has(h.id)) return;
+    rememberQuestion(Object.assign({}, h, { retried: true }));
+  }
+  function nextQuestion() {
+    const current = heardLast;
+    if (current && current.named.length) return;
+    for (const [id, h] of unanswered) {
+      if (Date.now() - h.at > 20000 || !(Session.playerById(id) || {}).alive) {
+        unanswered.delete(id);
+        continue;
+      }
+      if (current && !h.named.length && question(current)) continue;
+      unanswered.delete(id);
+      rememberQuestion(current);
+      heardLast = h;
+      thread = null;
+      break;
+    }
+  }
+
   function onHeard(m) {
     const p = humanSpeaker(m);
     if (!p) return;
@@ -1405,6 +1443,7 @@ const AIDirector = (() => {
       finishTurn(speaking.id);
       thread = null;
       if (mine && !heardLast) heardLast = Object.assign({}, origin, { at: Date.now() });
+      else if (!mine) rememberQuestion(origin);
     }
     interrupt(p.id, m.text);
     const s = Session.state;
@@ -1422,8 +1461,9 @@ const AIDirector = (() => {
        all. A name of somebody gone is a name, not a question to them —
        the dead do not answer from the grave. */
     const named = [];
+    const audience = listeners(p.id, s).map(b => b.id);
     for (const b of bots) {
-      if (!(Session.playerById(b.id) || {}).alive) continue;
+      if (!audience.includes(b.id)) continue;
       if (mentions(m.text, b.name)) {
         named.push(b.id);
         const st = state.get(b.id);
@@ -1433,9 +1473,17 @@ const AIDirector = (() => {
     /* Held until the room goes quiet, so a sentence transcribed in three
        pieces is answered once, as the whole sentence. */
     {
-      const same = heardLast && heardLast.id === p.id && Date.now() - heardLast.at < 8000;
+      if (heardLast && heardLast.id !== p.id) {
+        rememberQuestion(heardLast);
+        heardLast = null;
+      }
+      if (!heardLast) heardLast = unanswered.get(p.id);
+      unanswered.delete(p.id);
+      const same = heardLast && Date.now() - heardLast.at < 8000
+        && audience.length === heardLast.audience.length && audience.every(id => heardLast.audience.includes(id));
+      named.sort((a, b) => Number(calledBy(m.text, nameOf(b))) - Number(calledBy(m.text, nameOf(a))));
       heardLast = {
-        id: p.id, name: p.name, at: Date.now(),
+        id: p.id, name: p.name, at: Date.now(), audience,
         text: ((same ? heardLast.text + ' ' : '') + m.text).slice(-400),
         named: same ? [...new Set(heardLast.named.concat(named))] : named,
         intent: same ? heardLast.intent : null,
@@ -1464,41 +1512,37 @@ const AIDirector = (() => {
     return now - Math.max(l.t, l.until || 0) < ECHO_RECENT_MS;
   }
   function unEcho(text) {
-    const w = wordsOf(text);
-    if (w.length < 3 || !isEcho(text)) return text;
-    const now = Date.now(), said = new Set();
-    for (let i = lines.length - 1; i >= 0 && now - lines[i].t < ECHO_MS; i--) {
-      const l = lines[i];
-      if (isEchoLine(l, now)) wordsOf(l.text).forEach(x => said.add(x));
-    }
-    const rest = String(text).split(/\s+/).filter(tok => {
-      const k = wordsOf(tok)[0];
-      return k && !said.has(k);
-    });
-    return wordsOf(rest.join(' ')).length >= 3 ? rest.join(' ') : null;
-  }
-  function isEcho(text) {
-    const w = wordsOf(text);
-    if (w.length < 2) return false;
+    // Only subtract an ordered phrase. Shared vocabulary alone would
+    // erase "I was NOT in the kitchen" after "I was in the kitchen".
+    const tokens = Array.from(String(text || '').matchAll(/[a-z\u00c0-\u024f']{2,}/gi));
+    if (tokens.length < 2) return text;
+    const words = tokens.map(m => m[0].toLowerCase());
     const now = Date.now();
     for (let i = lines.length - 1; i >= 0 && now - lines[i].t < ECHO_MS; i--) {
       const l = lines[i];
       if (!isEchoLine(l, now)) continue;
-      const saidWords = wordsOf(l.text);
-      /* Short interim echoes used to slip through until the recognizer
-         produced three words. Only match an exact phrase in the current
-         turn here, so ordinary short replies to older lines still count. */
-      if (w.length < 3) {
-        if (speaking && l.who === speaking.id && l.t >= speaking.since
-            && saidWords.some((_, i) => w.every((word, k) => saidWords[i + k] === word))) return true;
-        continue;
+      // A two-word answer is only echo during the original turn.
+      if (words.length === 2 && !(speaking && l.who === speaking.id && l.t >= speaking.since)) continue;
+      const said = wordsOf(l.text);
+      // Longest common contiguous phrase, keeping just one row of lengths.
+      const lengths = new Uint16Array(said.length + 1);
+      let best = 0, end = 0;
+      for (let j = 0; j < words.length; j++) {
+        for (let k = said.length; k > 0; k--) {
+          lengths[k] = words[j] === said[k-1] ? lengths[k-1] + 1 : 0;
+          if (lengths[k] > best) { best = lengths[k]; end = j; }
+        }
       }
-      const said = new Set(saidWords);
-      let hit = 0;
-      for (const x of w) if (said.has(x)) hit++;
-      if (hit / w.length >= 0.7) return true;
+      if (best === words.length) return null;
+      if (best < 3 || best < words.length * 0.7) continue;
+      const before = text.slice(0, tokens[end-best+1].index);
+      const after = text.slice(tokens[end].index + tokens[end][0].length);
+      const rest = (before + ' ' + after).trim();
+      // A single changed word can reverse the meaning of the whole line.
+      if (wordsOf(rest).length === 1 && !bots.some(b => mentions(rest,b.name))) return text;
+      return rest;
     }
-    return false;
+    return text;
   }
 
   /* More than one person talking to each other: usually leave a longer
@@ -1707,6 +1751,9 @@ const AIDirector = (() => {
     const chat = !!(o && o.chat);
     if (!active || (!chat && id !== AI.CLAUDIA && botSpeechBlocked(Session.state, id))) return false;
     if (id === AI.CLAUDIA && typeof Voice !== 'undefined' && Voice.reading) return false;
+    // A dropped voice socket is removed by AI. Reopen it on demand so
+    // this request queues behind its settings instead of vanishing.
+    if (id !== AI.CLAUDIA && !AI.agent(id)) renew(id);
     speaking = { id, since: Date.now(), audioAt: null, overlap: null, chat,
       after: after || null, firm: !!firm, onText: onText || null, to: null, ally: false };
     if (id !== AI.CLAUDIA) lastBotTurn = Date.now();
@@ -1998,7 +2045,7 @@ const AIDirector = (() => {
     const h = heardLast;
     if (!h || h.intent || h.allied === h.text || quiet < turnGap(h) || s.phase === 'night') return;
     h.allied = h.text;
-    const near = listeners(h.id, s);
+    const near = audienceNow(h, s);
     if (!near.length) return;
     const named = near.find(b => h.named.indexOf(b.id) >= 0) || null;
     const said = '"' + h.text + '"';
@@ -2286,6 +2333,7 @@ const AIDirector = (() => {
       return;
     }
 
+    if (!speaking && (!f || f.done || f.all)) nextQuestion();
     // the open table: one AI at a time, in the gaps people leave
     if (f && !f.done && f.all) {
       // answers whoever spoke, chains on, and otherwise joins the argument itself
@@ -2313,7 +2361,7 @@ const AIDirector = (() => {
     }
     // everywhere else — the hill, the castle by day, breakfast — the
     // AIs talk back when they are talked to
-    if (s.phase === 'tasks') { intents(s, quiet); if (sayQueued(quiet)) return; }
+    if (s.phase === 'tasks') { intents(s, quiet); if (!heardLast && sayQueued(quiet)) return; }
     chatTick(s, quiet);
   }
 
@@ -2437,6 +2485,7 @@ const AIDirector = (() => {
     if (speaking && speaking.id !== AI.CLAUDIA && !writing) {
       const f = Session.state && Session.state.floor;
       if (speaking.firm && f) asked.delete('floor:' + f.playerId + ':' + f.endsAt);
+      retryReply();
       speaking.after = null;
       AI.hush(speaking.id, true);
       finishTurn(speaking.id);
@@ -2470,7 +2519,7 @@ const AIDirector = (() => {
     allianceIntent(s, quiet);
     // one AI just spoke to another by name: that one answers before anybody chips in
     if (pendingAI && !heardLast && !(thread && thread.waiting)) { thread = null; return answerAI(s, quiet); }
-    if (thread && !thread.waiting) return followUp(s, quiet);
+    if (thread && !thread.waiting && !heardLast) return followUp(s, quiet);
     const h = heardLast;
     if (!h) {
       if (s.floor && s.floor.all) return openTurn(s, quiet);
@@ -2485,13 +2534,13 @@ const AIDirector = (() => {
     const cutIn = waiting && canCutIn(quiet);
     if (waiting && !cutIn) return;
     heardLast = null;
-    const b = soloBot || replier(h, s);
+    const b = replier(h, s);
     if (!b) return;
     /* A person who spoke to the room gets an answer. This used to skip
        every other remark that did not name an AI, which is a room that
        ignores you half the time. Only two people talking to each other
        are left to it, now and then. */
-    if (!soloBot && !cutIn && !h.named.length && among) {
+    if (!soloBot && !cutIn && !h.named.length && among && !question(h)) {
       leaveRoomUntil = Date.now() + ROOM_TURN_GAP;
       return;
     }
@@ -2499,16 +2548,16 @@ const AIDirector = (() => {
     const st = state.get(b.id);
     st.with = h.id;
     st.addressed = 0;
-    const pool = soloBot ? [] : listeners(h.id, s).filter(x => x.id !== b.id);
+    const pool = soloBot ? [] : audienceNow(h, s).filter(x => x.id !== b.id);
     const n = pool.length;
     // Occasionally one other voice joins; then the humans get the room back.
     let left = 0;
     const intent = h.intent && h.intent.bot === b.id ? h.intent.cue : null;
     if (!soloBot && !cutIn && !intent && n >= 1 && Math.random() < 0.35) left++;
     thread = { origin: h, said: [], left, waiting: b.id, nextAt: 0, used: new Set([b.id]) };
-    if (intent) { speak(b.id, intent); return; }
-    if (speak(b.id, chatCue(b, h, s) + (cutIn
-      ? ' Briefly cut in with one relevant point, naturally and confidently. One short sentence; do not ask permission to speak.' : ''))) speaking.origin = h;
+    const cue = intent || chatCue(b, h, s) + (cutIn
+      ? ' Briefly cut in with one relevant point, naturally and confidently. One short sentence; do not ask permission to speak.' : '');
+    if (speak(b.id, cue)) speaking.origin = h;
   }
 
   function noteHold(id) {
@@ -2619,15 +2668,17 @@ const AIDirector = (() => {
     });
   }
 
+  function audienceNow(h, s) {
+    if (!(Session.playerById(h.id) || {}).alive) return [];
+    return listeners(h.id, s).filter(b => h.audience.includes(b.id));
+  }
+
   function replier(h, s) {
     const now = Date.now();
-    const mine = bots.filter(b => (Session.playerById(b.id) || {}).alive);
-    const meant = h.intent && mine.find(b => b.id === h.intent.bot);
+    const living = audienceNow(h, s);
+    const meant = h.intent && living.find(b => b.id === h.intent.bot);
     if (meant) return meant;
-    const named = mine.filter(b => h.named.indexOf(b.id) >= 0);
-    if (named.length) return named[0];
-    if (s.phase === 'night' && !listeners(h.id, s).length) return null;
-    const living = listeners(h.id, s);
+    if (h.named.length) return living.find(b => b.id === h.named[0]) || null;
     if (!living.length) return null;
     const others = s.players.filter(p => !p.bot && p.alive && p.id !== h.id && inEarshot(h.id, p.id));
     /* Talking to a person, by name: theirs to answer. Spoken to — "Bo,
@@ -2677,7 +2728,7 @@ const AIDirector = (() => {
     if (!t.left || !t.said.length) { thread = null; return; }
     if (Date.now() < t.nextAt) return;
     if (quiet < QUIET_BEFORE_BOT) { thread = null; return; } // a person is talking: let them
-    const pool = listeners(t.origin.id, s).filter(b => !t.used.has(b.id));
+    const pool = audienceNow(t.origin, s).filter(b => !t.used.has(b.id));
     if (!pool.length) { thread = null; return; }
     pool.sort((a, b) => state.get(a.id).last - state.get(b.id).last);
     const b = Math.random() < 0.6 ? pool[0] : pool[Math.floor(Math.random() * pool.length)];
@@ -2832,7 +2883,7 @@ const AIDirector = (() => {
     if (!h || h.acted === h.text || quiet < turnGap(h)
         || typeof CastleBots === 'undefined' || !CastleBots.running || !CastleBots.company) return;
     h.acted = h.text;
-    const near = listeners(h.id, s);
+    const near = audienceNow(h, s);
     if (!near.length) return;
     const named = near.find(b => h.named.indexOf(b.id) >= 0) || null;
     const said = '"' + h.text + '"';
@@ -3433,6 +3484,7 @@ const AIDirector = (() => {
         else { AI.hush(speaking.id, true); speaking = null; }
       }
       heardLast = null;
+      unanswered.clear();
       thread = null;
       asks.clear();
       queued.clear();

@@ -6,6 +6,9 @@ const { test, eq, ok } = H;
 class Vector3 {
   constructor(x = 0, y = 0, z = 0) { this.set(x, y, z); }
   set(x, y, z) { Object.assign(this, { x, y, z }); return this; }
+  setY(y) { this.y = y; return this; }
+  lengthSq() { return this.x ** 2 + this.y ** 2 + this.z ** 2; }
+  normalize() { return this.multiplyScalar(1 / Math.sqrt(this.lengthSq())); }
   copy(v) { return this.set(v.x, v.y, v.z); }
   clone() { return new Vector3(this.x, this.y, this.z); }
   add(v) { this.x += v.x; this.y += v.y; this.z += v.z; return this; }
@@ -19,6 +22,7 @@ class Vector3 {
 class Node {
   constructor() {
     this.position = new Vector3(); this.rotation = new Vector3();
+    this.scale = new Vector3(1, 1, 1);
     this.children = []; this.userData = {}; this.visible = true; this.fov = 64;
   }
   add(child) { if (child.parent) child.parent.remove(child); this.children.push(child); child.parent = this; }
@@ -41,7 +45,7 @@ function fresh(players) {
     EstateMaterials: { fabric() {}, figureLOD() {} },
     Figure: {
       build: () => new Node(), paletteFor: () => 'green',
-      setSpeaking() {}, setLocomotion() {}, setSeated() {}, update() {}, lookAt() {},
+      leaveChair() {}, setSpeaking() {}, setLocomotion() {}, setSeated() {}, update() {}, lookAt() {},
       dispose(f) { if (f.parent) f.parent.remove(f); f.userData.disposed = true; },
     },
     Nametag: { make: () => new Node(), show(tag) { tag.visible = true; }, hide(tag) { tag.visible = false; }, setLit() {} },
@@ -108,6 +112,44 @@ test('the frame also removes eliminations when no network event is delivered', (
   f.session.state.players[1].alive = false;
   stage.update(0);
   eq(stage.figureOf('other'), null);
+  stage.dispose();
+});
+
+test('breakfast guests clear every chair and the table on both sides, then sit and tuck in', () => {
+  const { BreakfastScene } = H.load(['js/scenes/breakfast.js'], { THREE: { Vector3 }, CastleScene: class {} });
+  const breakfast = new BreakfastScene();
+  const players = Array.from({ length: 8 }, (_, seat) => ({ id: String(seat), seat, alive: true }));
+  const { ctx } = fresh(players);
+  // Use the unfurnished stage and stand-ins for the eight chair meshes.
+  const stage = breakfast.stage = ctx.Stage.build({ room: 'hall', players });
+  stage.seats.forEach((s, i) => {
+    const side = i % 2 ? 1 : -1, z = -1.35 + Math.floor(i / 2) * 1.2;
+    s.home.set(side * 1.18, 0, z);
+    s.face = new Vector3(0, 0, z);
+    s.chair = new Node();
+    s.chair.position.set(side * 1.23, 0, z);
+  });
+  for (const seat of stage.seats) {
+    const f = stage.figureOf(seat.id);
+    let pulls = 0;
+    stage.walkPath(seat.id, breakfast._route(seat.id), {
+      sit: true, pullChair: true, onPull: () => pulls++, speed: 1.6,
+    });
+    for (let tick = 0; tick < 500 && f.userData.walk; tick++) {
+      stage.update(1 / 30);
+      if (!f.userData.walk || f.userData.walk.sitting) continue;
+      const { x, z } = f.position;
+      ok(Math.abs(x) > 0.94 || z > 4.35, 'clear the table');
+      for (const s of stage.seats) {
+        const p = s.chair.position;
+        ok(Math.abs(x - p.x) > 0.44 || Math.abs(z - p.z) > 0.5, 'clear chair ' + s.id);
+      }
+    }
+    eq(pulls, 1);
+    eq(f.userData.walk, null);
+    eq(f.position.distanceTo(seat.home), 0);
+    eq(Math.abs(seat.chair.position.x), 1.23);
+  }
   stage.dispose();
 });
 

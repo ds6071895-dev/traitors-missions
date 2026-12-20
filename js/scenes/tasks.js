@@ -337,7 +337,7 @@ class TasksScene {
 
   _name(id) {
     const p = Session.playerById(id);
-    return p ? (p.local ? 'you' : p.name) : 'somebody';
+    return p ? (p.local ? 'You' : p.name) : 'somebody';
   }
 
   _icon(j) {

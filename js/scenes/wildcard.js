@@ -20,7 +20,7 @@
 ------------------------------------------------------------------ */
 const Wildcard = (() => {
 
-  const nm = (p) => (!p ? 'somebody' : p.local ? 'you' : p.name);
+  const nm = (p) => (!p ? 'somebody' : p.local ? 'You' : p.name);
   const NM = (p) => (!p ? '' : p.local ? 'YOU' : p.name.toUpperCase());
 
   function ranked(counts) {

@@ -34,6 +34,8 @@ const Sky = (() => {
   const look = Object.assign({}, DEFAULT_LOOK);
 
   const skyUniforms = {
+    uTime: {value:0},
+    uCloudLight: {value:1},
     uZenith:  { value: new THREE.Color(PALETTE.zenith) },
     uMiddle:  { value: new THREE.Color(PALETTE.middle) },
     uHorizon: { value: new THREE.Color(PALETTE.horizon) },
@@ -330,10 +332,14 @@ const Sky = (() => {
     if (sunSprite) { Engine.disposeObject(sunSprite); sunSprite = null; }
     group = new THREE.Group();
 
+    const estate = look.id.startsWith('estate-');
+    skyUniforms.uCloudLight.value = look.id === 'estate-night' ? .14 : 1;
+    const sky = estate ? 'uniform float uTime, uCloudLight;\n' + Highlands.noise +
+      SKY_FRAG.replace('gl_FragColor =', Highlands.clouds + 'gl_FragColor =') : SKY_FRAG;
     dome = new THREE.Mesh(
       new THREE.SphereGeometry(1, 48, 32),
       new THREE.ShaderMaterial({
-        uniforms: skyUniforms, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG,
+        uniforms: skyUniforms, vertexShader: SKY_VERT, fragmentShader: sky,
         side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
       })
     );
@@ -350,20 +356,25 @@ const Sky = (() => {
     sunSprite.renderOrder = -999;
     scene.add(sunSprite);
 
-    farRing = buildFarRidge(rng, 7600, -40, 900, look.ridgeA, look.ridgeB);
-    midRing = buildPeaks(rng, 4600, 950, 30, {
-      haze: look.peakHaze, rock: look.peakRock, grass: look.peakGrass,
-    });
-    nearRing = buildPeaks(rng, 2500, 520, 24, {
-      hMin: 150, hMax: 380, haze: look.nearHaze, rock: look.nearRock, grass: look.nearGrass,
-    });
-    clouds  = buildClouds(rng, 30);
+    if (estate) {
+      // The estate has its own world-space mountains and continuous cloud cover.
+      farRing = midRing = nearRing = clouds = null;
+    } else {
+      farRing = buildFarRidge(rng, 7600, -40, 900, look.ridgeA, look.ridgeB);
+      midRing = buildPeaks(rng, 4600, 950, 30, {
+        haze: look.peakHaze, rock: look.peakRock, grass: look.peakGrass,
+      });
+      nearRing = buildPeaks(rng, 2500, 520, 24, {
+        hMin: 150, hMax: 380, haze: look.nearHaze, rock: look.nearRock, grass: look.nearGrass,
+      });
+      clouds  = buildClouds(rng, 30);
+      group.add(farRing, midRing, nearRing, clouds);
+    }
     // A mission where you shoot birds cannot also have birds you are not
     // allowed to shoot, so it asks for a sky without them.
     birdSys = opts.birds === false ? null : buildBirds(rng, 14);
     stars = look.starCount > 0 ? buildStars(rng, look.starCount) : null;
 
-    group.add(farRing, midRing, nearRing, clouds);
     if (birdSys) group.add(birdSys.mesh);
     if (stars) group.add(stars);
     scene.add(group);
@@ -388,11 +399,14 @@ const Sky = (() => {
   function update(dt, camPos, t) {
     // parallax: the far ring barely moves, so it reads as genuinely distant
     group.position.set(camPos.x, 0, camPos.z);
-    farRing.position.set(-camPos.x * 0.06, 0, -camPos.z * 0.06);
-    midRing.position.set(-camPos.x * 0.12, 0, -camPos.z * 0.12);
-    nearRing.position.set(-camPos.x * 0.20, 0, -camPos.z * 0.20);
-    clouds.position.x = (t * 3.5) % 600 - camPos.x * 0.55;
-    clouds.position.z = -camPos.z * 0.55;
+    skyUniforms.uTime.value = t || 0;
+    if (farRing) {
+      farRing.position.set(-camPos.x * 0.06, 0, -camPos.z * 0.06);
+      midRing.position.set(-camPos.x * 0.12, 0, -camPos.z * 0.12);
+      nearRing.position.set(-camPos.x * 0.20, 0, -camPos.z * 0.20);
+      clouds.position.x = (t * 3.5) % 600 - camPos.x * 0.55;
+      clouds.position.z = -camPos.z * 0.55;
+    }
     dome.position.copy(camPos);
     dome.scale.setScalar(1);
     sunSprite.position.copy(camPos).addScaledVector(SUN_DIR, 9000);
