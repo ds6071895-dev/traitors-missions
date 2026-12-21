@@ -95,7 +95,7 @@ const AI = (() => {
      Traitors' chat. The bridge drops that turn's audio. */
   const ask = (id, text, o) => {
     const a = agents.get(id); if (a) a.speaking = true;
-    send({ op: 'ask', id, text, muted: !!(o && o.muted), brief: a?.buildBrief?.(!!o?.chat),
+    send({ op: 'ask', id, text, muted: !!(o && o.muted), brief: a?.buildBrief?.(!!o?.chat, o?.reply),
            secret: String(a?.secret?.() || '') });
   };
   const tool = (id, callId, name, content) => send({ op: 'tool', id, callId, name, content: String(content) });

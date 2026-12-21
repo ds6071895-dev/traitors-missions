@@ -36,7 +36,7 @@ function world(opts = {}) {
   const AI = {
     CLAUDIA: 'claudia-id', available: true, ready: true,
     agent: () => ({}), spawn() {}, prompt(id, build) { prompts.push({ id, build, get text() { return build(false); } }); }, listen() {}, say() {}, tool() {},
-    ask(id, text, o) { asked.push({ id, text, brief: prompts.findLast(p => p.id === id)?.build(!!o?.chat), at: now, muted: !!(o && o.muted) }); speaking.add(id); },
+    ask(id, text, o) { asked.push({ id, text, brief: prompts.findLast(p => p.id === id)?.build(!!o?.chat, o?.reply), at: now, muted: !!(o && o.muted) }); speaking.add(id); },
     hush(id) { speaking.delete(id); },
     speaking: (id) => speaking.has(id),
     on(evt, fn) {
@@ -167,7 +167,10 @@ test('personalities invite human interaction and Traitors are coached to plant g
   ok(traitor, 'the seeded cast has a Traitor bot');
   W.say('p1', traitor.name + ', do you believe Bo?');
   W.step(2);
-  ok(/plant one believable seed of doubt/.test(W.asked[0].text), 'the actual table turn reinforces the strategy');
+  const reply = W.asked[0];
+  ok(/They mentioned Bo/.test(reply.text) && /Answer their latest question first/.test(reply.text));
+  ok(!/seed of doubt|plant seeds|Prime suspect|Most dangerous Faithful|YOUR PLAN RIGHT NOW/.test(reply.text + reply.brief),
+    'a direct question takes priority over planting a suspicion');
 });
 
 test('a remark to the room gets an answer, from one of them, after a breath', () => {
@@ -650,6 +653,159 @@ test('a remark to another person by name is left to them', () => {
   eq(W.asked.length, 0, 'nobody butts in on Ana and Bo');
 });
 
+test('a follow-up stays with the listener when someone else is the subject', () => {
+  for (const chance of [0.01, 0.99]) {
+    const W = world({ random: [chance] });
+    W.say('p1', 'Isla, where were you?');
+    W.step(1);
+    W.reply('i', 'I was in the library.');
+    W.step(2);
+    eq(W.asked.length, 1, 'no random second voice in a direct exchange');
+    W.say('p1', 'Did you see Morag there?');
+    W.step(1);
+    eq(W.asked[1].id, 'i');
+    ok(W.asked[1].text.includes('They mentioned Morag. Keep speaking to Ana.'));
+    ok(W.asked[1].brief.includes('You replied: I was in the library.'));
+    W.reply('i', 'No. Why do you ask about Morag?');
+    W.step(2);
+    eq(W.asked.length, 2, 'a question about Morag does not invite Morag to answer');
+    W.say('p1', 'Morag, what did you see?');
+    W.step(1);
+    W.reply('m', 'A handover.');
+    W.say('p1', 'Where?');
+    W.step(1);
+    eq(W.asked.map(a => a.id), ['i', 'i', 'm', 'm'], 'the new addressee keeps the conversation');
+  }
+});
+
+test('interrupting a reply keeps the listener without saving a partial answer', () => {
+  const W = world();
+  W.say('p1', 'Isla, did you see the letter?');
+  W.step(1);
+  W.emit('speaking', { id: 'i' });
+  W.emit('text', { id: 'i', text: 'I was just about to' });
+  W.step(2.5);
+  for (const text of ['Wait', 'Wait a moment', 'Wait a moment, I meant the other letter.']) {
+    W.emit('hearing', { id: 'p1', text });
+    W.step(0.8);
+  }
+  ok(!W.speaking.has('i'));
+  W.say('p1', 'Wait a moment, I meant the other letter.');
+  W.step(1);
+  eq(W.asked.map(a => a.id), ['i', 'i']);
+  ok(!W.asked[1].brief.includes('You replied: I was just about to'));
+});
+
+test('ordinary words that sound like names do not become conversation topics', () => {
+  const W = world();
+  W.say('p1', 'Fergus, have you visited the isle before?');
+  W.step(1);
+  eq(W.asked[0].id, 'f');
+  ok(!W.asked[0].text.includes('They mentioned Isla'));
+});
+
+test('resolve the listener from the completed question, even without punctuation', () => {
+  for (const words of [
+    ['What do you think of Morag,', 'Isla?'],
+    ['Isla what do you think of Morag'],
+    ['Hey Islay, did you see Fergus?'],
+    ['Morag,', 'sorry, Isla, what did you see?'],
+    ['Where were you Isla?'],
+  ]) {
+    const W = world();
+    for (const part of words) W.say('p1', part);
+    W.step(1.5);
+    eq(W.asked.map(a => a.id), ['i'], words.join(' '));
+  }
+});
+
+test('naming a suspect does not invite them to answer for a human or the room', () => {
+  const W = world({ phase: 'table' });
+  W.ctx.Session.state.floor = { all: true, done: false, ready: [] };
+  W.say('p1', 'Bo, did you see Morag in the kitchen?');
+  W.step(1.5);
+  eq(W.asked.length, 0);
+  W.say('p1', 'Has anyone seen Morag?');
+  W.step(1.5);
+  eq(W.asked.length, 1);
+  ok(W.asked[0].id !== 'm');
+});
+
+test('an answer beginning with a name is not a request to speak', () => {
+  const W = world();
+  W.say('p1', 'Isla, who else was there?');
+  W.step(1);
+  W.reply('i', 'Fergus. He was in the hall.');
+  W.step(2);
+  eq(W.asked.map(a => a.id), ['i']);
+});
+
+test('an explicit group question releases the last speaker', () => {
+  const W = world({ random: [0.99] });
+  W.say('p1', 'Isla, can we talk?');
+  W.step(1);
+  W.reply('i', 'Of course.');
+  W.say('p1', 'Has anybody seen Fergus today?');
+  W.step(1);
+  ok(!['i', 'f'].includes(W.asked[1].id), 'a new observer takes the group question');
+});
+
+test('the exact pair remembers a relevant answer after unrelated chatter scrolls by', () => {
+  const W = world({ random: [0.99] });
+  for (const [ask, answer] of [
+    ['Isla, where did you find the letter?', 'Behind the green chair.'],
+    ['Did you finish the job?', 'Yes.'],
+    ['How are you feeling?', 'A bit nervous.'],
+    ['What happened next?', 'I went outside.'],
+  ]) {
+    W.say('p1', ask);
+    W.step(1.5);
+    eq(W.asked.at(-1).id, 'i');
+    W.reply('i', answer);
+  }
+  for (let i = 0; i < 20; i++) W.emit('text', { id: 's', text: 'An unrelated observation ' + i });
+  W.say('p1', 'Isla, back to the letter, where exactly?');
+  W.step(1.5);
+  const brief = W.asked.at(-1).brief;
+  ok(brief.includes('You replied: Behind the green chair.'));
+  ok(brief.includes('You replied: I went outside.'));
+  ok(brief.length <= 10400);
+  W.reply('i', 'Right at the back.');
+  W.say('p2', 'Isla, what was that?');
+  W.step(1.5);
+  ok(!W.asked.at(-1).brief.includes('green chair'), 'a different person cannot retrieve the exchange');
+  W.reply('i', 'Nothing much.');
+  W.say('p1', 'Fergus, what about the letter?');
+  W.step(1.5);
+  ok(!W.asked.at(-1).brief.includes('green chair'), 'another bot has its own memory');
+});
+
+test('a question for a distant player is not redirected to a passer-by', () => {
+  const W = world({ phase: 'tasks' });
+  const N = W.ctx.CastleNet;
+  N.start('d0');
+  N.publish('p1', 0, 10, 0);
+  N.publish('i', 1, 10, 0);
+  for (const id of ['p2', 'm', 'f', 's']) N.publish(id, 0, -22, 0);
+  W.say('p1', 'Fergus, did you see Isla?');
+  W.step(2);
+  eq(W.asked.length, 0);
+  W.say('p1', 'Isla, were you there?');
+  W.step(1);
+  eq(W.asked.map(a => a.id), ['i']);
+});
+
+test('questions do not create endorsements and mixed opinions stay separate', () => {
+  const W = world();
+  kill(W, 'i', 'traitor');
+  kill(W, 'f', 'traitor');
+  W.say('p1', 'Do you trust Fergus?');
+  W.say('p1', 'I trust Isla but Fergus is lying.');
+  const read = W.prompts.find(p => p.id === 'm').text;
+  ok(!/stood up for Fergus/.test(read));
+  ok(/stood up for Isla/.test(read));
+});
+
 test('a name inside another word is not a name', () => {
   const W = world();
   const m = W.ctx.AIDirector.mentions;
@@ -933,7 +1089,9 @@ test('a long game trims the oldest talk, never the facts or the newest lines', (
   W.step(2);
   const p = W.asked.findLast(a => a.id === 'f').brief;
   ok(p.length <= 10400, 'bounded brief: ' + p.length);
-  ok(/YOUR PLAN RIGHT NOW/.test(p) && /YOUR READ ON THE OTHERS/.test(p), 'the read and the plan survive');
+  ok(/THE RECORD, DAY BY DAY/.test(p) && /WHAT YOU SAW/.test(p), 'facts and observations survive');
+  const strategy = latest(W, 'f');
+  ok(/YOUR PLAN RIGHT NOW/.test(strategy) && /YOUR READ ON THE OTHERS/.test(strategy), 'strategy is available for the next independent turn');
   ok(/the very latest thing I said/.test(p), 'and so does the newest line');
 });
 
@@ -1697,8 +1855,8 @@ test('a line an AI has not started saying gives way to a question put to it', ()
   const answer = W.asked[W.asked.length - 1];
   eq(answer.id, 'f', 'Fergus answers');
   ok(/where were you last night\?/.test(answer.text), 'the question itself');
-  ok(/answer it first/.test(answer.text), 'and is told to answer it rather than change the subject');
-  ok(answer.text.lastIndexOf('where were you last night') > answer.text.indexOf('background'), 'what was said comes after the plan');
+  ok(/Answer their latest question first/.test(answer.text), 'and is told to answer it rather than change the subject');
+  ok(!/YOUR PLAN RIGHT NOW|Prime suspect/.test(answer.brief + answer.text), 'no competing agenda');
 });
 
 test('a remark about somebody else is answered; only one said to them is left to them', () => {

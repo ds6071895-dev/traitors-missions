@@ -199,7 +199,7 @@ function fakeDeepgram() {
       eq(st.agent.speak.provider.model, 'aura-2-thalia-en', 'its own voice');
       eq(st.agent.think.prompt, 'You are Morag.');
       eq(st.agent.think.functions[0].name, 'vote_banish', 'with its tools');
-      eq(st.agent.think.provider.model, 'gpt-4.1-mini', 'thinking with the model that can hold a whole game');
+      eq(st.agent.think.provider.model, 'gpt-6-luna', 'thinking with the model that can hold a whole game');
     });
 
     await atest('a model the account cannot use falls back to the small one, without an error', async () => {
@@ -210,7 +210,7 @@ function fakeDeepgram() {
       await until(() => fromHost.some(m => m.op === 'ready' && m.id === OTHER));
       dg.seen.smallOnly = false;
       const tried = dg.seen.settings.slice(settingsBefore).map(x => x.agent.think.provider.model);
-      eq(tried, ['gpt-4.1-mini', 'gpt-4o-mini'], 'tried the big one, then the small one');
+      eq(tried, ['gpt-6-luna', 'gpt-4o-mini'], 'tried the big one, then the small one');
       ok(!fromHost.some(m => m.id === OTHER && (m.op === 'error' || m.op === 'closed')), 'the host never hears about it');
       A.Party.ai({ op: 'close', id: OTHER });
       await until(() => fromHost.some(m => m.op === 'closed' && m.id === OTHER) || true);
@@ -416,7 +416,7 @@ function fakeDeepgram() {
       A.Party.ai({ op: 'seat', id: i, name: 'Isla', voice: 'aura-2-helena-en' });
       await until(() => [f, i].every(id => fromHost.some(m => m.op === 'ready' && m.id === id)));
       const st = dg.seen.settings.at(-1);
-      eq(st.agent.think.provider.model, 'gpt-4.1-mini');
+      eq(st.agent.think.provider, { type: 'open_ai', model: 'gpt-6-luna', reasoning_mode: 'none' });
       eq(st.flags.history, false); eq(st.settings, undefined);
       ok(/FAITHFUL PLAYBOOK/.test(st.agent.think.prompt) && /TRAITOR PLAYBOOK/.test(st.agent.think.prompt), 'the shared playbook');
       ok(st.agent.think.prompt.length < 25000, 'inside the managed prompt limit');
@@ -491,7 +491,7 @@ function fakeDeepgram() {
       A.Party.ai({ op: 'seat', id: i, name: 'Isla' });
       await until(() => fromHost.slice(start).some(m => m.op === 'ready' && m.id === i));
       dg.seen.smallOnly = false;
-      eq(dg.seen.settings.slice(settings).map(x => x.agent.think.provider.model), ['gpt-4.1-mini', 'gpt-4o-mini']);
+      eq(dg.seen.settings.slice(settings).map(x => x.agent.think.provider.model), ['gpt-6-luna', 'gpt-4o-mini']);
       A.Party.ai({ op: 'close', id: i });
     });
 
@@ -511,7 +511,7 @@ function fakeDeepgram() {
       host.ai({ op: 'ask', id: f, text: 'Speak' });
       await until(() => events.some(m => m.op === 'done' && m.audio && m.id === f));
       dg.seen.pcmOnly = false;
-      eq(dg.seen.settings.slice(settings).map(x => x.agent.think.provider.model), ['gpt-4.1-mini', 'gpt-4o-mini']);
+      eq(dg.seen.settings.slice(settings).map(x => x.agent.think.provider.model), ['gpt-6-luna', 'gpt-4o-mini']);
       eq(dg.seen.injected.slice(sent).map(m => m.content), [
         'Play Fergus.\nPrivate\nChoose', 'Play Fergus.\nPrivate\nChoose', 'Play Isla.\n\nHello', 'Play Fergus.\n\nSpeak']);
       eq(events.filter(m => m.op === 'done').map(m => m.audio), [false, false, true]);

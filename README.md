@@ -78,13 +78,16 @@ because a job that takes you somewhere quiet is a job that might get you killed.
 In the lobby, enter one **Deepgram** key, fill the empty chairs and optionally
 enable **AI Claudia**. The server can also read `DEEPGRAM_API_KEY`.
 
-- **Talking to contestants.** Say a name to get that contestant's attention.
+- **Talking to contestants.** Ask “Isla, did you see Morag?” and Isla answers.
+  Follow up with “Where?” or “What about Fergus?” and she keeps the conversation
+  for 45 seconds after her last reply, while she can still hear you. Address
+  someone else or ask the room (“Has anyone seen Fergus?”) to switch.
   The microphone lights up when it detects your voice. A private caption shows
   what Deepgram recognised or warns you when recognition fails. During the day,
   only contestants **within earshot** can reply.
 - **Taking turns.** One director plays all the contestants, each with their own
-  voice and personality. One contestant answers you and at most one more can
-  follow up. Speaking again cuts off side conversations. If a direct reply
+  voice and personality. A direct question gets one answer. A remark to the
+  room can get a second voice. Speaking again cuts off side conversations. If a direct reply
   stalls or arrives without audio, the game retries it once.
 - **Playing the game.** AI players do their jobs, deliver letters, vote and
   meet in the turret. A Traitor carrying poison looks for a moment alone with
@@ -106,7 +109,10 @@ enable **AI Claudia**. The server can also read `DEEPGRAM_API_KEY`.
   is over"* ends one out loud.
 - **What they know.** The host creates a short brief for the current speaker
   from their role, observations, alliances, suspicions, public votes and recent
-  conversation. Typed Traitor messages stay out of spoken prompts. Two bots
+  conversation. Direct replies omit the strategic plan and suspect rankings.
+  Each contestant keeps up to 24 completed exchanges per person during the game,
+  using the latest two and up to one relevant older exchange for follow-ups.
+  Turret conversations stay out of this memory. Typed Traitor messages stay out of spoken prompts. Two bots
   can question each other by name, and you can overhear them as you pass.
 - **AI Claudia** reads every one of her lines in a British Deepgram voice — the room's
   lines and the ones only you may hear — and decides when a discussion is over. Each
@@ -115,7 +121,9 @@ enable **AI Claudia**. The server can also read `DEEPGRAM_API_KEY`.
   fallback for a line the server could not read (no key, or Deepgram refused it).
 - **How it works.** The room server keeps the key in memory. One Deepgram Voice
   Agent switches voices for all contestants. The default is Deepgram-managed
-  `gpt-4.1-mini`. The director retries once with `gpt-4o-mini` if setup
+  [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
+  (`gpt-6-luna`) with reasoning disabled for function calls.
+  The director retries once with `gpt-4o-mini` if setup
   fails or Deepgram reports `FAILED_TO_THINK` before any speech, text
   or tool calls. The server accepts `DEEPGRAM_THINK_MODEL` and
   `DEEPGRAM_THINK_FALLBACK` overrides.

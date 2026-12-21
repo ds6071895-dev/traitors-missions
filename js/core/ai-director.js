@@ -73,6 +73,8 @@ const AIDirector = (() => {
   let lastBotHeard = 0;              // Date.now() an AI's voice was last coming out of the speakers
   let nextBreakAt = 0;
   let judgeAsk = null;               // { at, verdict }
+  const conversations = new Map();  // humanId -> last contestant to answer them aloud
+  const exchanges = new Map();      // botId -> humanId -> recent completed exchanges
   const unanswered = new Map();     // at most one outstanding question per person
   let heardLast = null;              // { id, name, text, at, named } — a person's words nobody has answered yet
   const asked = new Set();           // one-shot cue keys
@@ -181,6 +183,8 @@ const AIDirector = (() => {
     judgeAsk = null;
     heardLast = null;
     unanswered.clear();
+    conversations.clear();
+    exchanges.clear();
     for (const b of bots) {
       state.set(b.id, { spoken: 0, last: 0, said: 0, pending: new Map(), turnKey: null });
       if (AI.speaking(b.id)) AI.hush(b.id, true);
@@ -236,6 +240,10 @@ const AIDirector = (() => {
           return;
         }
         speaking.audioAt = lastBotHeard = Date.now();
+        // If the human interrupts mid-answer, the reply is incomplete but
+        // we still know who they are challenging.
+        const listener = speaking.origin?.id || speaking.listener;
+        if (listener) conversations.set(listener, { id: m.id, at: speaking.audioAt });
       }
     }));
     offs.push(AI.on('tool', onTool));
@@ -629,10 +637,12 @@ const AIDirector = (() => {
     const s = Session.state;
     if (!s || !Session.playerById(who)) return;
     const targetPlayer = addressee && addressee !== who ? Session.playerById(addressee) : null;
-    for (const sentence of String(text).split(/(?<=[.!?])\s+/)) {
-      const isQ = /\?["”']?\s*$/.test(sentence);
+    // Questions are not endorsements. Opposing clauses can describe
+    // different players, e.g. "I trust Isla but Fergus is lying".
+    for (const sentence of String(text).split(/(?<=[.!?])\s+|\s+(?:but|whereas)\s+/i)) {
+      if (/\?["”']?\s*$/.test(sentence)) continue;
       const askingOpinion = ASK_OPINION.test(sentence);
-      const allNamed = s.players.filter(p => p.id !== who && mentions(sentence, p.name));
+      const allNamed = [...new Set(spokenNames(sentence, who).filter(hit => !hit.ambiguous).map(hit => hit.player))];
       let about = [];
       if (allNamed.length) {
         const core = allNamed.filter(p => !isVocativeOnly(sentence, p.name));
@@ -643,10 +653,10 @@ const AIDirector = (() => {
       }
       if (!about.length) continue;
       const kind = DISTRUST_WORDS.test(sentence) ? 'accuse' : DEFEND_WORDS.test(sentence) ? 'defend'
-        : (!askingOpinion && (ACCUSE_WORDS.test(sentence) || (!isQ && PLAN_WORDS.test(sentence)))) ? 'accuse' : null;
+        : (!askingOpinion && (ACCUSE_WORDS.test(sentence) || PLAN_WORDS.test(sentence))) ? 'accuse' : null;
       if (kind) for (const p of about) stances.push({ day: s.day, who, about: p.id, kind, ears: ears || null });
       // "I'm voting Bo": the one name, said as a plan (not a question like "who are you voting for?")
-      if (!isQ && !askingOpinion && about.length === 1 && PLAN_WORDS.test(sentence) && about[0].alive) {
+      if (!askingOpinion && about.length === 1 && PLAN_WORDS.test(sentence) && about[0].alive) {
         plans.set(who, { target: about[0].id, day: s.day });
       }
     }
@@ -867,7 +877,7 @@ const AIDirector = (() => {
      fits at the end. */
   const BRIEF_BUDGET = 7600;
   const TALK_BUDGET = 2600;
-  function promptFor(b, chat = false) {
+  function promptFor(b, chat = false, reply = null) {
     const s = Session.state, v = Session.privateView(b.id) || {};
     const traitor = v.role === 'traitor';
     const me = Session.playerById(b.id);
@@ -879,7 +889,8 @@ const AIDirector = (() => {
     const jobs = (v.jobs || []).filter(j => !j.done)
       .map(j => typeof Chores !== 'undefined' ? Chores.describe(j, nameOf) : '').filter(Boolean);
     const role = traitor
-      ? 'SECRET: You are a TRAITOR — play the TRAITOR PLAYBOOK: blend in, and actively plant seeds of doubt using real events. '
+      ? 'SECRET: You are a TRAITOR. ' + (reply ? 'Keep your cover while answering naturally. '
+          : 'Play the TRAITOR PLAYBOOK: blend in, and actively plant seeds of doubt using real events. ')
         + (partners.length ? 'Your fellow Traitor' + (partners.length > 1 ? 's: ' : ': ') + partners.join(' and ') + '. Protect them without being obvious. '
           : lostPartners(b.id) ? 'Your fellow Traitor ' + lostPartners(b.id) + ' is gone: you are the only Traitor left. ' : 'You are the only Traitor. ')
         + 'Whatever is written in the secret Traitors\' chat stays there: never say it, quote it or hint at it out loud.'
@@ -899,19 +910,20 @@ const AIDirector = (() => {
     const parts = [
       'Day ' + (s.day + 1) + ', ' + phaseWords(s) + '. ' + dealtWords(s) + ' Gone players are out: never speak to them.',
       'You are ' + b.name + '. YOUR PERSONALITY: ' + PERSONALITIES[(me ? me.seat : bots.indexOf(b)) % PERSONALITIES.length]
-        + ' Listen, and sometimes ask them a short question.',
+        + (reply ? '' : ' Listen, and sometimes ask them a short question.'),
       role,
       dead ? 'You are OUT of the game now: stay quiet unless spoken to, and answer kindly.' : '',
       twist || '',
       rules,
       'WHAT EVERYBODY KNOWS:\n' + cut(publicPicture(), 1100),
-      'STRATEGY — YOUR PLAN RIGHT NOW:\n' + cut(planFor(b, v, traitor) || '(play it by ear)', 1100),
-      'YOUR READ ON THE OTHERS (higher = more suspicious; give these reasons aloud):\n' + cut(readText(b.id, traitor), 900),
+      !reply && 'STRATEGY — YOUR PLAN RIGHT NOW:\n' + cut(planFor(b, v, traitor) || '(play it by ear)', 1100),
+      !reply && 'YOUR READ ON THE OTHERS (higher = more suspicious):\n' + cut(readText(b.id, traitor), 900),
+      reply && conversationText(b.id, reply),
       'YOUR ALLIANCES (private between you and them):\n' + cut(alliancesText(b.id, traitor), 500, true),
       'YOUR WORD (who you have stood up for — you are held to it):\n' + cut(claimsText(b.id), 300, true),
-      'THE RECORD, DAY BY DAY (bring these up by day number):\n' + cut(recordText(b.id) || '(the first day)', 900, true),
+      'THE RECORD, DAY BY DAY:\n' + cut(recordText(b.id) || '(the first day)', 900, true),
       'LATELY:\n' + cut(chronicle.slice(-8).join('\n') || '(nothing yet)', 700, true),
-      'WHAT YOU SAW WITH YOUR OWN EYES:\n' + cut(notesFor(v), 700, true),
+      'WHAT YOU SAW WITH YOUR OWN EYES:\n' + cut(notesFor(v), reply ? 1200 : 700, true),
       'WHAT PEOPLE TOLD YOU IN PRIVATE (check it against what they say in public):\n' + cut(memoriesText(b.id), 500, true),
       jobs.length && s.phase === 'tasks' ? 'Your jobs still to do: ' + cut(jobs.join('; '), 240) + '.' : '',
     ].filter(Boolean).join('\n');
@@ -938,7 +950,7 @@ const AIDirector = (() => {
 
   function register(b) {
     if (!AI.agent(b.id)) AI.spawn({ id: b.id, name: b.name, voice: b.voice || 'aura-2-thalia-en', functions: BOT_FUNCTIONS });
-    AI.prompt(b.id, chat => promptFor(b, chat), () => secretOf(b));
+    AI.prompt(b.id, (chat, reply) => promptFor(b, chat, reply), () => secretOf(b));
   }
 
   /* The last guard: a line that speaks to somebody who is gone, or asks
@@ -1283,7 +1295,7 @@ const AIDirector = (() => {
   // conversation that took place behind a closed door.
   const question = h => /\?|^(?:who|what|where|when|why|how|can|could|would|did|do|does|is|are|have|has)\b/i.test(h.text);
   function rememberQuestion(h) {
-    if (h && (h.named.length || h.intent || question(h))) unanswered.set(h.id, h);
+    if (h && !h.away && (h.named.length || h.intent || question(h))) unanswered.set(h.id, h);
   }
   function retryReply(silent = false) {
     const h = speaking && (silent || speaking.audioAt === null) && speaking.origin;
@@ -1341,19 +1353,7 @@ const AIDirector = (() => {
     const solo = !turret ? oneOnOneBot(p.id, s) : null;
     note(p.id, p.name, m.text, turret ? 'turret' : 'room', turret ? null : earsOf(p.id), solo ? solo.id : null);
     if (turret) readOrder(p, m.text);
-    /* Somebody said an AI's name: that AI is next, if it may speak at
-       all. A name of somebody gone is a name, not a question to them —
-       the dead do not answer from the grave. */
-    const named = [];
     const audience = listeners(p.id, s).map(b => b.id);
-    for (const b of bots) {
-      if (!audience.includes(b.id)) continue;
-      if (mentions(m.text, b.name)) {
-        named.push(b.id);
-        const st = state.get(b.id);
-        if (st) st.addressed = Date.now();
-      }
-    }
     /* Held until the room goes quiet, so a sentence transcribed in three
        pieces is answered once, as the whole sentence. */
     {
@@ -1365,12 +1365,18 @@ const AIDirector = (() => {
       unanswered.delete(p.id);
       const same = heardLast && Date.now() - heardLast.at < 8000
         && audience.length === heardLast.audience.length && audience.every(id => heardLast.audience.includes(id));
-      named.sort((a, b) => Number(calledBy(m.text, nameOf(b))) - Number(calledBy(m.text, nameOf(a))));
+      // Resolve the whole utterance, including a correction or a name at the
+      // end of a second fragment. A person being discussed is not being called.
+      const text = ((same ? heardLast.text + ' ' : '') + m.text).slice(-800);
+      const hits = spokenNames(text, p.id);
+      const target = addressedPlayer(text, hits);
+      const subjects = [...new Set(hits.filter(hit => !hit.ambiguous).map(hit => hit.player.id))];
+      const away = !!target && !audience.includes(target.id);
+      const named = target && !away ? [target.id] : [];
+      if (target || groupCall(text)) conversations.delete(p.id);
       heardLast = {
-        id: p.id, name: p.name, at: Date.now(), audience,
-        text: ((same ? heardLast.text + ' ' : '') + m.text).slice(-400),
-        named: same ? [...new Set(heardLast.named.concat(named))] : named,
-        intent: same ? heardLast.intent : null,
+        id: p.id, name: p.name, at: Date.now(), audience, text, named, away, subjects,
+        intent: same && (!target || target.id === heardLast.intent?.bot) ? heardLast.intent : null,
         final: !!m.final,
         ended: 0,
       };
@@ -1442,6 +1448,7 @@ const AIDirector = (() => {
      "Vari", "Catriona" as "Katrina" — so an exact match missed exactly
      the people most likely to be spoken to. */
   const SOUNDS_LIKE = {
+    __proto__: null,
     mhairi: ['vari', 'vary', 'varie', 'vahri', 'varri', 'mhari', 'mari', 'marie'],
     catriona: ['katrina', 'catrina', 'katriona', 'caitriona', 'katrine'],
     elspeth: ['elsbeth', 'elspet', 'elsbet'],
@@ -1579,6 +1586,7 @@ const AIDirector = (() => {
     const st = state.get(b.id);
     const addressee = (turn && (turn.to || (turn.origin && turn.origin.id))) || (st && st.with) || null;
     note(b.id, b.name, m.text, turret ? 'turret' : 'room', turret ? null : earsOf(b.id), addressee);
+    if (turn?.origin) turn.answer = ((turn.answer || '') + ' ' + m.text).trim().slice(-500);
     if (thread?.from === b.id) thread.text = (thread.text + ' ' + m.text).trim().slice(-400);
     spokeTo(b, m.text, s);
     /* Captions follow the voice: by day a line from across the house is
@@ -1594,6 +1602,9 @@ const AIDirector = (() => {
         retryReply(true);
         thread = null;
         pendingAI = null;
+      }
+      if (m.audio !== false && speaking.origin && !speaking.carry && !speaking.chat) {
+        rememberExchange(speaking);
       }
       const secs = (Date.now() - speaking.since) / 1000;
       if (typeof Moderator !== 'undefined') Moderator.credit(m.id, Math.min(secs, 30));
@@ -1648,14 +1659,14 @@ const AIDirector = (() => {
     // A dropped voice socket is removed by AI. Reopen it on demand so
     // this request queues behind its settings instead of vanishing.
     if (id !== AI.CLAUDIA && !AI.agent(id)) register(bots.find(b => b.id === id));
-    speaking = { id, since: Date.now(), audioAt: null, overlap: null, chat,
+    speaking = { id, since: Date.now(), audioAt: null, overlap: null, chat, listener: o?.listener,
       after: after || null, firm: !!firm, onText: onText || null, to: null, ally: false };
     if (id !== AI.CLAUDIA) lastBotTurn = Date.now();
     const self = id === AI.CLAUDIA ? null : Session.playerById(id);
     AI.ask(id, factsNow(Session.state) + '\n'
       + (self ? 'You are ' + self.name + '. ' : '')
       + (self && !chat ? aloudTag(id) : '') + cue,
-      chat ? { muted: true, chat: true } : undefined);
+      chat ? { muted: true, chat: true } : o);
     return true;
   }
   const GIVES_AWAY = [
@@ -1709,21 +1720,44 @@ const AIDirector = (() => {
      were there" — and that one answers next, as a person would. A few
      exchanges at most, then the people get the room back; a person
      speaking ends it at once. */
-  /* Spoken to, not merely mentioned: "Isla, where were you?", "what do
-     you think, Isla?", or any question with their name in it. "I agree
-     with Fergus" is not Fergus's turn. */
-  function addresses(text, name) {
-    if (!mentions(text, name)) return false;
-    const n = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return /\?/.test(text) || new RegExp('(?:^|[.!?]\\s*)' + n + '\\b', 'i').test(text)
-      || new RegExp(',\\s*' + n + '\\s*[.!?]', 'i').test(text);
+  // A roster name or known transcription alias can identify a listener.
+  // Keep common words such as "isle" out of topic and suspicion tracking.
+  function spokenNames(text, speaker) {
+    const hits = [];
+    const players = Session.state.players;
+    for (const p of players) {
+      if (p.id === speaker || !p.name) continue;
+      const aliases = (SOUNDS_LIKE[p.name.toLowerCase()] || [])
+        .filter(alias => !players.some(other => other.name.toLowerCase() === alias));
+      const literal = p.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp('(?<![\\p{L}\\d])(?:' + [literal, ...aliases].join('|') + ')(?![\\p{L}\\d])', 'giu');
+      for (const match of text.matchAll(re)) {
+        const ambiguous = match[0].toLowerCase() !== p.name.toLowerCase() && /^(?:isle|vary|strewn)$/i.test(match[0]);
+        hits.push({ player: p, at: match.index, end: match.index + match[0].length, ambiguous });
+      }
+    }
+    return hits.sort((a, b) => a.at - b.at);
   }
-  function calledBy(text, name) {
-    if (!mentions(text, name)) return false;
-    const n = String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp('(?:^|[.!?]\\s*)(?:hey\\s+|oi\\s+)?' + n + '\\s*[,?!]', 'i').test(text)
-      || new RegExp(',\\s*' + n + '\\s*[.!?]*\\s*$', 'i').test(text);
+
+  // "Isla, what about Fergus?" and "What about Fergus, Isla?" both go
+  // to Isla. Accept a clear request even if recognition lost the comma.
+  function addressedPlayer(text, hits) {
+    let target = null;
+    for (const hit of hits) {
+      const before = text.slice(0, hit.at).trimEnd();
+      const after = text.slice(hit.end).trimStart();
+      const call = !before || /[.!?,:]$|\b(?:hey|hi|hello|oi|thanks|sorry|actually|listen|look|okay|ok|please)$/i.test(before);
+      const request = /^(?:you|your|where|what|why|when|how|who|can|could|would|will|did|do|are|have|tell|come|follow|wait|want|let's)\b/i.test(after);
+      const trailing = /\b(?:where were you|what do you (?:think|reckon)|what about you|can you hear me|follow me|come with me)$/i.test(before);
+      if ((call && (!after || /^[,!?:.]/.test(after) || request)) || (trailing && /^[.!?]*$/.test(after))) {
+        target = hit.player;
+      }
+    }
+    return target;
   }
+
+  const groupCall = text => /^(?:(?:hey|so|well|okay|ok)[, ]+)?(?:(?:has|does|did|can|could|is|would)\s+)?(?:anyone|anybody|everyone|everybody|you all|you lot|guys|folks)\b/i.test(text);
+
   function hears(listenerId, speakerId, s) {
     const p = Session.playerById(listenerId);
     if (!p || !p.alive) return false;
@@ -1738,11 +1772,10 @@ const AIDirector = (() => {
       return;
     }
     const meant = turn && turn.to ? bots.find(x => x.id === turn.to) : null;
-    // the first name said is usually the one spoken to: "Isla, where were you?"
-    const at = (o) => { const i = String(text).toLowerCase().indexOf(o.name.toLowerCase()); return i < 0 ? 1e9 : i; };
-    const to = meant || bots.filter(o => o.id !== b.id && addresses(text, o.name) && hears(o.id, b.id, s))
-      .sort((x, y) => at(x) - at(y))[0];
-    if (!to || !hears(to.id, b.id, s)) return;
+    // A short answer like "Fergus. He was in the hall." is not a hand-off.
+    if (turn.origin && !/[?]|\b(?:you|your|tell|explain|answer)\b/i.test(text)) return;
+    const to = meant || addressedPlayer(text, spokenNames(text, b.id));
+    if (!to || !isBot(to.id) || !hears(to.id, b.id, s)) return;
     pendingAI = { from: b.id, to: to.id, text: String(text).slice(0, 400), at: Date.now(), ally: !!(turn && turn.ally), turn };
   }
 
@@ -1923,7 +1956,7 @@ const AIDirector = (() => {
 
   function allianceIntent(s, quiet) {
     const h = heardLast;
-    if (!h || h.intent || h.allied === h.text || quiet < turnGap(h) || s.phase === 'night') return;
+    if (!h || h.away || h.intent || h.allied === h.text || quiet < turnGap(h) || s.phase === 'night') return;
     h.allied = h.text;
     const near = audienceNow(h, s);
     if (!near.length) return;
@@ -1955,7 +1988,7 @@ const AIDirector = (() => {
     // to whoever was named, or whoever they were already talking with
     const toPerson = !named && s.players.some(p => p.id !== h.id && !p.bot && mentions(h.text, p.name));
     if (toPerson) return;
-    const partner = near.find(b => { const st = state.get(b.id); return st.with === h.id && Date.now() - st.last < 45000; });
+    const partner = partnerFor(h, near);
     const b = named || asker || partner
       || (s.phase === 'tasks' && typeof CastleNet !== 'undefined' ? nearest(near, h.id, 8) : near.length === 1 ? near[0] : null);
     if (!b) return;
@@ -2261,11 +2294,9 @@ const AIDirector = (() => {
     if (!b) return false;
     asked.add(key);
     heardLast = null;
-    const ok = speak(b.id, 'Right now: ' + phaseWords(s) + '. ' + h.name + ' has the floor, and just asked you to your face: "' + h.text + '". '
+    return replyTo(b, h, 'Right now: ' + phaseWords(s) + '. ' + h.name + ' has the floor, and just asked you to your face: "' + h.text + '". '
       + 'Answer their question directly and honestly-sounding, in one or two short sentences, then stop — it is still their turn to speak.'
       + ' Respond to what they actually asked; do not make a speech of your own.');
-    if (ok) speaking.origin = h;
-    return ok;
   }
 
   /* What the others said at this fire, for an AI about to speak by it:
@@ -2410,11 +2441,16 @@ const AIDirector = (() => {
     }
     if (Date.now() - h.at > 20000) { heardLast = null; return; }
     const soloBot = oneOnOneBot(h.id, s);
-    const among = !soloBot && !h.named.length && humansTalkingTogether(h.id);
+    const audience = audienceNow(h, s);
+    const partner = partnerFor(h, audience);
+    const among = !soloBot && !partner && !h.named.length && humansTalkingTogether(h.id);
     if (quiet < turnGap(h, among)) return;
     heardLast = null;
-    const b = replier(h, s);
-    if (!b) return;
+    const b = replier(h, audience, partner);
+    if (!b) {
+      if (h.away) leaveRoomUntil = Date.now() + ROOM_TURN_GAP;
+      return;
+    }
     // Give two people space unless someone asks a question or requests an action.
     if (among && !h.intent && !question(h)) {
       leaveRoomUntil = Date.now() + ROOM_TURN_GAP;
@@ -2423,12 +2459,11 @@ const AIDirector = (() => {
     if (soloBot && s.phase === 'tasks') engageIfClose(b.id, h.id, s);
     const st = state.get(b.id);
     st.with = h.id;
-    st.addressed = 0;
     const intent = h.intent && h.intent.bot === b.id ? h.intent.cue : null;
-    thread = !soloBot && !intent && audienceNow(h, s).length > 1 && Math.random() < 0.35
+    thread = !soloBot && !intent && !partner && !h.named.length && audience.length > 1 && Math.random() < 0.35
       ? { origin: h, from: b.id, text: '', nextAt: 0 } : null;
     const cue = intent || chatCue(b, h, s);
-    if (speak(b.id, cue)) speaking.origin = h;
+    replyTo(b, h, cue);
   }
 
   function noteHold(id) {
@@ -2536,45 +2571,77 @@ const AIDirector = (() => {
     return listeners(h.id, s).filter(b => h.audience.includes(b.id));
   }
 
-  function replier(h, s) {
-    const now = Date.now();
-    const living = audienceNow(h, s);
-    const meant = h.intent && living.find(b => b.id === h.intent.bot);
-    if (meant) return meant;
+  function replyTo(b, h, cue) {
+    if (!speak(b.id, cue, null, false, null, { reply: h })) return false;
+    speaking.origin = h;
+    return true;
+  }
+
+  // Keep the two sides together even when the room transcript scrolls past.
+  // Only a finished voice reply counts. Never carry turret talk into daylight.
+  function rememberExchange(turn) {
+    const h = turn.origin;
+    if (!inEarshot(turn.id, h.id)) return;
+    conversations.set(h.id, { id: turn.id, at: Date.now() });
+    if (!turn.answer || Session.state.phase === 'night') return;
+    if (!exchanges.has(turn.id)) exchanges.set(turn.id, new Map());
+    const byPerson = exchanges.get(turn.id);
+    const history = byPerson.get(h.id) || [];
+    history.push({ day: Session.state.day + 1, question: h.text, answer: turn.answer });
+    if (history.length > 24) history.shift();
+    byPerson.set(h.id, history);
+  }
+
+  function conversationText(botId, h) {
+    const history = exchanges.get(botId)?.get(h.id);
+    if (!history?.length) return '';
+    // Always include the last two exchanges. Retrieve an earlier one if
+    // the person returns to a particular name, room, joke or promise.
+    const terms = new Set(wordsOf(h.text).filter(w => w.length >= 4 && w !== nameOf(botId).toLowerCase()
+      && !/^(what|when|where|that|this|with|your|were|have|about|said|think|there|remember|again)$/.test(w)));
+    let related = null, best = 0;
+    for (const item of history.slice(0, -2)) {
+      const words = new Set(wordsOf(item.question + ' ' + item.answer));
+      let score = 0;
+      for (const term of terms) if (words.has(term)) score++;
+      if (score && score >= best) { best = score; related = item; }
+    }
+    const recent = history.slice(-2);
+    if (related) recent.unshift(related);
+    return 'YOUR EXCHANGES WITH ' + h.name + ' (earlier dialogue, not verified events):\n'
+      + recent.map(x => 'Day ' + x.day + ', ' + h.name + ': ' + x.question.slice(0, 230)
+        + '\nYou replied: ' + x.answer.slice(0, 230)).join('\n');
+  }
+
+  function partnerFor(h, living) {
+    const last = conversations.get(h.id);
+    if (!last || Date.now() - last.at > 45000 || groupCall(h.text)) return null;
+    return living.find(b => b.id === last.id);
+  }
+
+  function replier(h, living, partner) {
+    if (h.away) return null;
     if (h.named.length) return living.find(b => b.id === h.named[0]) || null;
-    if (!living.length) return null;
-    const others = s.players.filter(p => !p.bot && p.alive && p.id !== h.id && inEarshot(h.id, p.id));
-    /* Talking to a person, by name: theirs to answer. Spoken to — "Bo,
-       come here", "what do you think, Bo?" — not merely named: "I think
-       Bo did it" is said to whoever is listening, and used to be met
-       with silence from every AI in the room. */
-    if (others.some(p => calledBy(h.text, p.name)) && s.phase !== 'table' && s.phase !== 'finale') return null;
-    // whoever this person was just talking with keeps the thread
-    const partner = living.find(b => { const st = state.get(b.id); return st.with === h.id && now - st.last < 45000; });
-    if (partner && Math.random() < 0.7) return partner;
-    const pool = living.slice().sort((a, b) => state.get(a.id).last - state.get(b.id).last);
-    return Math.random() < 0.6 ? pool[0] : pool[Math.floor(Math.random() * pool.length)];
+    if (partner) return partner;
+    // Ask an observer when the room is asked about somebody.
+    const observers = living.filter(b => !h.subjects.includes(b.id));
+    const pool = observers.length ? observers : living;
+    return pool.sort((a, b) => state.get(a.id).last - state.get(b.id).last)[0];
   }
 
   function chatCue(b, h, s) {
     const where = s.phase === 'tasks' ? castleWhere(b, h)
       : s.phase === 'night' ? 'It is night. You are in the turret, meeting in secret with your fellow Traitor, where nobody else can hear.'
       : 'Right now: ' + phaseWords(s) + '.';
-    const toYou = h.named.indexOf(b.id) >= 0;
+    const toYou = h.named.includes(b.id) || partnerFor(h, [b]);
     const solo = oneOnOneBot(h.id, s) === b;
-    // A direct answer takes priority over strategy and prepared remarks.
-    const v = Session.privateView(b.id);
-    const debate = s.phase === 'table' || s.phase === 'finale' || s.phase === 'breakfast';
-    const background = debate
-      ? ' [Your game, as background — use it only where it fits your answer: ' + focusFor(b)
-        + (v?.role === 'traitor' ? ' If it fits, plant one believable seed of doubt from a real event.' : ' Test what they say against the record.') + ']'
-      : '';
-    const line = where + background + ' ' + h.name + ' just said' + (toYou || solo ? ' to you' : '') + ': "' + h.text + '". ';
-    return line + (solo ? 'You are in a 1-on-1 conversation ' + (s.phase === 'night' ? 'in the turret ' : '') + 'with ' + h.name + '. ' : '')
-      + 'If they asked something, answer it first, plainly; otherwise react to their actual point — do not change the subject. '
-      + (debate
-        ? 'One or two short sentences: use what you remember (the votes, who was banished, what you saw), press for a specific answer, or build on or knock down their theory.'
-        : 'One short sentence, like a person would — be playful when it fits, and sometimes ask a genuine question back.')
+    const subjects = h.subjects.filter(id => id !== b.id).map(nameOf);
+    return where + ' ' + h.name + ' just said' + (toYou || solo ? ' to you' : '') + ': ' + JSON.stringify(h.text) + '. '
+      + (solo ? 'You are in a 1-on-1 conversation ' + (s.phase === 'night' ? 'in the turret ' : '') + 'with ' + h.name + '. ' : '')
+      + (subjects.length ? 'They mentioned ' + subjects.join(', ') + '. Keep speaking to ' + h.name + '. ' : '')
+      + 'Answer their latest question first or respond to their specific point. Use your last exchange to interpret follow-ups. '
+      + 'Stick to what you saw, heard or did. Treat claims as claims. If unsure, say so. '
+      + 'One or two short sentences. Use a name only to answer the question or explain a relevant observation. Stay with this speaker.'
       + (s.phase === 'night' ? turretOrderCue(liveTurretOrder(), b.id) : '');
   }
 
@@ -2584,7 +2651,8 @@ const AIDirector = (() => {
     if (Date.now() < t.nextAt) return;
     thread = null;
     if (!t.text || quiet < QUIET_BEFORE_BOT) return;
-    const pool = audienceNow(t.origin, s).filter(b => b.id !== t.from && hears(b.id, t.from, s));
+    const pool = audienceNow(t.origin, s).filter(b => b.id !== t.from && hears(b.id, t.from, s)
+      && !t.origin.subjects.includes(b.id));
     if (!pool.length) return;
     const b = pool.sort((a, b) => state.get(a.id).last - state.get(b.id).last)[0];
     const so = nameOf(t.from) + ' answered: "' + t.text + '"';
@@ -2639,7 +2707,7 @@ const AIDirector = (() => {
       return speak(b.id, 'You have taken a break between jobs and walked over to ' + h.name + ' in ' + where + '. '
         + 'Ask them, in one short casual sentence, whether you can have a quick word in private — somewhere with a door you can shut — because there is something you want to tell them. '
         + 'Do not say what it is yet, and stop there so they can answer.'
-        + (v.role === 'traitor' ? ' Secret Traitor goal: once you are alone you will plant a seed of doubt about a Faithful. Sound like a worried Faithful.' : ''), null, false, onSpoken);
+        + (v.role === 'traitor' ? ' Secret Traitor goal: once you are alone you will plant a seed of doubt about a Faithful. Sound like a worried Faithful.' : ''), null, false, onSpoken, { listener: humanId });
     }
     // somebody it trusts and is not yet allied with: sometimes, an offer
     const offer = !pactOf(botId, humanId) && alliesOf(botId).length < 2 && willAlly(botId, humanId).agree && Math.random() < 0.3;
@@ -2654,7 +2722,7 @@ const AIDirector = (() => {
       + (offer ? ' Then ask them if they fancy teaming up — comparing notes and voting together.' : '')
       + (v.role === 'traitor' ? ' Secret Traitor goal: use a real detail to plant a subtle seed of doubt about another Faithful, as a question rather than proof.' : '')
       + (v.poison && v.poison.mine && !v.poison.used && (v.partners || []).indexOf(humanId) < 0
-        ? ' Secret carrier goal: keep them chatting while you get close enough to slip the poison. Sound friendly and ordinary; never mention the poison, the plan, or your role.' : ''), null, false, onSpoken);
+        ? ' Secret carrier goal: keep them chatting while you get close enough to slip the poison. Sound friendly and ordinary; never mention the poison, the plan, or your role.' : ''), null, false, onSpoken, { listener: humanId });
   }
 
   const isBot = (id) => bots.some(b => b.id === id);
@@ -2705,7 +2773,8 @@ const AIDirector = (() => {
     }
     const c = typeof CastleBots !== 'undefined' && CastleBots.company ? CastleBots.company(b.id) : null;
     if (c && c.kind === 'follow' && c.with === h.id) return 'You are walking round the castle with ' + h.name + ', who asked you to come along.';
-    return 'You are walking round the castle doing your jobs.';
+    const room = typeof CastleNet !== 'undefined' && CastleNet.get(b.id)?.room;
+    return 'You are walking round the castle doing your jobs.' + (room ? ' You are in ' + roomWords(room) + '.' : '');
   }
 
   function nearest(list, id, within) {
@@ -2730,7 +2799,7 @@ const AIDirector = (() => {
 
   function intents(s, quiet) {
     const h = heardLast;
-    if (!h || h.acted === h.text || quiet < turnGap(h)
+    if (!h || h.away || h.acted === h.text || quiet < turnGap(h)
         || typeof CastleBots === 'undefined' || !CastleBots.running || !CastleBots.company) return;
     h.acted = h.text;
     const near = audienceNow(h, s);
@@ -2870,9 +2939,6 @@ const AIDirector = (() => {
     const now = Date.now();
     const living = bots.filter(b => (Session.playerById(b.id) || {}).alive);
     if (!living.length) return null;
-    // whoever was just named goes first
-    const named = living.find(b => { const st = state.get(b.id); return st.addressed && now - st.addressed < 8000; });
-    if (named) { state.get(named.id).addressed = 0; return named; }
     const ready = living.filter(b => now - state.get(b.id).last > BOT_COOLDOWN * 1000
                                       && (s.floor.ready || []).indexOf(b.id) < 0);
     if (!ready.length) return null;
@@ -3334,6 +3400,7 @@ const AIDirector = (() => {
       }
       heardLast = null;
       unanswered.clear();
+      conversations.clear();
       thread = null;
       asks.clear();
       queued.clear();
