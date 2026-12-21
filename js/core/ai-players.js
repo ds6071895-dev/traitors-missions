@@ -8,16 +8,13 @@
    look and a voice of its own and woken straight away, so the lobby can
    say "ready" before anybody presses start.
 
-   The free credit is finite, so the panel says what a night costs
-   before it is spent: every AI voice bills while it is open, a little
-   over seven cents a minute, and transcribing the people in the room
-   costs well under a cent a minute each.
+   One shared agent voices the contestants. Live Claudia adds one more.
 ------------------------------------------------------------------ */
 const AIPlayers = (() => {
 
   const MAX_TOTAL = 8;
   const AGENT_PER_MIN = 0.075;       // Deepgram Voice Agent, all in
-  const EARS_PER_MIN = 0.0077;       // streaming transcription
+  const EARS_PER_MIN = 0.0061;       // Nova-3 streaming with name hints
   const NIGHT_MINUTES = 45;
 
   const FIRST = ['Morag', 'Ainsley', 'Struan', 'Isla', 'Fergus', 'Catriona', 'Hamish',
@@ -58,15 +55,6 @@ const AIPlayers = (() => {
     return { id: AI.newId(), name, look, voice, ready: false, status: 'waking' };
   }
 
-  /* Before the night they only need to sound like themselves: the
-     director gives them the game, their role and everything they know
-     the moment it starts. */
-  function lobbyPrompt(seat) {
-    return 'You are ' + seat.name + ', a contestant waiting in the lobby of a game of The Traitors '
-      + 'in a Scottish castle. Speak only when spoken to, in one or two short, natural sentences, '
-      + 'as a real person on a voice call would. Never say you are an AI.';
-  }
-
   function sync(humans) {
     const room = Math.max(0, MAX_TOTAL - humans);
     const count = Math.min(want, room);
@@ -75,7 +63,7 @@ const AIPlayers = (() => {
     while (seats.length < count) {
       const s = makeSeat(seats.length);
       seats.push(s);
-      AI.spawn({ id: s.id, name: s.name, voice: s.voice, prompt: lobbyPrompt(s),
+      AI.spawn({ id: s.id, name: s.name, voice: s.voice,
                  functions: typeof AIDirector !== 'undefined' ? AIDirector.BOT_FUNCTIONS : [] });
     }
     if (claudia && !AI.agent(AI.CLAUDIA)) {
@@ -130,12 +118,12 @@ const AIPlayers = (() => {
     el('ai-chairs').innerHTML = Array.from({ length: MAX_TOTAL }, (_, i) =>
       '<i class="' + (i < humans ? 'h' : i < humans + ai ? 'a' : '') + '"></i>').join('');
     el('ai-status').className = 'ai-status ' + st;
-    const voices = Math.min(want, room) + (claudia ? 1 : 0);
+    const voices = (ai ? 1 : 0) + (claudia ? 1 : 0);
     const ears = voices ? humans : 0;
     const cost = NIGHT_MINUTES * (voices * AGENT_PER_MIN + ears * EARS_PER_MIN);
     el('ai-cost').textContent = voices
       ? 'About $' + cost.toFixed(2) + ' of Deepgram credit for a ' + NIGHT_MINUTES + '-minute night'
-        + ' (the free $200 covers about ' + Math.max(1, Math.floor(200 / Math.max(cost, 0.01))) + ').'
+        + (claudia ? ', plus Claudia’s scripted lines.' : '.')
       : '';
   }
 
@@ -144,7 +132,7 @@ const AIPlayers = (() => {
     root.innerHTML =
         '<div class="ai-card">'
       + '<div class="ai-head"><span class="ai-spark">✦</span><div><b>AI players</b>'
-      + '<small>Voiced by Deepgram · $200 free credit, no card</small></div></div>'
+      + '<small>One shared Deepgram voice agent for all contestants</small></div></div>'
       + '<div class="ai-key"><span class="ai-key-ico">🔑</span><input id="ai-key" type="password" autocomplete="off" spellcheck="false" '
       + 'placeholder="Paste a Deepgram API key" data-nav><button class="btn primary ai-connect" id="ai-check" data-nav>Connect</button></div>'
       + '<div class="ai-meta"><span class="ai-status" id="ai-status"></span>'

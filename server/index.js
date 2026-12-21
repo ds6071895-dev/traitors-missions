@@ -298,7 +298,7 @@ function createServer({ reconnectMs = 15000, heartbeatMs = 10000, maxRooms = 100
       ? 'opus' : 'pcm';
     if (room.voiceCodec === codec) return;
     room.voiceCodec = codec;
-    for (const p of members) if (p.voiceWs) raw(p.voiceWs, JSON.stringify({ type: 'codec', codec }));
+    for (const p of members) if (p.voiceWs) raw(p.voiceWs, JSON.stringify({ type: 'codec', codec: p.voicePCM ? 'pcm' : codec }));
   }
   /* A tagged frame from a voice socket, or an old bare 960-byte PCM frame. */
   function parseFrame(data) {
@@ -348,7 +348,7 @@ function createServer({ reconnectMs = 15000, heartbeatMs = 10000, maxRooms = 100
       member.voiceWs = ws;
       member.voiceOpus = msg.opus === true;
       if (old && old !== ws) old.close(1000, 'Reconnected');
-      raw(ws, JSON.stringify({ type: 'voiced', id: member.id, codec: member.room.voiceCodec || 'pcm' }));
+      raw(ws, JSON.stringify({ type: 'voiced', id: member.id, codec: member.voicePCM ? 'pcm' : member.room.voiceCodec }));
       negotiate(member.room);
     });
     ws.on('close', () => {
@@ -362,6 +362,12 @@ function createServer({ reconnectMs = 15000, heartbeatMs = 10000, maxRooms = 100
   const ai = createAIBridge(Object.assign({
     relayAudio,
     audioTo,
+    requestPCM(room, id, on = true) {
+      const p = room.members.get(id);
+      if (!p || !!p.voicePCM === on) return;
+      p.voicePCM = on;
+      if (p.voiceWs) raw(p.voiceWs, JSON.stringify({ type: 'codec', codec: on ? 'pcm' : room.voiceCodec }));
+    },
     toHost(room, message) {
       const host = room.members.get(room.hostId);
       if (host) deliver(host, message);

@@ -49,7 +49,7 @@ function fakeDeepgram() {
     res.writeHead(404); res.end();
   });
   const wss = new WebSocketServer({ server });
-  const seen = { agents: [], ears: [], settings: [], injected: [], toolResults: [], audioIn: 0, keepalives: 0, closed: 0 };
+  const seen = { switches: [], finalizes: 0, agents: [], ears: [], settings: [], injected: [], toolResults: [], audioIn: 0, keepalives: 0, closed: 0 };
   wss.on('connection', (ws, req) => {
     const auth = req.headers.authorization;
     if (req.url.startsWith('/v1/agent')) {
@@ -60,11 +60,20 @@ function fakeDeepgram() {
         if (m.type === 'Settings') {
           seen.settings.push(m);
           // an account that may not use the bigger model
-          if (seen.smallOnly && m.agent.think.provider.model !== 'gpt-4o-mini') {
+          if ((seen.smallOnly && m.agent.think.provider.model !== 'gpt-4o-mini')
+              || (seen.rejectLuna && m.agent.think.provider.model === 'gpt-6-luna')) {
             ws.send(JSON.stringify({ type: 'Error', description: 'Unsupported think model', code: 'INVALID_SETTINGS' }));
             return;
           }
           ws.send(JSON.stringify({ type: 'SettingsApplied' }));
+        }
+        if (m.type === 'UpdateSpeak') {
+          const change = { voice: m.speak.provider.model, count: seen.injected.length };
+          seen.switches.push(change);
+          setTimeout(() => {
+            change.beforeAck = seen.injected.length;
+            if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'SpeakUpdated' }));
+          }, 40);
         }
         if (m.type === 'KeepAlive') seen.keepalives++;
         if (m.type === 'InjectAgentMessage' || m.type === 'InjectUserMessage') {
@@ -74,7 +83,7 @@ function fakeDeepgram() {
           ws.send(Buffer.alloc(4800, 1), { binary: true });
           ws.send(JSON.stringify({ type: 'ConversationText', role: 'assistant',
             content: m.message || 'I have a feeling about Bo.' }));
-          if (m.type === 'InjectUserMessage' && /^CHAT/.test(m.content)) {
+          if (m.type === 'InjectUserMessage' && /^CHAT/m.test(m.content)) {
             // a written reply that also makes the turret choice
             ws.send(JSON.stringify({ type: 'FunctionCallRequest', functions: [
               { id: 'call-chat', name: 'turret_choice', arguments: '{"kind":"none"}', client_side: true }] }));
@@ -83,7 +92,7 @@ function fakeDeepgram() {
             ws.send(JSON.stringify({ type: 'FunctionCallRequest', functions: [
               { id: 'call-1', name: 'vote_banish', arguments: '{"name":"Bo"}', client_side: true }] }));
           }
-          if (m.type === 'InjectUserMessage' && /^SLOW/.test(m.content)) {
+          if (m.type === 'InjectUserMessage' && /^SLOW/m.test(m.content)) {
             // a turn still being produced when the host cuts it off
             setTimeout(() => {
               ws.send(JSON.stringify({ type: 'AgentStartedSpeaking' }));
@@ -109,13 +118,21 @@ function fakeDeepgram() {
       seen.ears.push({ auth, url: req.url, ws });
       let pending = false, silence = 0, utterances = 0;
       ws.on('message', (data, binary) => {
-        if (!binary) return;
+        if (!binary) {
+          if (JSON.parse(data).type === 'Finalize' && pending && seen.waitForFlush) {
+            seen.finalizes++;
+            pending = false;
+            ws.send(JSON.stringify({ type: 'Results', is_final: true, from_finalize: true,
+              channel: { alternatives: [{ transcript: 'Fergus, answer me' }] } }));
+          }
+          return;
+        }
         seen.audioIn++;
         if (data.some(byte => byte !== 0)) {
           pending = true; silence = 0;
         } else if (pending) {
           silence += data.length / 48; // milliseconds at 24 kHz PCM16
-          if (silence >= 400) {
+          if (silence >= 400 && !seen.waitForFlush) {
             pending = false;
             ws.send(JSON.stringify({ type: 'Results', is_final: true, speech_final: true,
               channel: { alternatives: [{ transcript: utterances++ ? 'Morag!' : 'I think Morag is lying' }] } }));
@@ -361,6 +378,19 @@ function fakeDeepgram() {
       eq(dg.seen.audioIn, frames, 'padding is bounded, not an endless silent stream');
     });
 
+    await atest('an unfinished utterance is flushed and only the speaker gets the mic receipt', async () => {
+      const a = [], b = [];
+      A.Party.on('speech', m => a.push(m));
+      B.Party.on('speech', m => b.push(m));
+      dg.seen.waitForFlush = true;
+      B.Party.room.sendAudio(new Int16Array(480).fill(1000).buffer);
+      await until(() => b.length && fromHost.some(m => m.op === 'heard' && m.text === 'Fergus, answer me' && m.final));
+      dg.seen.waitForFlush = false;
+      eq(dg.seen.finalizes, 1);
+      eq([b[0].status, b[0].text], ['recognized', 'Fergus, answer me']);
+      eq(a.length, 0);
+    });
+
     await atest('a dropped listener recovers the first word spoken during reconnection', async () => {
       const start = fromHost.length;
       const ear = dg.seen.ears[0];
@@ -371,6 +401,69 @@ function fakeDeepgram() {
       await until(() => fromHost.slice(start).some(m => m.op === 'heard' && m.id === B.Party.selfId()));
       eq(dg.seen.ears[1].url, ear.url, 'same codec and cast names');
       eq(fromHost.slice(start).filter(m => m.op === 'heard').length, 1);
+    });
+
+    const f = '66666666-2222-4333-8444-555555555555', i = '77777777-2222-4333-8444-555555555555';
+    await atest('one director switches voices before speaking and routes frames by seat', async () => {
+      const start = dg.seen.agents.length, heard = [];
+      B.Party.room.onAudio = p => heard.push(Buffer.from(p).subarray(0, 36).toString());
+      A.Party.ai({ op: 'seat', id: f, name: 'Fergus', voice: 'aura-2-zeus-en' });
+      A.Party.ai({ op: 'seat', id: i, name: 'Isla', voice: 'aura-2-helena-en' });
+      await until(() => [f, i].every(id => fromHost.some(m => m.op === 'ready' && m.id === id)));
+      const st = dg.seen.settings.at(-1);
+      eq(st.agent.think.provider.model, 'gpt-6-luna');
+      eq(st.settings.flags.history, false);
+      ok(st.agent.think.prompt.length < 600);
+      A.Party.ai({ op: 'ask', id: f, brief: 'Fergus only', text: 'Who did you see?' });
+      A.Party.ai({ op: 'ask', id: i, brief: 'Isla only', text: 'Were you there?' });
+      await until(() => fromHost.some(m => m.op === 'done' && m.id === i && m.audio));
+      await until(() => heard.length >= 10);
+      eq(heard, [...Array(5).fill(f), ...Array(5).fill(i)]);
+      eq(dg.seen.agents.length, start + 1);
+      const change = dg.seen.switches.at(-1);
+      eq(change.voice, 'aura-2-helena-en');
+      eq(change.beforeAck, change.count, 'no injection until SpeakUpdated');
+      eq(dg.seen.injected.at(-1).content, 'Play Isla.\nIsla only\nWere you there?');
+      A.Party.ai({ op: 'ask', id: f, text: 'Private chat', muted: true });
+      await until(() => fromHost.some(m => m.op === 'done' && m.id === f && m.audio === false));
+      eq(heard.length, 10, 'private text gets no public frames');
+    });
+
+    await atest('a private tool reply stays muted until its final audio finishes', async () => {
+      const start = fromHost.length, heard = [];
+      B.Party.room.onAudio = p => heard.push(Buffer.from(p).subarray(0, 36).toString());
+      A.Party.ai({ op: 'ask', id: f, text: 'CHAT choose', muted: true });
+      A.Party.ai({ op: 'ask', id: i, text: 'Public question' });
+      await until(() => fromHost.slice(start).some(m => m.op === 'tool' && m.id === f));
+      await delay(60);
+      ok(!fromHost.slice(start).some(m => m.op === 'done'), 'the next seat waits for the tool');
+      A.Party.ai({ op: 'tool', id: f, callId: 'call-chat', name: 'turret_choice', content: 'ok' });
+      await until(() => fromHost.slice(start).some(m => m.op === 'done' && m.id === i));
+      ok(fromHost.slice(start).some(m => m.id === f && m.text === 'Nobody tonight, then.'));
+      eq(heard, Array(5).fill(i));
+    });
+
+    await atest('barge-in discards a cancelled tail before switching contestants', async () => {
+      const start = fromHost.length;
+      A.Party.ai({ op: 'ask', id: i, text: 'SLOW reply' });
+      await until(() => fromHost.slice(start).some(m => m.op === 'speaking' && m.id === i));
+      A.Party.ai({ op: 'hush', id: i, on: true });
+      A.Party.ai({ op: 'ask', id: f, text: 'New human question' });
+      await until(() => fromHost.slice(start).some(m => m.op === 'done' && m.id === f && m.audio));
+      await delay(270);
+      ok(!fromHost.slice(start).some(m => m.text === 'The cancelled tail.' || (m.op === 'done' && m.id === i)));
+      for (const id of [f, i]) A.Party.ai({ op: 'close', id });
+      await until(() => !app.ai.rooms.get(A.Party.code).cast.size);
+    });
+
+    await atest('a rejected director model falls back over the same Deepgram API', async () => {
+      const start = fromHost.length, settings = dg.seen.settings.length;
+      dg.seen.rejectLuna = true;
+      A.Party.ai({ op: 'seat', id: i, name: 'Isla' });
+      await until(() => fromHost.slice(start).some(m => m.op === 'ready' && m.id === i));
+      dg.seen.rejectLuna = false;
+      eq(dg.seen.settings.slice(settings).map(x => x.agent.think.provider.model), ['gpt-6-luna', 'gpt-4.1-mini']);
+      A.Party.ai({ op: 'close', id: i });
     });
 
     await atest('the socket cap holds, and is said', async () => {
@@ -384,6 +477,35 @@ function fakeDeepgram() {
       A.Party.ai({ op: 'spawn', id: extra, name: 'Too many' });
       await until(() => fromHost.some(m => m.op === 'error' && m.id === extra));
       ok(/Too many/.test(fromHost.find(m => m.op === 'error' && m.id === extra).message), 'refused in words');
+    });
+
+    await atest('repeated recognition misses move only the affected mic to PCM', async () => {
+      const open = c => {
+        const v = new WebSocket(c.Party.room.voiceUrl);
+        v.on('open', () => v.send(JSON.stringify({ type: 'voice', token: c.Party.room.token, opus: true })));
+        v.on('message', (data, binary) => { if (!binary) v.codec = JSON.parse(data).codec; });
+        return v;
+      };
+      const a = open(A), b = open(B), feedback = [];
+      B.Party.on('speech', m => feedback.push(m.status));
+      try {
+        await until(() => a.codec === 'opus' && b.codec === 'opus');
+        // The fake recogniser treats Ogg as unrecognised sound.
+        for (let n = 1; n <= 2; n++) {
+          for (let seq = 0; seq < 40; seq++) b.send(Buffer.from([1, seq, 0, 0xf8, 0xff, 0xfe]));
+          await until(() => feedback.filter(x => x === 'missed').length === n);
+          if (n === 1) eq(b.codec, 'opus');
+        }
+        await until(() => b.codec === 'pcm');
+        eq(a.codec, 'opus');
+        b.send(Buffer.alloc(960, 1));
+        await until(() => feedback.includes('recognized'));
+        A.Party.ai({ op: 'listen', humans: [] });
+        await until(() => b.codec === 'opus');
+      } finally {
+        a.close();
+        b.close();
+      }
     });
 
     await atest('everything closes when the host ends it, so nothing bills', async () => {

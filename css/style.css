@@ -2298,6 +2298,15 @@ body[data-screen]:not([data-screen=""]):not([data-screen^="hud"]) #agenda-chip{d
   display:grid; place-items:center; padding:0; backdrop-filter:blur(8px);
 }
 #mic-btn[hidden]{display:none}
+#mic-btn.picking-up:not(.muted){box-shadow:0 0 0 2px var(--mint),0 0 15px rgba(91,232,185,.35)}
+#mic-feedback{
+  position:fixed; right:max(14px, env(safe-area-inset-right));
+  bottom:calc(max(14px, env(safe-area-inset-bottom)) + 60px); z-index:48;
+  max-width:min(320px, 78vw); padding:7px 11px; pointer-events:none;
+  border-radius:9px; color:var(--mint); background:rgba(8,18,30,.92);
+  font-size:13px; line-height:1.4; overflow-wrap:anywhere;
+}
+#mic-feedback.warning{color:#ffcf92}
 #mic-btn:hover{background:rgba(8,18,30,.9)}
 #mic-btn .slash{opacity:0; transition:opacity .15s}
 #mic-btn.muted{color:#ff8fa3}

@@ -274,12 +274,31 @@ const RoomUI = (() => {
      a mute you have to leave the game to reach
      is a mute nobody uses in the moment they need it. */
 
+  let feedbackTimer = null;
+  function micFeedback(m) {
+    const box = el('mic-feedback');
+    if (!box) return;
+    clearTimeout(feedbackTimer);
+    const label = m && ({
+      recognized: 'You · ' + m.text,
+      missed: 'Speech unclear. Please repeat.',
+      unavailable: 'Speech recognition unavailable',
+      reconnecting: 'Reconnecting speech recognition…',
+      restored: 'Speech recognition connected',
+    })[m.status];
+    box.hidden = !label;
+    box.textContent = label || '';
+    if (!label) return;
+    box.classList.toggle('warning', m.status !== 'recognized' && m.status !== 'restored');
+    feedbackTimer = setTimeout(() => micFeedback(null), 4000);
+  }
+
   function paintMic() {
     const b = el('mic-btn');
     if (!b) return;
     const inParty = typeof Party !== 'undefined' && Party.connected;
     b.hidden = !inParty;
-    if (!inParty) return;
+    if (!inParty) { micFeedback(null); return; }
     const off = !VoiceChat.available || VoiceChat.gagged;
     b.classList.toggle('muted', off);
     b.title = !VoiceChat.available ? 'No microphone'
@@ -297,6 +316,10 @@ const RoomUI = (() => {
     const b = el('mic-btn');
     if (b) b.onclick = toggleMic;
     VoiceChat.on('state', paintMic);
+    Party.on('speech', micFeedback);
+    VoiceChat.on('level', () => {
+      if (b && !b.hidden) b.classList.toggle('picking-up', VoiceChat.voiced(Party.selfId()));
+    });
     /* One place polls the key and the pad button, rather than every
        scene growing its own copy of this. */
     Engine.addUpdater(() => {

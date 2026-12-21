@@ -77,11 +77,15 @@ const AI = (() => {
 
   function spawn(spec) {
     if (!spec || !spec.id) return;
-    agents.set(spec.id, { ready: false, speaking: false, since: 0, error: null, name: spec.name || '' });
-    send({ op: 'spawn', id: spec.id, name: spec.name, voice: spec.voice,
-           prompt: spec.prompt || '', functions: spec.functions || [] });
+    agents.set(spec.id, { ready: false, speaking: false, since: 0, error: null, name: spec.name || '',
+                          buildBrief: null });
+    // Seats share the room's director. Only Claudia has her own agent.
+    send({ op: spec.id === CLAUDIA ? 'spawn' : 'seat', id: spec.id, name: spec.name, voice: spec.voice,
+           prompt: spec.id === CLAUDIA ? spec.prompt : undefined, functions: spec.functions || [] });
   }
-  const prompt = (id, text) => send({ op: 'prompt', id, text });
+  // Build context only for the next speaker. UpdatePrompt would append
+  // every contestant's instructions to the same shared session.
+  const prompt = (id, build) => { const a = agents.get(id); if (a) a.buildBrief = build; };
   /* Word for word, queued behind anything already being said. */
   const say = (id, text) => { const a = agents.get(id); if (a) a.speaking = true; send({ op: 'say', id, text }); };
   /* A turn: something the voice should answer, in its own words. */
@@ -89,7 +93,7 @@ const AI = (() => {
      Traitors' chat. The bridge drops that turn's audio. */
   const ask = (id, text, o) => {
     const a = agents.get(id); if (a) a.speaking = true;
-    send(o && o.muted ? { op: 'ask', id, text, muted: true } : { op: 'ask', id, text });
+    send({ op: 'ask', id, text, muted: !!(o && o.muted), brief: a?.buildBrief?.(!!o?.chat) });
   };
   const tool = (id, callId, name, content) => send({ op: 'tool', id, callId, name, content: String(content) });
   const hush = (id, on) => { const a = agents.get(id); if (a && on) a.speaking = false; send({ op: 'hush', id, on: !!on }); };

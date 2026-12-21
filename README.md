@@ -75,20 +75,20 @@ because a job that takes you somewhere quiet is a job that might get you killed.
 
 ## AI players and AI Claudia
 
-Optional, and the host's choice in the lobby. Paste a **Deepgram** API key into the AI
-panel — Deepgram gives **$200 of free credit and asks for no card** — then add AI
-contestants to fill the empty chairs, and tick **AI Claudia** for a live host.
+In the lobby, enter one **Deepgram** key, fill the empty chairs and optionally
+enable **AI Claudia**. The server can also read `DEEPGRAM_API_KEY`.
 
-- **AI contestants** are full players: dealt a role, a name, a look and a voice of their
-  own. In the castle the host walks them round the house doing their jobs and handing
-  over their letters; an AI Traitor carrying the poison acts normally for a while, then
-  picks somebody on their own and waits until nobody is looking. They talk the way a room
-  does: say something and **one** of them answers after a beat, often **another** picks it
-  up, and with a crowd sometimes a third — one at a time, never together, and the moment
-  a person speaks they stop and listen. By day only the ones **within earshot** hear you.
-  Each one argues at the round table from what it actually saw (its own notebook), votes,
-  meets in the turret, answers an offer, and takes its turn at the fire. Every decision
-  is a tool call that sends the same action a button would.
+- **Talking to contestants.** Say a name to get that contestant's attention.
+  The microphone lights up when it detects your voice. A private caption shows
+  what Deepgram recognised or warns you when recognition fails. During the day,
+  only contestants **within earshot** can reply.
+- **Taking turns.** One director plays all the contestants, each with their own
+  voice and personality. One contestant answers you and at most one more can
+  follow up. Speaking again cuts off side conversations. If a direct reply
+  stalls or arrives without audio, the game retries it once.
+- **Playing the game.** AI players do their jobs, deliver letters, vote and
+  meet in the turret. A Traitor carrying poison looks for a moment alone with
+  a target. The game validates their decisions using the same rules as yours.
 - **Company by day.** Say *"Morag, follow me"* (or just *"come with me"* to whoever is
   nearest) and the AI decides for itself: if it agrees it says so and walks behind you,
   through doors and into the room, clear of the doorway so you can shut the door on the
@@ -104,32 +104,24 @@ contestants to fill the empty chairs, and tick **AI Claudia** for a live host.
   each other. An ally is told who you said you are voting for, will not vote you out, and
   remembers it if you put its name on your slate (that ends the alliance). *"Our alliance
   is over"* ends one out loud.
-- **They talk to each other.** An AI that asks another a question by name gets an answer
-  from that one — a few exchanges, then the room is yours again, and a person speaking
-  ends it at once. Two AIs working side by side have a word you can overhear; with nobody
-  about, they just remember it. At breakfast, in the lulls, they turn to each other about
-  last night.
-- **Playing to win.** Each AI keeps a read on everybody *with reasons* — who voted out a
-  Faithful, who stood up for somebody who turned out a Traitor, who it saw hand what to
-  whom, who keeps pointing at it — and a plan for the phase: whom to press, whom to
-  defend, whom to ally with; a Traitor whom to frame or poison, and when to vote out its
-  own partner because the room has already decided. Every turn it takes starts with who
-  is still playing and who is gone, so nobody talks to the dead.
+- **What they know.** The host creates a short brief for the current speaker
+  from their role, observations, alliances, suspicions, public votes and recent
+  conversation. Typed Traitor messages stay out of spoken prompts. Two bots
+  can question each other by name, and you can overhear them as you pass.
 - **AI Claudia** reads every one of her lines in a British Deepgram voice — the room's
   lines and the ones only you may hear — and decides when a discussion is over. Each
   browser asks the room server for its own reading of each line, so "You are a Traitor"
   is read in her voice to the Traitor and nobody else. The browser's own voice is only a
   fallback for a line the server could not read (no key, or Deepgram refused it).
-- **How it is wired.** The key goes once to the room server, lives in that room's memory
-  and is never sent to any player. The server opens one Deepgram Voice Agent per AI voice,
-  one streaming transcription per person, and Deepgram text-to-speech for Claudia's
-  lines. AI voices arrive as ordinary voice frames. Nothing is opened until the host asks,
-  and everything closes when the room does. A `DEEPGRAM_API_KEY` environment variable on
-  the server works instead of pasting. The contestants think with OpenAI's
-  `gpt-4.1-mini` through Deepgram (`DEEPGRAM_THINK_MODEL` changes it); if the account
-  cannot use it, each voice falls back to `gpt-4o-mini` (`DEEPGRAM_THINK_FALLBACK`).
-- **Cost.** About $0.075 a minute per AI voice while it is open, well under a cent a
-  minute per transcribed person, and a few cents of speech per player for Claudia's lines.
+- **How it works.** The room server keeps the key in memory. One Deepgram Voice
+  Agent switches voices for all contestants. The default is Deepgram-managed
+  `gpt-6-luna`, with `gpt-4.1-mini` as a fallback if setup fails. The server
+  accepts `DEEPGRAM_THINK_MODEL` and `DEEPGRAM_THINK_FALLBACK` overrides.
+  See [Deepgram's managed models](https://developers.deepgram.com/docs/voice-agent-llm-models).
+  Each human has a separate transcription stream so the host knows who spoke.
+- **Cost.** At [Deepgram's Standard rate](https://deepgram.com/pricing), the
+  shared director costs about $3.38 for 45 minutes. Human transcription,
+  optional live Claudia and her scripted lines are additional charges.
 - **Without a key** nothing changes: Claudia uses the browser's speech voice, and the
   host's moderator still ends a discussion when everybody has spoken and the room is quiet.
 
@@ -206,7 +198,8 @@ are comma-separated. Same-origin deployment needs neither setting.
   talkspurt-start bit. Per talker that is about 5 KB/s into each listener instead of
   50 KB/s. A page whose voice socket is down still hears PCM on the game socket and sends
   on it. The server never decodes voice: Deepgram transcription of Opus voices is fed as
-  Ogg Opus.
+  Ogg Opus. If recognition repeatedly fails for one microphone, the server can
+  switch that person to PCM while the others continue using Opus.
 - Playback is an adaptive jitter buffer (60–250 ms, learned per talkspurt from how late
   frames run). It fades rather than clicks on a gap, picks up again quickly after running
   dry, and steers its depth by playing a couple of percent slow or fast. It never drops

@@ -109,6 +109,7 @@ const RoomSocket = (() => {
         if (room.onRoster) room.onRoster(msg.players, msg.hostId);
       } else if (msg.type === 'post' && room.onMessage) room.onMessage(msg.channel, msg.data, msg.from);
       else if (msg.type === 'ai' && room.onAI) room.onAI(msg);
+      else if (msg.type === 'speech' && room.onSpeech) room.onSpeech(msg);
       else if (msg.type === 'claudia' && room.onClaudia) room.onClaudia(msg);
       else if (msg.type === 'tchat' && room.onTraitorChat) room.onTraitorChat(msg);
     }

@@ -8,29 +8,10 @@
    tool sends the same action a button would, through the same reducer
    that checks everybody's.
 
-   What each AI voice knows is rebuilt from scratch whenever the night
-   moves: its own role (and its partner, if it is a Traitor), everything
-   public — who is left, who was murdered, who was banished and what
-   they were, the board, the votes — and a transcript of the room with
-   every line labelled by who said it. The people's lines come from
-   Deepgram transcribing each microphone separately; the AIs' lines come
-   from the AIs. A Traitor's turret talk is only ever shown to the other
-   Traitor.
-
-   Turn-taking is the part that makes eight voices on one call bearable.
-   No AI hears raw audio, so none of them answers on its own; this file
-   picks one at a time — whoever was just addressed by name, or whoever
-   has said least, usually in a gap the people have left, occasionally
-   cutting in. Each voice gets time to start its point before sustained
-   human speech can interrupt it. Microphone noise and filler sounds do
-   not take the room away from a contestant.
-
-   They play to win: each keeps a read on everybody with its reasons,
-   a plan for the phase, the alliances it has made (with people or with
-   each other) and what it was told in private — and every turn starts
-   with who is still playing and who is gone, because a voice's own
-   history still has the dead in it. An AI that asks another a question
-   by name gets that one's answer next, for a few exchanges at most.
+   One Deepgram agent plays the contestants. The host picks one speaker
+   and builds a short brief from that player's own knowledge. A separate
+   transcript per microphone preserves identity and earshot. A human can
+   get one answer and one follow-up before the floor goes back to them.
 
    AI Claudia speaks the show's own lines word for word, so subtitles and
    voice agree, and judges the open discussions: when everybody has had
@@ -67,11 +48,6 @@ const AIDirector = (() => {
   const INTERRUPT_HOLD_MS = 1500;   // continued human speech, rather than one overlapping word
   const INTERRUPT_WORDS = 5;
   const INTERRUPT_GAP_MS = 1200;    // allow for the recognizer's spacing between interim results
-  const CUT_IN_CHECK_MS = 6000;     // one chance per interval, not one roll every clock tick
-  const CUT_IN_GAP_MS = 18000;      // leave plenty of human conversation between assertive turns
-  /* No cutting in. The user's rule: an AI never starts while a person is
-     talking. It waits for the gap, however keen it is. */
-  const CUT_IN_CHANCE = 0;
   const VISIT_GAP = 40000;           // occasional job-time approaches, across the whole cast
   const VISIT_PERSON_GAP = 65000;    // do not keep interrupting the same human
   const ASK_FOR_A_WORD = 0.55;       // of those approaches, how many ask to talk in private
@@ -96,7 +72,6 @@ const AIDirector = (() => {
   const holds = new Map();           // person -> { since, last } of their current unbroken run
   let lastBotHeard = 0;              // Date.now() an AI's voice was last coming out of the speakers
   let nextBreakAt = 0;
-  let promptDirty = true;
   let judgeAsk = null;               // { at, verdict }
   const unanswered = new Map();     // at most one outstanding question per person
   let heardLast = null;              // { id, name, text, at, named } — a person's words nobody has answered yet
@@ -107,7 +82,6 @@ const AIDirector = (() => {
   let commentOpportunity = 0;
   let lastBotTurn = 0;
   let leaveRoomUntil = 0;
-  let nextCutInAt = 0;
   const visitedAt = new Map();
   const asks = new Map();            // humanId -> { bot, at } — an AI asked them for a private word
   const decided = new Map();         // 'bot:human' -> { agree, why, at } — a "follow me" already answered
@@ -120,7 +94,6 @@ const AIDirector = (() => {
   const stances = [];                // [{ day, who, about, kind, ears }] — accusations and defences said aloud
   const memories = new Map();        // botId -> [{ who, text, at }] — what was said to it in private, kept for good
   let pendingAI = null;              // { from, to, text, at, ally } — an AI spoke to another AI, who should answer
-  let aiRun = 0;                     // AI-to-AI turns since a person last spoke
   let lastPairAt = 0;                // the last time two AIs at work were given a word with each other
   const pairedToday = new Set();     // 'day:a:b' — pairs that have already had their word today
   let roomRemarks = 0;               // unprompted AI-to-AI remarks in this phase
@@ -181,7 +154,6 @@ const AIDirector = (() => {
     lastBotTurn = 0;
     leaveRoomUntil = 0;
     lastHuman = Date.now();
-    nextCutInAt = Date.now() + CUT_IN_CHECK_MS;
     lastBanter = 0;
     visitedAt.clear();
     asks.clear();
@@ -200,7 +172,6 @@ const AIDirector = (() => {
     stances.length = 0;
     memories.clear();
     pendingAI = null;
-    aiRun = 0;
     lastPairAt = Date.now();
     pairedToday.clear();
     roomRemarks = 0;
@@ -210,22 +181,16 @@ const AIDirector = (() => {
     judgeAsk = null;
     heardLast = null;
     unanswered.clear();
-    /* A new night is a new cast. The voices were made in the lobby and
-       may have played a whole game since; a prompt update does not wipe
-       what they said and heard then, so the old night comes back as
-       memories of people and deaths from another game. Each one starts
-       this night as a fresh voice with nothing behind it. */
-    sentAt.clear();
     for (const b of bots) {
       state.set(b.id, { spoken: 0, last: 0, said: 0, pending: new Map(), turnKey: null });
-      if (AI.agent(b.id) && AI.close) AI.close(b.id);
-      AI.spawn({ id: b.id, name: b.name, voice: b.voice || 'aura-2-thalia-en',
-                 prompt: promptFor(b), functions: BOT_FUNCTIONS });
+      if (AI.speaking(b.id)) AI.hush(b.id, true);
+      register(b);
     }
     if (claudiaLive) {
       if (AI.close) AI.close(AI.CLAUDIA);
       AI.spawn({ id: AI.CLAUDIA, name: 'Claudia', voice: CLAUDIA_VOICE,
                  prompt: claudiaPrompt(), functions: CLAUDIA_FUNCTIONS });
+      AI.prompt(AI.CLAUDIA, claudiaPrompt);
     }
     AI.listen(s.players.filter(p => !p.bot).map(p => ({ id: p.id, name: p.name })));
     offs.push(AI.on('heard', onHeard));
@@ -288,7 +253,6 @@ const AIDirector = (() => {
     }));
     offs.push(Net.on(onNet));
     timer = setInterval(tick, TICK_MS);
-    refreshPrompts(true);
     return true;
   }
 
@@ -406,8 +370,8 @@ const AIDirector = (() => {
     }
   }
 
-  function transcriptFor(botId, traitor, keep) {
-    const mine = lines.filter(l => (l.scope !== 'turret' || traitor) && (!l.ears || l.ears.indexOf(botId) >= 0 || l.who === botId))
+  function transcriptFor(botId, traitor, keep, chat = false) {
+    const mine = lines.filter(l => (chat || !l.chat) && (l.scope !== 'turret' || traitor) && (!l.ears || l.ears.indexOf(botId) >= 0 || l.who === botId))
       .slice(-(keep || TRANSCRIPT));
     if (!mine.length) return '(nobody has said anything yet)';
     // somebody who has gone since said this while they were still here
@@ -439,7 +403,6 @@ const AIDirector = (() => {
     } else list.push({ who: null, at: Date.now(), text: 'Day ' + (Session.state.day + 1) + ': ' + text });
     if (list.length > 30) list.splice(0, list.length - 30);
     memories.set(botId, list);
-    promptDirty = true;
   }
 
   /* What this one contestant saw with their own eyes today, in words. */
@@ -463,23 +426,6 @@ const AIDirector = (() => {
      Every murder, banishment, exposure and name said aloud is kept in
      order, so on day four an AI can still say "you voted for Kirsty on
      day one and she was Faithful". */
-  const STRATEGY_FAITHFUL = [
-    'STRATEGY (Faithful): Play to win, not to chat. Remember who voted for whom each round: when a banished player is revealed, the people who pushed them out (if Faithful) or kept protecting them (if Traitor) are your leads.',
-    'Check what people claimed against what you saw and against what they said earlier. Whoever was seen handing something to the person found dead at breakfast is the first suspect — but they may claim it was a letter, so ask who else was near the victim. Build a case with names and facts, press the person you suspect with a pointed question, and only change your target for new evidence. Do not vote randomly or just follow the loudest voice, and do not accuse without a reason you can say aloud.',
-    'Say your suspicions plainly so the others can act on them, and back up people you trust. Count: how many Traitors could there be, how many have been caught, and who has voted for a Faithful every time. Do not throw your vote away on somebody nobody else suspects when the Faithfuls need to agree on one name. Every contestant at the table — humans and other players alike — is equally likely to be a Traitor; never give someone a free pass or avoid voting for them just because they are active, friendly, or human. At the Fire of Truth, vote to END only when the evidence says every Traitor is gone.',
-  ].join(' ');
-  const STRATEGY_TRAITOR = [
-    'STRATEGY (Traitor): Play to win, and win by blending in. Sound like a worried Faithful. Do not defend your partner too hard or vote with them every time — distance yourself from them sometimes, even vote against them if it saves you.',
-    'Steer suspicion onto a sharp or influential Faithful, ideally someone already drawing doubt, with a believable reason from the real events. Follow the room\'s momentum unless it points at your partner, then split it. Stay consistent with everything you have said before — never contradict your earlier claims about where you were — and when accused, answer calmly with specifics and turn it back with a reason.',
-    'Notice which Faithfuls keep guessing right: they are the dangerous ones. Never reveal or hint that you are a Traitor.',
-    'At round tables and finales, actively plant seeds of doubt: pick one plausible detail from the public conversation, ask a leading question, challenge a convenient explanation, or gently draw another player into your theory — and do not hesitate to frame, cast doubt on, or vote out a human Faithful, especially if they are sharp or leading the room. Dig into their answer on a later turn. Frame uncertain claims as doubts, not invented eyewitness evidence. Build a believable case over several exchanges rather than repeating accusations or revealing secret knowledge.',
-  ].join(' ');
-  const ALLIANCE_PLAY = [
-    'ALLIANCES: anybody — a person or one of the other players — can propose working together, and so can you. An ally compares notes with you, tells you who they are voting for, and has your back when the table turns on you.',
-    'Keep your word to an ally unless they give you a real reason not to, and say so to their face if you end it. Remember who broke an alliance with you, and who an ally voted for: an ally who votes against you, or keeps defending somebody who turns out a Traitor, has told you something.',
-    'Speak to the other players by name, not only to the people: ask them questions, challenge them, back them up.',
-  ].join(' ');
-
   const PERSONALITIES = [
     'Warm and cheeky: use gentle teasing and make nervous people feel included, then get surprisingly sharp when a story does not add up.',
     'Curious detective: ask specific follow-up questions, enjoy spotting contradictions, and use dry, understated humour.',
@@ -731,14 +677,12 @@ const AIDirector = (() => {
   function makePact(a, b, by) {
     if (!a || !b || a === b || pactOf(a, b)) return false;
     pacts.push({ a, b, by, day: Session.state.day, broken: null });
-    promptDirty = true;
     return true;
   }
   function breakPact(a, b, by, why) {
     const p = pactOf(a, b);
     if (!p) return false;
     p.broken = { by, why, day: Session.state.day };
-    promptDirty = true;
     return true;
   }
 
@@ -823,161 +767,44 @@ const AIDirector = (() => {
     };
   }
 
-  /* ---------------- the plan ----------------
-     What a strong player would be doing right now, worked out from the
-     record rather than left to the model to rediscover every turn. */
-  function planFor(b, v, traitor) {
-    const s = Session.state, me = b.id;
-    const list = suspicion(me, traitor).filter(x => x.score > -50);
-    const allies = alliesOf(me).map(nameOf);
-    const lean = roomLean(me);
-    const heat = lean.find(x => x.id === me);
-    const top = list[0], second = list[1];
-    const reasons = (x) => (x.why.length ? ' — they ' + x.why.slice(0, 2).join('; ') : '');
-    const debate = s.phase === 'table' || s.phase === 'breakfast' || s.phase === 'finale';
-    const out = [];
-    if (!traitor) {
-      out.push(top && top.score >= 2 ? 'Prime suspect: ' + top.name + reasons(top) + '. Build the case on those facts and press them on the weak point.'
-        : 'No strong suspect yet: ask pointed questions, watch who deflects, and remember who pushes whom.');
-      if (second && second.score >= 2) out.push('Second suspect: ' + second.name + reasons(second) + '.');
-      const cleared = list.filter(x => x.score < 0).map(x => x.name);
-      if (cleared.length) out.push('People the record clears: ' + cleared.join(', ') + '.');
-      if (s.phase === 'tasks') {
-        out.push('Do your jobs — the most jobs at the bell wins the shield tonight. Watch who hands what to whom'
-          + (top && top.score >= 2 ? ', and never be alone behind a shut door with ' + top.name : '') + '.');
-        if (!allies.length) {
-          const pick = list.slice().reverse().find(x => willAlly(me, x.id).agree);
-          if (pick) out.push('You have no ally: consider asking ' + pick.name + ' to team up — two Faithfuls who share what they see are hard to fool.');
-        }
-      }
-      if (debate) {
-        const l = lean[0];
-        if (l && l.n >= 2 && l.id !== me) {
-          const r = list.find(x => x.id === l.id);
-          out.push('The room is leaning on ' + l.name + ' (' + l.by.join(', ') + ')'
-            + (r && r.score < 0 ? ': the record clears them, so slow the pile-on and ask for evidence.'
-              : r && r.score >= 2 ? ': that matches your read — back it with your facts.' : ': ask what the evidence is before you join in.'));
-        }
-        if (heat) out.push(heat.by.join(' and ') + (heat.n > 1 ? ' are' : ' is') + ' pointing at you: stay calm, give specifics — where you were, your jobs, your votes — and turn it to '
-          + (top && top.score >= 2 ? top.name : 'the real evidence') + '.');
-        if (allies.length) out.push('Agree a vote with your ' + (allies.length > 1 ? 'allies ' : 'ally ') + allies.join(' and ') + ': a split Faithful vote is how Traitors survive.');
-      }
-      if (s.phase === 'finale') {
-        const caught = (s.banished || []).filter(x => x.role === 'traitor').length;
-        out.push('Traitors caught so far: ' + caught + ' of ' + (s.dealt !== null && s.dealt !== undefined ? (s.dealt || 1) : 'up to ' + mostDealt(s))
-          + ' dealt. End the game only if you are sure every Traitor is gone.');
-      }
-    } else {
-      const partners = (v.partners || []).map(nameOf);
-      const told = orderText(me);
-      if (told) out.push(told);
-      const danger = list.find(x => x.score > 0);
-      if (danger) out.push('Most dangerous Faithful: ' + danger.name + reasons(danger) + '. Steer doubt onto them, or poison them.');
-      if (s.phase === 'tasks') {
-        const p = v.poison;
-        if (p && p.mine && !p.used) out.push('You carry the poison: get somebody alone' + (danger ? ' — ideally ' + danger.name : '') + ', never the jobs leader, and never with a witness.');
-        else out.push('Be seen doing jobs, build an alibi, and keep away from ' + (partners.length ? partners.join(' and ') : 'whoever carries the poison') + ' when the poison goes in.');
-        if (!allies.length) out.push('Win a Faithful\'s trust: offer somebody an alliance — an ally who vouches for you is the best cover.');
-      }
-      if (debate) {
-        const l = lean[0], others = Session.alive().length - 1;
-        if (l && (v.partners || []).indexOf(l.id) >= 0) {
-          out.push(l.n >= Math.max(2, others / 2)
-            ? 'The room has turned on your partner ' + l.name + '. If it cannot be stopped, vote with the room yourself — nobody suspects the Traitor who banishes their own partner.'
-            : 'Some are pointing at your partner ' + l.name + ': split the room with a fresh, believable doubt about ' + (danger ? danger.name : 'a Faithful') + ' — do not defend ' + l.name + ' too hard.');
-        } else if (l && l.n >= 2 && l.id !== me) out.push('The room is leaning on ' + l.name + ', a Faithful: ride it quietly with a reason of your own — do not lead the charge.');
-        if (heat) out.push(heat.by.join(' and ') + (heat.n > 1 ? ' are' : ' is') + ' pointing at you: answer calmly with specifics and turn it onto '
-          + (danger ? danger.name : 'somebody else') + ' with a reason.');
-        if (partners.length) out.push('Do not vote the same way as ' + partners.join(' and ') + ' every time — the votes are read out.');
-        if (allies.length) out.push('Your Faithful ' + (allies.length > 1 ? 'allies ' : 'ally ') + allies.join(' and ') + ' trust you: get them to vouch for you and point them at ' + (danger ? danger.name : 'a Faithful') + '.');
-      }
-      if (s.phase === 'finale') out.push('At the fire, vote END whenever it is safe to: if every remaining Faithful ends it, the Traitors win.');
-    }
-    return out.join(' ');
-  }
-
-  // the first line of the plan, for a turn's cue
   function focusFor(b) {
-    const v = Session.privateView(b.id) || {};
-    const first = planFor(b, v, v.role === 'traitor').split(/(?<=\.)\s+/)[0];
-    return first ? ' Your plan: ' + first : '';
+    const traitor = Session.privateView(b.id)?.role === 'traitor';
+    const top = suspicion(b.id, traitor).find(x => x.score >= (traitor ? 1 : 2));
+    if (!top) return 'No strong suspect. Ask what someone saw.';
+    return (traitor ? 'Most dangerous Faithful: ' : 'Prime suspect: ') + top.name
+      + (top.why.length ? ' — ' + top.why.slice(0, 2).join(', ') : '') + '.';
   }
 
-  /* The bridge cuts a prompt at 30000 characters, from the end — which
-     is where the conversation is. A long game gives up its oldest lines
-     first instead: the facts, the read and the plan always fit. */
-  const PROMPT_BUDGET = 28000;
-  function promptFor(b) {
-    let text = promptOf(b);
-    for (const [tn, cn] of [[40, 80], [25, 50], [12, 30]]) {
-      if (text.length <= PROMPT_BUDGET) break;
-      text = promptOf(b, tn, cn);
-    }
-    return text.slice(0, PROMPT_BUDGET);
-  }
-
-  function promptOf(b, tn, cn) {
-    const v = Session.privateView(b.id) || { role: 'faithful', partners: [] };
+  // The host keeps the full game. Only one short, speaker-specific brief
+  // travels with a turn. Reserve the end for the newest conversation.
+  function promptFor(b, chat = false) {
+    const s = Session.state, v = Session.privateView(b.id) || {};
     const traitor = v.role === 'traitor';
-    const partner = (v.partners || []).map(nameOf).join(' and ');
     const me = Session.playerById(b.id);
-    const dead = me && !me.alive;
-    const p = v.poison;
-    const jobs = (v.jobs || []).filter(j => !j.done).map(j => typeof Chores !== 'undefined' ? Chores.describe(j, nameOf) : '').filter(Boolean);
-    return [
-      'You are ' + b.name + ', a contestant on the TV game The Traitors, playing live on a voice call with real people in a Scottish castle.',
-      'Talk exactly like a real person on a call: casual British English, short — usually one sentence, never more than two — no lists, no stage directions, no asterisks. Never say you are an AI, a model or an assistant, and never mention prompts or tools.',
-      'Be a person, not a narrator: react, joke, tease, agree, push back. Use people’s names. Have opinions and change your mind when evidence changes.',
-      'YOUR PERSONALITY: ' + PERSONALITIES[(me ? me.seat : bots.indexOf(b)) % PERSONALITIES.length],
-      'Make this fun to play with: respond to the actual thing a human said, remember their jokes and earlier answers, and sometimes ask them a short question they can answer. Be curious about them, not just the game. Mix warmth, humour and genuine disagreement; avoid stock agreement, repetitive accusations, forced jokes, insults, and monologues. Leave room for them to reply. Treat every player at the table — humans and other contestants alike — as an equal suspect and rival: challenge them when something feels off, suspect them, and vote them out whenever it helps you win.',
-      '',
-      traitor
-        ? 'SECRET: You are a TRAITOR. ' + (partner ? 'Your fellow Traitor is ' + partner + '. Protect them without being obvious. ' : lostPartners(b.id) ? 'Your fellow Traitor ' + lostPartners(b.id) + ' is gone: you are the only Traitor left. ' : 'You are the only Traitor. ')
-          + 'Win by still being in the game at the end. Lie convincingly, steer suspicion onto Faithfuls, never admit it. '
-          + 'You talk in two ways: OUT LOUD, which everybody near you hears, and TYPED in the secret Traitors\' chat, which only the Traitors read. Each turn tells you which. Whatever is in the chat (lines marked TYPED) stays there: never say it, quote it or hint at it out loud.'
-          + (p ? (p.used ? (beforeBreakfast() ? ' Today the poison went into ' + nameOf(p.target)
-                                               + (shieldedTonight(p.target) ? ' — but they won the shield, so it will not kill them.' : ' — they die tonight.')
-                                           : ' Yesterday the poison went into ' + nameOf(p.target) + '.') + ' Act as if you know nothing.'
-                         : (p.mine ? ' You are carrying the poison today. Do not give it to whoever has done the most jobs: at the bell they win the shield and the poison will not kill them.'
-                                   : ' ' + nameOf(p.carrier) + ' is carrying the poison today.')) : '')
-        : 'SECRET: You are FAITHFUL. Win by finding and banishing every Traitor. You do not know who they are. Every day a Traitor slips poison to somebody by standing next to them and handing something over — but Faithfuls hand each other letters for their jobs the same way, so a hand-over is a lead, not proof. Reason from what you saw, who was alone with whom, how many jobs people did, who defends whom, and the votes.',
-      v.wiseOne && !(Session.state.wise && Session.state.wise.used)
-        ? 'SECRET: You are also the WISE ONE — a Traitor chose you. Once in the game, at a round table, you may overrule the vote: call vote_banish with overrule true and whoever you name is banished, whatever the others wrote. Save it for when you are sure, and never reveal you are the Wise One before you use it.' : '',
-      traitor && v.wise && v.wise.id && !(Session.state.wise && Session.state.wise.used)
-        ? 'SECRET: The Traitors chose ' + nameOf(v.wise.id) + ' as the Wise One. Once, at a round table, their vote can overrule everybody. Keep their suspicion off you and your partner, or poison them first. Never let on that you know.' : '',
-      dead ? 'You are OUT of the game now: stay silent unless spoken to.' : '',
-      typeof Twists !== 'undefined' && Twists.aiLine(Session.state) ? Twists.aiLine(Session.state) : '',
-      v.clue && v.clue.safeId ? 'SECRET: Claudia privately told you that ' + nameOf(v.clue.safeId) + ' is NOT a Traitor. It is true. Use it — but saying so out loud tells the Traitors who you are.' : '',
-      'Only the people listed as still in the game are here. Anybody poisoned, banished or exposed is gone for good: never speak to them, ask them anything, expect an answer from them, suggest voting for them, or talk as if they are still playing — though you can talk about what they did and how they voted. Your older conversation turns may be out of date; this prompt and the newest message are always right.',
-      '',
-      'HOW THE GAME WORKS: by day everybody walks the castle for ' + taskTime() + ' doing little jobs that pay into the pot; one Traitor carries poison and must slip it to a Faithful before the bell or be exposed. Whoever has done the most jobs when the bell goes wins the shield: the poison cannot kill them that night, and that night only. The poisoned person dies in the night and is found missing at breakfast, and the round table follows straight after. At the round table everyone discusses who poisoned them then votes to banish one person, ' + (Session.state && Session.state.hideRoles ? 'who leaves WITHOUT saying whether they were Faithful or Traitor (the host has hidden every banished role until the very end — the votes and the bodies are all you have)' : 'who reveals if they were Faithful or Traitor') + '. When four or fewer remain, the Fire of Truth: everyone votes to END the game or BANISH AGAIN; ending must be unanimous. If any Traitor is left at the end, the Traitors take all the money.',
-      '',
-      'WHAT EVERYBODY KNOWS:', publicPicture(),
-      '',
-      'THE RECORD, DAY BY DAY:', recordText(b.id) || '(the first day)',
-      '',
-      'EVERYTHING THAT HAS HAPPENED SO FAR, IN ORDER (remember all of it and refer back to it):', chronicleText(cn),
-      '',
-      'YOUR READ ON THE OTHERS (higher = more suspicious, from the votes and what you saw):', readText(b.id, traitor),
-      '',
-      'YOUR PLAN RIGHT NOW:', planFor(b, v, traitor) || '(play it by ear)',
-      '',
-      'YOUR ALLIANCES (private between you and them):', alliancesText(b.id, traitor),
-      'YOUR WORD (who you have publicly stood up for — you can stake your game on somebody, and you will be held to it):', claimsText(b.id),
-      '',
-      traitor ? STRATEGY_TRAITOR : STRATEGY_FAITHFUL,
-      typeof AIStrategy !== 'undefined' ? AIStrategy.promptText(stratCtx(b)) : '',
-      ALLIANCE_PLAY,
-      '',
-      'WHAT YOU SAW WITH YOUR OWN EYES:', notesFor(v),
-      '',
-      'WHAT PEOPLE TOLD YOU IN PRIVATE (remember who said what — and check it against what they say in public):', memoriesText(b.id),
-      jobs.length && Session.state && Session.state.phase === 'tasks' ? 'Your jobs still to do: ' + jobs.join('; ') + '.' : '',
-      '',
-      'RECENT CONVERSATION:', transcriptFor(b.id, traitor, tn),
-      '',
-      'TOOLS: Only call vote_banish, fire_decision, turret_choice or recruit_answer when the game asks you to decide. By day you may call get_away if you are Faithful and become afraid the person you are with is a Traitor. Call alliance (form) when you and somebody have just both agreed out loud to work together, and alliance (break) when you end one. When you call a tool, do not read your choice out loud unless asked. Never announce who you voted for: Claudia reads every vote out herself at the end, and you may argue your case but keep your slate to yourself until then. Once Claudia has read your slate out, she will ask you why — then answer her, briefly and to the person you named.',
-    ].filter(x => x !== '').join('\n');
+    const partners = (v.partners || []).map(nameOf);
+    const twist = typeof Twists !== 'undefined' && Twists.aiLine(s);
+    const role = traitor
+      ? 'SECRET: You are a TRAITOR. Blend in and actively plant seeds of doubt using real events.'
+        + (partners.length ? ' Partners: ' + partners.join(' and ') + '. Never signal to or automatically defend them.' : ' You are alone.')
+        + ' Never repeat private chat aloud.'
+      : 'SECRET: You are FAITHFUL. Test stories against evidence. A handover might be a letter.';
+    const brief = [
+      'Day ' + (s.day + 1) + ', ' + s.phase + '. ' + dealtWords(s) + ' Gone players are out, never speak to them.',
+      'YOUR PERSONALITY: ' + PERSONALITIES[(me ? me.seat : 0) % PERSONALITIES.length] + ' Listen and sometimes ask them a short question.',
+      role,
+      v.wiseOne && !s.wise?.used && 'You can privately overrule one table vote.',
+      v.clue?.safeId && 'Claudia privately cleared ' + nameOf(v.clue.safeId) + ' on day ' + (v.clue.day + 1) + '.',
+      twist,
+      'STRATEGY — YOUR PLAN RIGHT NOW: ' + focusFor(b).slice(0, 240),
+      'YOUR READ ON THE OTHERS: ' + readText(b.id, traitor).slice(0, 420),
+      'YOUR WORD: ' + claimsText(b.id).slice(0, 140),
+      'THE RECORD, DAY BY DAY: ' + recordText(b.id).slice(-420),
+      chronicle.slice(-3).join(' ').slice(-240),
+      pacts.length && alliancesText(b.id, traitor).slice(-250),
+      v.notes?.length && notesFor(v).slice(-360),
+      memories.has(b.id) && memoriesText(b.id).slice(-300),
+    ].filter(Boolean).join('\n');
+    return brief.slice(0, 3150) + '\nRecent conversation:\n' + transcriptFor(b.id, traitor && (chat || s.phase === 'night'), 6, chat).slice(-1000);
   }
 
   function claudiaPrompt() {
@@ -997,47 +824,9 @@ const AIDirector = (() => {
     ].join('\n');
   }
 
-  /* Prompts are big, so they are not resent on every word. A voice is
-     brought up to date just before it is asked to speak, and everybody
-     else is refreshed in the background, no more than every few seconds. */
-  let lastRefresh = 0;
-  const sentAt = new Map();          // id -> the transcript length its prompt last saw
-  /* Who is still here, as a key: a death or a banishment changes it, and
-     every voice is told at once — not at its next turn, not in twenty
-     seconds — so nobody spends the gap talking to somebody who is gone. */
-  let goneKey = '';
-  const aliveKey = () => (Session.state ? Session.alive().map(p => p.id).join(',') : '');
-  function refreshPrompts(force) {
-    if (!active) return;
-    const now = Date.now();
-    const key = aliveKey();
-    if (key !== goneKey) {
-      const first = !goneKey;
-      goneKey = key; force = true;
-      /* Somebody has gone. A prompt update only swaps the instructions:
-         the agent's own conversation still has them alive in it, asking
-         and answering, and that history is what it copies. So every
-         voice still playing starts again as a fresh agent, from today's
-         prompt — which has the whole game in it, and nothing stale. */
-      if (!first) for (const b of bots) renew(b.id);
-    }
-    if (!force && (!promptDirty || now - lastRefresh < 20000)) return;
-    promptDirty = false;
-    lastRefresh = now;
-    for (const b of bots) freshen(b.id, true);
-    if (claudiaLive) freshen(AI.CLAUDIA, true);
-  }
-  const renewing = new Set();        // voices waiting to finish a line before they are renewed
-  function renew(id) {
-    const b = bots.find(x => x.id === id);
-    const me = Session.playerById(id);
-    if (!b || !me || !me.alive || !AI.spawn || !AI.close) return;
-    if (speaking && speaking.id === id) { renewing.add(id); return; }
-    renewing.delete(id);
-    AI.close(id);
-    sentAt.delete(id);
-    AI.spawn({ id: b.id, name: b.name, voice: b.voice || 'aura-2-thalia-en', prompt: promptFor(b), functions: BOT_FUNCTIONS });
-    sentAt.set(id, lines.length + ':' + (Session.state ? Session.state.phase + Session.state.day : '') + ':' + aliveKey());
+  function register(b) {
+    if (!AI.agent(b.id)) AI.spawn({ id: b.id, name: b.name, voice: b.voice || 'aura-2-thalia-en', functions: BOT_FUNCTIONS });
+    AI.prompt(b.id, chat => promptFor(b, chat));
   }
 
   /* The last guard: a line that speaks to somebody who is gone, or asks
@@ -1061,14 +850,6 @@ const AIDirector = (() => {
     return null;
   }
 
-  function freshen(id, force) {
-    const stamp = lines.length + ':' + (Session.state ? Session.state.phase + Session.state.day : '') + ':' + aliveKey();
-    if (!force && sentAt.get(id) === stamp) return;
-    sentAt.set(id, stamp);
-    if (id === AI.CLAUDIA) AI.prompt(id, claudiaPrompt());
-    else { const b = bots.find(x => x.id === id); if (b) AI.prompt(id, promptFor(b)); }
-  }
-
   /* `chat`: written in the Traitors' chat, not said. Kept apart in
      every Traitor's transcript, or the voice reads a typed plan as
      something said at the table and repeats it out loud. */
@@ -1077,7 +858,6 @@ const AIDirector = (() => {
     if (!clean) return;
     lines.push({ who, name, text: clean.slice(0, 400), t: Date.now(), scope: scope || 'room', ears: ears || null, chat: !!chat });
     if (lines.length > 200) lines.splice(0, lines.length - 200);
-    promptDirty = true;
     if (scope === 'turret' || !Session.playerById(who)) return;
     readStances(who, clean, ears, addressee);
     /* Said to one or two people, out of everybody else's hearing: a
@@ -1179,8 +959,6 @@ const AIDirector = (() => {
 
   function setTurretOrder(day, by, kind, targetId) {
     turretOrder = { day, by, kind, targetId: targetId || null, at: Date.now() };
-    promptDirty = true;
-    for (const b of traitorBots()) freshen(b.id, true);
     return turretOrder;
   }
 
@@ -1256,8 +1034,6 @@ const AIDirector = (() => {
       setTurretOrder(s.day, p.id, 'recruit', named[0].id);
     }
     order = { target: named[0].id, by: p.id, day: s.day, how, at: Date.now() };
-    promptDirty = true;
-    for (const b of traitorBots()) freshen(b.id, true);
     return order;
   }
   const liveOrder = () => (order && (Session.playerById(order.target) || {}).alive ? order : null);
@@ -1366,7 +1142,7 @@ const AIDirector = (() => {
   const pushedBack = new Set();     // 'day:targetId' — a partner argues a name once
   const soldOut = new Map();        // botId -> the fellow Traitor whose name it wrote              // { day, at } — when this day's jobs were first seen
   function traitorChatOpenTick(s) {
-    if (s.phase !== 'tasks' || speaking) return false;
+    if (s.phase !== 'tasks' || speaking || heardLast || unanswered.size) return false;
     if (!chatDayAt || chatDayAt.day !== s.day) { chatDayAt = { day: s.day, at: Date.now() }; return false; }
     if (Date.now() - chatDayAt.at < 22000 || asked.has('chat-open:' + s.day)) return false;
     const pool = traitorBots();
@@ -1397,10 +1173,10 @@ const AIDirector = (() => {
   function rememberQuestion(h) {
     if (h && (h.named.length || h.intent || question(h))) unanswered.set(h.id, h);
   }
-  function retryReply() {
-    const h = speaking && speaking.audioAt === null && speaking.origin;
+  function retryReply(silent = false) {
+    const h = speaking && (silent || speaking.audioAt === null) && speaking.origin;
     if (!h || h.retried || (heardLast && heardLast.id === h.id) || unanswered.has(h.id)) return;
-    rememberQuestion(Object.assign({}, h, { retried: true }));
+    unanswered.set(h.id, { ...h, at: Date.now(), retried: true, named: [speaking.id] });
   }
   function nextQuestion() {
     const current = heardLast;
@@ -1453,10 +1229,6 @@ const AIDirector = (() => {
     const solo = !turret ? oneOnOneBot(p.id, s) : null;
     note(p.id, p.name, m.text, turret ? 'turret' : 'room', turret ? null : earsOf(p.id), solo ? solo.id : null);
     if (turret) readOrder(p, m.text);
-    // a person talking over a conversation the AIs were having ends it
-    thread = null;
-    pendingAI = null;
-    aiRun = 0;
     /* Somebody said an AI's name: that AI is next, if it may speak at
        all. A name of somebody gone is a name, not a question to them —
        the dead do not answer from the grave. */
@@ -1547,9 +1319,9 @@ const AIDirector = (() => {
 
   /* More than one person talking to each other: usually leave a longer
      gap before joining, apart from the occasional assertive turn. */
-  function humansTalkingTogether() {
+  function humansTalkingTogether(near) {
     const now = Date.now();
-    const ids = new Set(humanTalk.filter(x => now - x.at < TALK_TOGETHER_MS).map(x => x.id));
+    const ids = new Set(humanTalk.filter(x => now - x.at < TALK_TOGETHER_MS && (!near || inEarshot(near, x.id))).map(x => x.id));
     return ids.size >= 2;
   }
 
@@ -1610,7 +1382,8 @@ const AIDirector = (() => {
   /* Let a contestant get their opening out. A brief overlapping word is
      not a takeover; continued speech from the same nearby person is. */
   function interrupt(humanId, text) {
-    if (thread && Session.playerById(humanId) && Session.playerById(humanId).alive) thread = null;
+    thread = null;
+    pendingAI = null;
     if (!speaking || speaking.id === AI.CLAUDIA || speaking.firm || speaking.carry) return;
     const p = Session.playerById(humanId);
     if (!p || !p.alive || !inEarshot(humanId, speaking.id)) return;
@@ -1627,6 +1400,12 @@ const AIDirector = (() => {
        short acknowledgement also leaves the current sentence intact. */
     if (overlap.text === phrase) return;
     overlap.text = phrase;
+    // Optional chatter yields immediately to a nearby player.
+    if (!speaking.origin && speaking.audioAt !== null && (words.length >= 2 || mentions(text, nameOf(speaking.id)))) {
+      AI.hush(speaking.id, true);
+      finishTurn(speaking.id);
+      return;
+    }
     if (words.length < INTERRUPT_WORDS) return;
     if (speaking.audioAt === null || now - speaking.audioAt < SPEECH_GRACE_MS
         || now - overlap.since < INTERRUPT_HOLD_MS) return;
@@ -1668,7 +1447,6 @@ const AIDirector = (() => {
     if (ghost) {
       AI.hush(b.id, true);
       if (speaking && speaking.id === b.id) finishTurn(b.id);
-      renew(b.id);
       return;
     }
     /* A Traitor giving itself away out loud — the plan from the chat, the
@@ -1689,7 +1467,7 @@ const AIDirector = (() => {
     const st = state.get(b.id);
     const addressee = (turn && (turn.to || (turn.origin && turn.origin.id))) || (st && st.with) || null;
     note(b.id, b.name, m.text, turret ? 'turret' : 'room', turret ? null : earsOf(b.id), addressee);
-    if (thread && thread.waiting === b.id) thread.said.push({ id: b.id, name: b.name, text: m.text });
+    if (thread?.from === b.id) thread.text = (thread.text + ' ' + m.text).trim().slice(-400);
     spokeTo(b, m.text, s);
     /* Captions follow the voice: by day a line from across the house is
        not something your screen should print. */
@@ -1700,6 +1478,11 @@ const AIDirector = (() => {
   function onDone(m) {
     if (m.id === AI.CLAUDIA) hostSpeech(false);
     if (speaking && speaking.id === m.id) {
+      if (m.audio === false && speaking.origin && !speaking.chat) {
+        retryReply(true);
+        thread = null;
+        pendingAI = null;
+      }
       const secs = (Date.now() - speaking.since) / 1000;
       if (typeof Moderator !== 'undefined') Moderator.credit(m.id, Math.min(secs, 30));
       const c = typeof CastleBots !== 'undefined' && CastleBots.company ? CastleBots.company(m.id) : null;
@@ -1726,18 +1509,17 @@ const AIDirector = (() => {
     }
     const st = state.get(id);
     if (st) { st.last = Date.now(); st.said++; }
-    if (speaking && speaking.id === id && !speaking.chat && speaking.audioAt !== null && id !== AI.CLAUDIA) lastBotHeard = Date.now();
+    if (speaking && speaking.id === id && !speaking.chat && id !== AI.CLAUDIA) {
+      if (speaking.audioAt !== null) lastBotHeard = Date.now();
+      if (speaking.origin || speaking.followUp) leaveRoomUntil = Date.now() + ROOM_TURN_GAP;
+    }
     if (speaking && speaking.id === id && speaking.chat) lateChat.set(id, Date.now() + 10000);
     if (speaking && speaking.id === id) {
       const cb = speaking.after;
       speaking = null;
       if (cb) cb();
     }
-    if (thread && thread.waiting === id) {
-      thread.waiting = null;
-      thread.nextAt = Date.now() + 450 + Math.random() * 850;
-    }
-    if (renewing.has(id)) renew(id);
+    if (thread?.from === id) thread.nextAt = Date.now() + 450 + Math.random() * 850;
   }
 
   function hostSpeech(on) {
@@ -1753,23 +1535,15 @@ const AIDirector = (() => {
     if (id === AI.CLAUDIA && typeof Voice !== 'undefined' && Voice.reading) return false;
     // A dropped voice socket is removed by AI. Reopen it on demand so
     // this request queues behind its settings instead of vanishing.
-    if (id !== AI.CLAUDIA && !AI.agent(id)) renew(id);
+    if (id !== AI.CLAUDIA && !AI.agent(id)) register(bots.find(b => b.id === id));
     speaking = { id, since: Date.now(), audioAt: null, overlap: null, chat,
       after: after || null, firm: !!firm, onText: onText || null, to: null, ally: false };
     if (id !== AI.CLAUDIA) lastBotTurn = Date.now();
-    freshen(id, false);
     const self = id === AI.CLAUDIA ? null : Session.playerById(id);
-    /* The facts go first, and the dead go last as well: a model reads the
-       end of what it is given hardest, and an AI asking a poisoned man
-       where he was last night is the mistake people notice most. */
-    const gone = Session.state ? goneList(Session.state) : [];
     AI.ask(id, factsNow(Session.state) + '\n'
-      + (self ? '[You are ' + self.name + '. Anybody named in quotes below is somebody else talking, not you; never answer as them or speak for them.]\n' : '')
-      + (self && !chat ? aloudTag(id) : '')
-      + cue
-      + (gone.length ? '\n[Remember: ' + gone.map(g => g.name).join(', ') + ' ' + (gone.length > 1 ? 'are' : 'is')
-        + ' out of the game and cannot hear or answer. Do not address them, ask them anything, or suggest voting for them.]' : ''),
-      chat ? { muted: true } : undefined);
+      + (self ? 'You are ' + self.name + '. ' : '')
+      + (self && !chat ? aloudTag(id) : '') + cue,
+      chat ? { muted: true, chat: true } : undefined);
     return true;
   }
   const GIVES_AWAY = [
@@ -1799,7 +1573,7 @@ const AIDirector = (() => {
 
   function askSilent(id, cue) {
     if (!active || botSpeechBlocked(Session.state, id)) return false;
-    freshen(id, false);
+    if (!AI.agent(id)) register(bots.find(b => b.id === id));
     silentTurns.set(id, Date.now() + 25000);
     const self = Session.playerById(id);
     const gone = Session.state ? goneList(Session.state) : [];
@@ -1823,7 +1597,6 @@ const AIDirector = (() => {
      were there" — and that one answers next, as a person would. A few
      exchanges at most, then the people get the room back; a person
      speaking ends it at once. */
-  const AI_RUN_MAX = 3;
   /* Spoken to, not merely mentioned: "Isla, where were you?", "what do
      you think, Isla?", or any question with their name in it. "I agree
      with Fergus" is not Fergus's turn. */
@@ -1847,6 +1620,7 @@ const AIDirector = (() => {
   }
   function spokeTo(b, text, s) {
     const turn = speaking && speaking.id === b.id ? speaking : null;
+    if (!turn || turn.followUp) return;
     if (pendingAI && pendingAI.from === b.id && turn && pendingAI.turn === turn) {
       pendingAI.text = (pendingAI.text + ' ' + text).slice(-400);     // the rest of the same turn
       return;
@@ -1863,14 +1637,11 @@ const AIDirector = (() => {
   function answerAI(s, quiet) {
     const p = pendingAI;
     const from = bots.find(x => x.id === p.from), to = bots.find(x => x.id === p.to);
-    if (!from || !to || Date.now() - p.at > 20000 || aiRun >= AI_RUN_MAX || !hears(to.id, from.id, s)) { pendingAI = null; return; }
+    if (!from || !to || Date.now() - p.at > 20000 || !hears(to.id, from.id, s)) { pendingAI = null; return; }
     // a breath after they finish; a person who starts talking goes first
     if (quiet < QUIET_BEFORE_BOT || Date.now() - state.get(from.id).last < 700) return;
     pendingAI = null;
-    aiRun++;
     state.get(to.id).with = from.id;
-    const origin = { id: from.id, name: from.name, text: p.text, named: [to.id] };
-    thread = { origin, said: [], left: 0, waiting: to.id, nextAt: 0, used: new Set([to.id, from.id]) };
     const where = s.phase === 'tasks' ? castleWhere(to, from)
       : s.phase === 'night' ? 'It is night. You are in the turret, meeting in secret with your fellow Traitor, where nobody else can hear.'
       : 'Right now: ' + phaseWords(s) + '.';
@@ -1880,11 +1651,8 @@ const AIDirector = (() => {
       if (d.agree) makePact(to.id, from.id, from.id);
       deal = ' ' + allyAnswer(to, from, d);
     }
-    speak(to.id, where + ' ' + from.name + ' just said to you: "' + p.text + '". '
-      + 'Answer ' + from.name + ' out loud, directly and as yourself, in one or two short sentences — agree, push back, or ask them something pointed.'
-      + deal
-      + (aiRun < AI_RUN_MAX - 1 ? ' You can put a question back to them, or bring somebody else in by name.' : ' Then leave room for the others.')
-      + strategyCue(to, s));
+    if (speak(to.id, where + ' ' + from.name + ' just said to you: "' + p.text + '". '
+      + 'Answer briefly, then let the others speak.' + deal)) speaking.followUp = true;
   }
 
   /* At breakfast, in the lulls between arrivals, the table talks among
@@ -1903,7 +1671,7 @@ const AIDirector = (() => {
     const to = ais.length && Math.random() < 0.6 ? ais[Math.floor(Math.random() * ais.length)] : others[Math.floor(Math.random() * others.length)];
     roomRemarks++;
     if (speak(b.id, 'Right now: ' + phaseWords(s) + '. Turn to ' + to.name + ' and say one or two short sentences to them by name about last night — who you think did it and why, or ask them straight out where they were or who they suspect.'
-      + focusFor(b))) speaking.to = to.bot ? to.id : null;
+      + ' ' + focusFor(b))) speaking.to = to.bot ? to.id : null;
   }
 
   /* By day, two AIs working side by side have a word. With somebody in
@@ -1960,7 +1728,7 @@ const AIDirector = (() => {
         + (traitor ? ' Secret Traitor goal: steer them onto a Faithful with a real detail; never reveal your role.' : '');
     }
     thread = null;
-    if (!speak(a.id, cue + focusFor(a))) return false;
+    if (!speak(a.id, cue + ' ' + focusFor(a))) return false;
     speaking.to = c.id;
     speaking.ally = ally;
     state.get(a.id).with = c.id;
@@ -2047,7 +1815,7 @@ const AIDirector = (() => {
     h.allied = h.text;
     const near = audienceNow(h, s);
     if (!near.length) return;
-    const named = near.find(b => h.named.indexOf(b.id) >= 0) || null;
+    const named = near.find(b => b.id === h.named[0]) || null;
     const said = '"' + h.text + '"';
     if (UNALLY.test(h.text)) {
       const b = named || near.find(b => pactOf(b.id, h.id));
@@ -2171,7 +1939,6 @@ const AIDirector = (() => {
       const from = findByName(a.name) || (c ? Session.playerById(c.with) : null);
       if (!from || from.id === botId) return { ok: false, reason: 'Say who you are getting away from.' };
       uneasy.add(botId + ':' + from.id);
-      promptDirty = true;
       CastleBots.flee(botId, from.id);
       return { ok: true };
     }
@@ -2279,7 +2046,6 @@ const AIDirector = (() => {
   function tick() {
     if (!active || !Session.state) return;
     const s = Session.state;
-    refreshPrompts(false);
     if (speaking && speaking.chat && Date.now() - speaking.since > CHAT_TIMEOUT * 1000) {
       AI.hush(speaking.id, true);           // a reply that never came is not let out later
       finishTurn(speaking.id);
@@ -2288,7 +2054,10 @@ const AIDirector = (() => {
        as it is: freeing the turn while its voice runs on is how the next
        AI ended up talking over it. A line already being heard is timed
        from its first word, so a slow-to-write answer is not chopped. */
-    if (speaking && !speaking.chat && Date.now() - (speaking.audioAt || speaking.since) > TURN_TIMEOUT * 1000) {
+    const stalledReply = speaking?.origin && (speaking.origin.named.length || question(speaking.origin))
+      && speaking.audioAt === null && Date.now() - speaking.since > 8500;
+    if (speaking && !speaking.chat && (stalledReply || Date.now() - (speaking.audioAt || speaking.since) > TURN_TIMEOUT * 1000)) {
+      if (stalledReply) { retryReply(); thread = null; }
       if (speaking.id !== AI.CLAUDIA) AI.hush(speaking.id, true);
       finishTurn(speaking.id);
     }
@@ -2405,13 +2174,13 @@ const AIDirector = (() => {
      Talk to the room and the room talks back — the way a room does. One
      of them answers first, after the beat it takes a person to realise
      they are the one answering. Then, as often as not, somebody else
-     picks it up; and with a full house, sometimes a third. Never two at
+     picks it up. At most two voices and never two at
      once, never all of them. A person speaking ends the follow-up chain;
      a voice already underway gets its opening before giving way.
 
      Whoever was named answers. A remark aimed at another person by name
      is left to them. By day only the AIs in earshot can hear it at all. */
-  let thread = null;     // { origin, said: [{ id, name, text }], left, waiting, nextAt, used: Set }
+  let thread = null;     // one optional follow-up to a human's exchange
   let lastPhase = null;
   let lastBanter = 0;
 
@@ -2492,6 +2261,7 @@ const AIDirector = (() => {
     }
     for (const b of bots) if (b.id !== writing && AI.speaking(b.id)) AI.hush(b.id, true);
     thread = null;
+    pendingAI = null;
   }
 
   /* The round table and the fire open with her: until the floor has been
@@ -2518,8 +2288,8 @@ const AIDirector = (() => {
     if (s.floor && !s.floor.done && s.floor.playerId) return;
     allianceIntent(s, quiet);
     // one AI just spoke to another by name: that one answers before anybody chips in
-    if (pendingAI && !heardLast && !(thread && thread.waiting)) { thread = null; return answerAI(s, quiet); }
-    if (thread && !thread.waiting && !heardLast) return followUp(s, quiet);
+    if (pendingAI && !heardLast) { thread = null; return answerAI(s, quiet); }
+    if (thread && !heardLast) return followUp(s, quiet);
     const h = heardLast;
     if (!h) {
       if (s.floor && s.floor.all) return openTurn(s, quiet);
@@ -2528,19 +2298,13 @@ const AIDirector = (() => {
     }
     if (Date.now() - h.at > 20000) { heardLast = null; return; }
     const soloBot = oneOnOneBot(h.id, s);
-    // Usually wait for a gap; occasionally take a short, assertive turn.
-    const among = !soloBot && humansTalkingTogether() && !h.named.length;
-    const waiting = quiet < turnGap(h, among);
-    const cutIn = waiting && canCutIn(quiet);
-    if (waiting && !cutIn) return;
+    const among = !soloBot && !h.named.length && humansTalkingTogether(h.id);
+    if (quiet < turnGap(h, among)) return;
     heardLast = null;
     const b = replier(h, s);
     if (!b) return;
-    /* A person who spoke to the room gets an answer. This used to skip
-       every other remark that did not name an AI, which is a room that
-       ignores you half the time. Only two people talking to each other
-       are left to it, now and then. */
-    if (!soloBot && !cutIn && !h.named.length && among && !question(h)) {
+    // Give two people space unless someone asks a question or requests an action.
+    if (among && !h.intent && !question(h)) {
       leaveRoomUntil = Date.now() + ROOM_TURN_GAP;
       return;
     }
@@ -2548,15 +2312,10 @@ const AIDirector = (() => {
     const st = state.get(b.id);
     st.with = h.id;
     st.addressed = 0;
-    const pool = soloBot ? [] : audienceNow(h, s).filter(x => x.id !== b.id);
-    const n = pool.length;
-    // Occasionally one other voice joins; then the humans get the room back.
-    let left = 0;
     const intent = h.intent && h.intent.bot === b.id ? h.intent.cue : null;
-    if (!soloBot && !cutIn && !intent && n >= 1 && Math.random() < 0.35) left++;
-    thread = { origin: h, said: [], left, waiting: b.id, nextAt: 0, used: new Set([b.id]) };
-    const cue = intent || chatCue(b, h, s) + (cutIn
-      ? ' Briefly cut in with one relevant point, naturally and confidently. One short sentence; do not ask permission to speak.' : '');
+    thread = !soloBot && !intent && audienceNow(h, s).length > 1 && Math.random() < 0.35
+      ? { origin: h, from: b.id, text: '', nextAt: 0 } : null;
+    const cue = intent || chatCue(b, h, s);
     if (speak(b.id, cue)) speaking.origin = h;
   }
 
@@ -2648,14 +2407,6 @@ const AIDirector = (() => {
     return null;
   }
 
-  function canCutIn(quiet) {
-    const now = Date.now();
-    if (quiet >= QUIET_BEFORE_BOT || now < nextCutInAt || now < leaveRoomUntil
-        || now - lastBotTurn < CUT_IN_GAP_MS) return false;
-    nextCutInAt = now + CUT_IN_CHECK_MS;
-    return Math.random() < CUT_IN_CHANCE;
-  }
-
   /* The AIs who could have heard this person: everybody, or by day
      whoever is near enough. */
   function listeners(humanId, s) {
@@ -2694,53 +2445,34 @@ const AIDirector = (() => {
   }
 
   function chatCue(b, h, s) {
-    const me = Session.playerById(b.id);
     const where = s.phase === 'tasks' ? castleWhere(b, h)
       : s.phase === 'night' ? 'It is night. You are in the turret, meeting in secret with your fellow Traitor, where nobody else can hear.'
       : 'Right now: ' + phaseWords(s) + '.';
     const toYou = h.named.indexOf(b.id) >= 0;
     const solo = oneOnOneBot(h.id, s) === b;
-    /* The game plan is background; what they said is the turn. It goes
-       last, where the model reads hardest — after the plan it came
-       second to "say the name and ask who is with you", and the AI
-       pushed its plan instead of answering. */
-    const plan = strategyCue(b, s).trim();
-    const line = where + (plan ? ' [Your game, as background — use it only where it fits your answer: ' + plan + ']' : '')
-      + ' ' + h.name + ' just said' + (toYou || solo ? ' to you' : '') + ': "' + h.text + '". '
-      + (me && !me.alive ? 'You are out of the game, but answer them kindly. ' : '');
-    const tCue = s.phase === 'night' ? turretOrderCue(liveTurretOrder(), b.id) : '';
-    const listen = ' Respond to what ' + h.name + ' actually said: if they asked something, answer it first, plainly; if they made a point, react to that point. Do not change the subject.';
-    if (solo) {
-      return line + (s.phase === 'night'
-        ? 'You are having a 1-on-1 conversation in the turret. Answer ' + h.name + ' out loud, directly and naturally, in one or two short sentences — react to what they said or ask what they think.'
-        : 'You are in a 1-on-1 conversation with ' + h.name + '. Answer ' + h.name + ' out loud, directly and naturally, in one or two short sentences — react to what they said and ask or share something back.')
-        + tCue + listen;
-    }
-    return line
-      + 'Answer ' + h.name + ' out loud, naturally, as yourself — react like a person would, in one short sentence'
-      + (s.phase === 'table' || s.phase === 'finale' ? ', two at most — and use what you remember of the game so far: the votes, who was banished, what you saw. Address their point directly, press for a specific answer, or build on their theory.' : '. Be playful when it fits, and sometimes ask a genuine follow-up question.')
-      + tCue + listen;
+    // A direct answer takes priority over strategy and prepared remarks.
+    const v = Session.privateView(b.id);
+    const background = v?.role === 'traitor' && (s.phase === 'table' || s.phase === 'finale')
+      ? ' [Your game, as background: only if relevant, plant one believable seed of doubt.]' : '';
+    const line = where + background + ' ' + h.name + ' just said' + (toYou || solo ? ' to you' : '') + ': "' + h.text + '". ';
+    return line + (solo ? 'You are in a 1-on-1 conversation ' + (s.phase === 'night' ? 'in the turret ' : '') + 'with ' + h.name + '. ' : '')
+      + 'If asked a question, answer it first. Otherwise respond to their actual point. One short sentence.'
+      + (s.phase === 'night' ? turretOrderCue(liveTurretOrder(), b.id) : '');
   }
 
   /* An occasional second voice hears the answer and adds something new. */
   function followUp(s, quiet) {
     const t = thread;
-    if (!t.left || !t.said.length) { thread = null; return; }
     if (Date.now() < t.nextAt) return;
-    if (quiet < QUIET_BEFORE_BOT) { thread = null; return; } // a person is talking: let them
-    const pool = audienceNow(t.origin, s).filter(b => !t.used.has(b.id));
-    if (!pool.length) { thread = null; return; }
-    pool.sort((a, b) => state.get(a.id).last - state.get(b.id).last);
-    const b = Math.random() < 0.6 ? pool[0] : pool[Math.floor(Math.random() * pool.length)];
-    t.left--;
-    t.used.add(b.id);
-    t.waiting = b.id;
-    const so = t.said.map(x => x.name + ' answered: "' + x.text + '"').join(' Then ');
-    speak(b.id, (s.phase === 'tasks' ? 'You are nearby, doing your jobs, and overheard this. ' : '')
+    thread = null;
+    if (!t.text || quiet < QUIET_BEFORE_BOT) return;
+    const pool = audienceNow(t.origin, s).filter(b => b.id !== t.from && hears(b.id, t.from, s));
+    if (!pool.length) return;
+    const b = pool.sort((a, b) => state.get(a.id).last - state.get(b.id).last)[0];
+    const so = nameOf(t.from) + ' answered: "' + t.text + '"';
+    if (speak(b.id, (s.phase === 'tasks' ? 'You are nearby, doing your jobs, and overheard this. ' : '')
       + t.origin.name + ' said: "' + t.origin.text + '". ' + so + '. '
-      + 'Chip in yourself — agree, tease, disagree, or ask something — in one short, casual sentence. '
-      + 'Do not repeat what they said, and do not start with their name every time. Give the human something to respond to.'
-      + strategyCue(b, s));
+      + 'Add one new point in a short sentence.')) speaking.followUp = true;
   }
 
   /* An occasional detour between jobs. Movement brings the contestant
@@ -2768,7 +2500,7 @@ const AIDirector = (() => {
   }
 
   function startEncounter(botId, humanId, onSpoken) {
-    if (!active || !Session.state || Session.state.phase !== 'tasks' || speaking
+    if (!active || !Session.state || Session.state.phase !== 'tasks' || speaking || heardLast || unanswered.size
         || botSpeechBlocked(Session.state) || humansQuietFor() < QUIET_BEFORE_BOT
         || Date.now() - lastBotTurn < ROOM_TURN_GAP) return false;
     if (shutOut(botId, humanId)) return false;
@@ -2779,8 +2511,7 @@ const AIDirector = (() => {
     const where = typeof Chores !== 'undefined' ? Chores.roomName(pose && pose.room) : 'the castle';
     const v = Session.privateView(botId) || {};
     state.get(botId).with = humanId;
-    thread = { origin: { id: h.id, name: h.name, text: '(nothing — you started this)', named: [] },
-               said: [], left: 0, waiting: b.id, nextAt: 0, used: new Set([b.id]) };
+    thread = null;
     const shut = shutInWith(b, h);
     /* Sometimes it is more than a chat: a Faithful with a suspicion to
        share, or a Traitor with one to plant, asks for a word in private. */
@@ -2885,7 +2616,7 @@ const AIDirector = (() => {
     h.acted = h.text;
     const near = audienceNow(h, s);
     if (!near.length) return;
-    const named = near.find(b => h.named.indexOf(b.id) >= 0) || null;
+    const named = near.find(b => b.id === h.named[0]) || null;
     const said = '"' + h.text + '"';
     const ask = asks.get(h.id);
     const asker = ask && Date.now() - ask.at < ASK_ANSWER_MS ? near.find(b => b.id === ask.bot) || null : null;
@@ -2992,7 +2723,6 @@ const AIDirector = (() => {
     if (!b || !o) return;
     if (kind === 'fled') {
       uneasy.add(botId + ':' + otherId);
-      promptDirty = true;
       queue(b.id, 'You have suddenly decided you do not trust ' + o.name + ' — you think they could be the Traitor with the poison — and you are getting away from them before they can slip it to you. '
         + 'Make a quick excuse in a few words as you hurry off. Do not accuse them yet.');
     } else if (kind === 'private' && !o.bot) {
@@ -3073,11 +2803,8 @@ const AIDirector = (() => {
 
   function strategyCue(b, s) {
     if (s.phase !== 'table' && s.phase !== 'finale') return '';
-    const v = Session.privateView(b.id);
-    return (v && v.role === 'traitor'
-      ? ' Secret Traitor goal: dig into this exchange and plant one believable seed of doubt about a Faithful — including a human if they are sharp or drawing heat. Use a real remark, vote or observation, ask a leading question, and let the room draw the conclusion. Stay in character as a Faithful; never expose private knowledge.'
-      : ' Test the theory against what was actually said or seen — challenge anyone whose story feels thin, human or otherwise, and only back them when their answer makes sense.')
-      + focusFor(b) + (typeof AIStrategy !== 'undefined' ? AIStrategy.cue(stratCtx(b)) : '') + callbackCue(b, s) + owedCue(b, s);
+    return ' ' + (typeof AIStrategy !== 'undefined' ? AIStrategy.cue(stratCtx(b)) : '')
+      + callbackCue(b, s) + owedCue(b, s);
   }
 
   /* ---------------- ballots ---------------- */
@@ -3452,15 +3179,13 @@ const AIDirector = (() => {
     hostSpeech(false);
   }
 
-  function discussionStarted() { if (claudiaLive) promptDirty = true; }
+  function discussionStarted() { judgeAsk = null; }
   function discussionEnded() { judgeAsk = null; }
 
   /* ---------------- the room moving ---------------- */
 
   function onNet(e) {
     if (!active) return;
-    if (e.type === 'phase' || e.type === 'state' || e.type === 'murder' || e.type === 'reveal'
-        || e.type === 'nameReveal' || e.type === 'tally') promptDirty = true;
     /* The banished have had their last words; the role is the card's to
        announce (big text, sound, Claudia). An AI still mid-sentence when
        the floor closes or the reveal lands is cut off, so nobody says
@@ -3490,21 +3215,19 @@ const AIDirector = (() => {
       queued.clear();
       allyAsks.clear();
       pendingAI = null;
-      aiRun = 0;
       roomRemarks = 0;
       lastPairAt = Date.now();
       tableOpened = false;
       claudiaLastBusy = Date.now();
       commentOpportunity = 0;
       leaveRoomUntil = 0;
-      nextCutInAt = Date.now() + CUT_IN_CHECK_MS;
       lastBanter = Date.now();
       for (const st of state.values()) st.said = 0;
       const s = Session.state;
       AI.listen(s.players.filter(p => !p.bot && p.alive).map(p => ({ id: p.id, name: p.name })));
     }
     const day = 'Day ' + ((Session.state ? Session.state.day : 0) + 1) + ': ';
-    const log = (text) => { chronicle.push(day + text); if (chronicle.length > 120) chronicle.shift(); promptDirty = true; };
+    const log = (text) => { chronicle.push(day + text); if (chronicle.length > 120) chronicle.shift(); };
     if (e.type === 'phase' && Session.state && Session.state.phase === 'night' && Session.state.shield
         && Session.state.shield.day === Session.state.day) {
       const sh = Session.state.shield;

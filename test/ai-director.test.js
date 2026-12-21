@@ -35,8 +35,8 @@ function world(opts = {}) {
   const speaking = new Set();
   const AI = {
     CLAUDIA: 'claudia-id', available: true, ready: true,
-    agent: () => ({}), spawn() {}, prompt(id, text) { prompts.push({ id, text }); }, listen() {}, say() {}, tool() {},
-    ask(id, text, o) { asked.push({ id, text, at: now, muted: !!(o && o.muted) }); speaking.add(id); },
+    agent: () => ({}), spawn() {}, prompt(id, build) { prompts.push({ id, build, get text() { return build(false); } }); }, listen() {}, say() {}, tool() {},
+    ask(id, text, o) { asked.push({ id, text, brief: prompts.findLast(p => p.id === id)?.build(!!o?.chat), at: now, muted: !!(o && o.muted) }); speaking.add(id); },
     hush(id) { speaking.delete(id); },
     speaking: (id) => speaking.has(id),
     on(evt, fn) {
@@ -598,7 +598,7 @@ test('at the open table, a person who speaks gets an answer', () => {
   ok(/Ana just said/.test(W.asked[0].text), 'to what was said');
 });
 
-test('every voice is told the whole game, not just the last few lines', () => {
+test('the brief keeps votes and banishments after a long argument', () => {
   const W = world();
   const pl = W.ctx.Session.state.players;
   W.net({ type: 'nameReveal', playerId: 'm', targetId: 'f' });
@@ -890,7 +890,7 @@ test('alone behind a door, an AI offers a deal — and hears your yes', () => {
 
 section('ai — talking to each other');
 
-test('an AI that names another AI hands it the next turn, and a person speaking ends the chain', () => {
+test('a named bot can take the second turn and the next human chooses who answers again', () => {
   const W = world();
   W.say('p1', 'Morag, what do you make of all this?');
   W.step(2);
@@ -901,11 +901,11 @@ test('an AI that names another AI hands it the next turn, and a person speaking 
   ok(/Morag just said to you: "Honestly, Isla/.test(W.asked[1].text), 'to what Morag said');
   W.reply('i', 'Fergus, tell her, Morag will not listen to me — I was with you all afternoon.');
   W.step(2);
-  eq(W.asked[2].id, 'f', 'Fergus is brought in by name');
-  W.say('p1', 'Hang on, everybody.');
-  W.reply('f', 'Struan, back me up here.');
+  eq(W.asked.length, 2, 'Isla cannot bring in a third voice');
+  W.say('p1', 'Fergus, were you with Isla?');
   W.step(1.5);
-  ok(!W.asked.slice(3).some(a => a.id === 's'), 'a person speaking ends the AIs’ chain');
+  eq(W.asked[2].id, 'f');
+  ok(W.asked[2].text.includes('were you with Isla?'));
 });
 
 test('mentioning another AI is not handing it the floor; asking it something is', () => {
@@ -928,11 +928,11 @@ test('mentioning another AI is not handing it the floor; asking it something is'
 test('a long game trims the oldest talk, never the facts or the newest lines', () => {
   const W = world();
   for (let k = 0; k < 120; k++) W.net({ type: 'nameReveal', playerId: 'p1', targetId: 'p2' });
-  for (let k = 0; k < 190; k++) W.emit('heard', { id: 'p2', text: 'Line ' + k + ' — ' + 'a long, winding remark about the library and the turret and the stair. '.repeat(3), final: true });
+  for (let k = 0; k < 215; k++) W.emit('heard', { id: 'p2', text: 'Line ' + k + ' — ' + 'a long, winding remark about the library and the turret and the stair. '.repeat(3), final: true });
   W.say('p1', 'Fergus, the very latest thing I said.');
   W.step(2);
-  const p = latest(W, 'f');
-  ok(p.length <= 28000, 'inside the bridge’s limit: ' + p.length);
+  const p = W.asked.findLast(a => a.id === 'f').brief;
+  ok(p.length <= 4200, 'bounded brief: ' + p.length);
   ok(/YOUR PLAN RIGHT NOW/.test(p) && /YOUR READ ON THE OTHERS/.test(p), 'the read and the plan survive');
   ok(/the very latest thing I said/.test(p), 'and so does the newest line');
 });
@@ -949,7 +949,7 @@ test('the AIs’ chain gives the room back after a few exchanges', () => {
     W.reply(who, names[order[k + 1]] + ', what do you think?');
     W.step(2);
   }
-  ok(W.asked.length <= 5, 'one answer to Ana, then at most four AI-to-AI turns: ' + W.asked.length);
+  ok(W.asked.length <= 2, 'one answer to Ana and at most one follow-up: ' + W.asked.length);
 });
 
 test('two AIs working side by side have a word you can overhear', () => {
@@ -1283,7 +1283,7 @@ test('turn gaps: unfinished words wait longest, a named question least', () => {
   ok(g({ text: 'I reckon it was', final: false, named: [] }) > g({ text: 'I reckon it was Bo.', final: true, named: [] }));
 });
 
-test('a line spoken to the dead is dropped, and the voice starts afresh', () => {
+test('a line spoken to the dead is dropped without replacing the shared director', () => {
   const W = world();
   const spawned = [];
   W.ctx.AI.spawn = (spec) => spawned.push(spec.id);
@@ -1300,10 +1300,10 @@ test('a line spoken to the dead is dropped, and the voice starts afresh', () => 
   W.emit('text', { id: 'f', text: 'Morag, did you see anything?' });
   const p = latest(W, 'i');
   ok(!/did you see anything/.test(p), 'never reaches anybody');
-  ok(spawned.indexOf('f') >= 0, 'Fergus is given a fresh agent');
+  eq(spawned, [], 'no fresh agent required');
 });
 
-test('when somebody goes, every voice still playing gets a fresh agent', () => {
+test('when somebody goes, the game refreshes the briefs without reconnecting', () => {
   const W = world();
   const spawned = [];
   W.ctx.AI.spawn = (spec) => spawned.push(spec.id);
@@ -1312,7 +1312,10 @@ test('when somebody goes, every voice still playing gets a fresh agent', () => {
   kill(W, 's', 'faithful');
   W.net({ type: 'reveal' });
   W.step(1);
-  eq(spawned.slice().sort(), ['f', 'i', 'm'], 'the living, and not the gone');
+  eq(spawned, []);
+  W.say('p1', 'Isla, who is next?');
+  W.step(2);
+  ok(/GONE.*Struan/.test(W.asked.at(-1).text));
 });
 
 test('a sentence already being spoken runs on through a change of scene', () => {
@@ -1560,6 +1563,37 @@ test('a turn that runs out of time is hushed as it is freed, never left talking'
   ok(hushed.includes(holder), 'the slot is not freed with the voice still running');
 });
 
+test('a recognized question gets one retry for an empty or stalled reply', () => {
+  for (const empty of [true, false]) {
+    const W = world({ random: [0.9] });
+    W.say('p1', 'Morag, why were you in the library?');
+    W.step(2);
+    if (empty) {
+      W.emit('speaking', { id: 'm' });
+      W.emit('done', { id: 'm', audio: false });
+    }
+    W.step(empty ? 2 : 9);
+    eq(W.asked.map(a => a.id), ['m', 'm']);
+    ok(W.asked[1].text.includes('why were you in the library?'));
+    W.emit('done', { id: 'm', audio: false });
+    W.step(3);
+    eq(W.asked.length, 2, 'no infinite retries');
+  }
+});
+
+test('a player can immediately interrupt an optional second voice', () => {
+  const W = world({ random: [0.05] });
+  W.say('p1', 'Morag, who was there?');
+  W.step(2);
+  W.reply('m', 'Fergus, do you remember?');
+  W.step(2);
+  W.emit('speaking', { id: 'f' });
+  W.say('p1', 'Isla, did you see them?');
+  ok(!W.speaking.has('f'));
+  W.step(2);
+  eq(W.asked.at(-1).id, 'i');
+});
+
 test('a slow reply already being heard is timed from its first word, not chopped', () => {
   const W = world({ random: [0.9] });
   const hushed = watchHush(W);
@@ -1644,10 +1678,9 @@ test('what was typed in the Traitors\' chat is marked as typed, and a Traitor\'s
   const spoken = W.asked[W.asked.length - 1];
   eq(spoken.id, 'm');
   ok(/SPOKEN OUT LOUD/.test(spoken.text) && /Traitors' chat may be said aloud/.test(spoken.text), 'told it is out loud, and the chat stays secret');
-  const mine = W.prompts.filter(x => x.id === 'm').pop().text;
-  ok(/\[Ana, TYPED in the secret Traitors' chat — never said aloud\]: Morag, slip the poison/.test(mine), 'her message is marked typed');
-  ok(/\[Morag \(you\), TYPED in the secret Traitors' chat/.test(mine), 'and so is its own reply');
-  ok(/You talk in two ways/.test(mine), 'the two channels are explained');
+  const mine = spoken.brief;
+  ok(/Ana, TYPED.*Morag, slip the poison/.test(written.brief), 'her message reaches the private turn');
+  ok(!/slip the poison|Fergus gets it|TYPED/.test(mine), 'neither side enters the spoken brief');
   const faithful = W.prompts.filter(x => x.id === 'f').pop().text;
   ok(!/slip the poison/.test(faithful), 'a Faithful never sees it');
 });

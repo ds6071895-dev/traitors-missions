@@ -80,6 +80,7 @@ const Party = (() => {
     wire:   new Set(),   // (envelope, fromPeer)
     sync:   new Set(),   // (payload, fromPeer)
     ai:     new Set(),   // (message) — the AI bridge, to the host only
+    speech: new Set(),   // feedback for this microphone only
     claudia:new Set(),   // (message) — one of Claudia's lines, read to you, has finished
     tchat:  new Set(),   // ({ id, text, at }) — the Traitors' chat; living Traitors and the host only
     error:  new Set(),   // (message)
@@ -374,6 +375,7 @@ const Party = (() => {
       if (current()) emit(channel, data, from);
     };
     candidate.onAI = (msg) => { if (current()) emit('ai', msg); };
+    candidate.onSpeech = (msg) => { if (current()) emit('speech', msg); };
     candidate.onClaudia = (msg) => { if (current()) emit('claudia', msg); };
     candidate.onTraitorChat = (msg) => { if (current()) emit('tchat', msg); };
     candidate.onRoster = (players, authority) => {
