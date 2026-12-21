@@ -412,7 +412,7 @@ function fakeDeepgram() {
       await until(() => [f, i].every(id => fromHost.some(m => m.op === 'ready' && m.id === id)));
       const st = dg.seen.settings.at(-1);
       eq(st.agent.think.provider.model, 'gpt-6-luna');
-      eq(st.settings.flags.history, false);
+      eq(st.flags.history, false); eq(st.settings, undefined);
       ok(/FAITHFUL PLAYBOOK/.test(st.agent.think.prompt) && /TRAITOR PLAYBOOK/.test(st.agent.think.prompt), 'the shared playbook');
       ok(st.agent.think.prompt.length < 25000, 'inside the managed prompt limit');
       A.Party.ai({ op: 'ask', id: f, brief: 'Fergus only', text: 'Who did you see?' });

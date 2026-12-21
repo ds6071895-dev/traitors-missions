@@ -372,7 +372,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
         if (agent.closed || agent.ws !== ws) return;
         ws.send(JSON.stringify({
           type: 'Settings',
-          ...(director ? { settings: { flags: { history: false } } } : {}),
+          ...(director ? { flags: { history: false } } : {}),         // top level: there is no `settings` key
           audio: { input: { encoding: 'linear16', sample_rate: 24000 },
                    output: { encoding: 'linear16', sample_rate: 24000, container: 'none' } },
           agent: {
