@@ -161,8 +161,9 @@ test('every pick has fallbacks, and free picks stay free unless allowed', () => 
 test('thinking is off where a model allows it, and as little as it allows where not', () => {
   eq(LLM.reasoningFor({ reasoning: { mandatory: false, supported_efforts: ['high', 'low', 'none'] } }, 'none'), { effort: 'none', exclude: true });
   eq(LLM.reasoningFor({ reasoning: { mandatory: true, supported_efforts: ['max', 'high', 'low'] } }, 'none'), { effort: 'low', exclude: true });
-  eq(LLM.reasoningFor({ reasoning: { mandatory: false } }, 'none'), undefined);
-  eq(LLM.reasoningFor(null, 'low'), undefined);
+  eq(LLM.reasoningFor({ reasoning: { mandatory: false } }, 'none'), { effort: 'none', exclude: true }, 'told to stop thinking even with no efforts listed');
+  eq(LLM.reasoningFor({ reasoning: { mandatory: true } }, 'none'), undefined, 'a model that must think is left alone');
+  eq(LLM.reasoningFor(null, 'low'), { effort: 'low', exclude: true });
 });
 
 (async () => {

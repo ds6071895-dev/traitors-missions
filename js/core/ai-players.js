@@ -25,8 +25,8 @@ const AIPlayers = (() => {
     paid: [{ id: 'anthropic/claude-haiku-5.5', label: 'Claude Haiku 5.5', note: 'Recommended — quick, sharp, stays in character', input: 0.1, output: 0.5 },
            { id: 'mistralai/mistral-5-flash', label: 'Mistral 5 Flash', note: 'Smartest per penny; thinks a moment first', input: 0.08, output: 0.24 },
            { id: 'openai/gpt-6-luna', label: 'GPT-6 Luna', note: 'Quick', input: 0.1, output: 0.5 }],
-    free: [{ id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B', note: 'Best free all-rounder — quick', input: 0, output: 0 },
-           { id: 'z-ai/glm-5.3:free', label: 'GLM 5.3', note: 'Clever, but thinks first: slow', input: 0, output: 0 }],
+    free: [{ id: 'openrouter/free', label: 'Best free model available', note: 'OpenRouter picks a free model that is up right now — recommended free', input: 0, output: 0 },
+           { id: 'nvidia/nemotron-3.5-lightning:free', label: 'Nemotron 3.5 Lightning', note: 'Fastest free', input: 0, output: 0 }],
   };
   const DEFAULT_MODEL = 'anthropic/claude-haiku-5.5';
 
@@ -103,7 +103,7 @@ const AIPlayers = (() => {
   /* ---------------- the panel ---------------- */
 
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const isFree = (id) => /:free$/.test(String(id || ''));
+  const isFree = (id) => /:free$/.test(String(id || '')) || id === 'openrouter/free';
   const pickedModel = () => AI.settings().model || DEFAULT_MODEL;
   function modelList() {
     const c = AI.catalog && (AI.catalog.paid.length || AI.catalog.free.length) ? AI.catalog : FALLBACK_MODELS;

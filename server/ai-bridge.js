@@ -313,6 +313,9 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     else { s.speech = null; s.speechKey = null; }
     s.brainKey = r && r.ok ? router : null;
     const warnings = [a, d, r].filter(x => x && x.warning).map(x => x.warning);
+    if (r && r.ok && r.limitLeft === 0 && !LLM.isFree(s.model)) {
+      warnings.unshift('This OpenRouter key has no spending limit left, so paid models will be refused — pick a free model, or raise the key\'s limit on OpenRouter.');
+    }
     const errors = [];
     if (a && !a.ok) errors.push(a.error);
     if (!s.speech && d && !d.ok) errors.push(d.error);
@@ -349,7 +352,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     s.lastIssue = { kind: err.kind, at: now };
     const hint = err.kind === 'daily'
       ? (s.paidFallback ? ' Using a paid model instead.' : ' Pick a paid model, or allow paid fallback, to keep the AIs talking.')
-      : err.kind === 'credit' ? ' Paid models need credit on the OpenRouter account.' : '';
+      : '';
     say(s, statusMessage(s, { ok: s.status === 'ready', warning: err.message + hint }));
   }
 
@@ -738,14 +741,16 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
         fetchImpl, base: openRouterUrl, effort: 'none', maxTokens: 300, temperature: 0.2,
         timeoutMs: Math.min(4000, Math.max(1200, Number(msg.timeoutMs) || 2600)), json: true, onIssue: (e) => issue(s, e) });
       const raw = String(r.text || '');
-      let answer = '';
-      try { answer = String((JSON.parse((/\{[\s\S]*\}/.exec(raw) || ['{}'])[0]) || {}).answer || ''); }
-      catch (e) { answer = (/"answer"\s*:\s*"([^"]+)"/.exec(raw) || [])[1] || raw; }
+      let answer = '', parsed = false;
+      try { answer = String((JSON.parse((/\{[\s\S]*\}/.exec(raw) || ['{}'])[0]) || {}).answer || ''); parsed = !!answer; }
+      catch (e) { const m = /"answer"\s*:\s*"([^"]+)"/.exec(raw); answer = m ? m[1] : raw; parsed = !!m; }
       answer = answer.trim().toLowerCase();
       if (!answer || /^(nobody|none|no one|noone|null)\b/.test(answer)) return reply({ id: null, model: r.model });
       const hit = candidates.find(c => c.name.toLowerCase() === answer)
-        || candidates.find(c => answer.includes(c.name.toLowerCase()));
-      return hit ? reply({ id: hit.id, model: r.model }) : reply({ error: 'unclear' });
+        || candidates.find(c => new RegExp('\\b' + c.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(answer));
+      if (hit) return reply({ id: hit.id, model: r.model });
+      // a clear answer naming nobody it could be (the person they spoke to, say): no AI answers
+      return parsed && answer.length <= 30 ? reply({ id: null, model: r.model }) : reply({ error: 'unclear' });
     } catch (e) {
       return reply({ error: str(e && e.message, 120) });
     }

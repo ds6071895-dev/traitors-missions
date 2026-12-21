@@ -21,12 +21,16 @@
 ------------------------------------------------------------------ */
 
 const OPENROUTER_URL = process.env.OPENROUTER_URL || 'https://openrouter.ai/api/v1';
+const FREE_ROUTER_ID = 'openrouter/free';
 const MODELS_TTL_MS = 60 * 60 * 1000;
-const FREE_PER_MIN = 20;
 
 /* What the lobby offers. Picked on 2026-12-21 from OpenRouter's own list
    (price, speed, the Artificial Analysis intelligence index where it has
    one, tool support). Anything OpenRouter no longer lists is hidden. */
+/* Free models, as they behaved live on 2026-12-21 with thinking off: the
+   Nemotrons and OpenRouter's own free router answered in about a second;
+   Gemma and GLM were often busy upstream (429); Nemotron 3 Ultra's
+   provider was missing (404). Every pick falls back through the others. */
 const CATALOG = {
   paid: [
     { id: 'anthropic/claude-haiku-5.5', label: 'Claude Haiku 5.5', note: 'Recommended — quick, sharp, stays in character' },
@@ -36,20 +40,22 @@ const CATALOG = {
     { id: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5', note: 'Cleverest, slower, about 20× the price' },
   ],
   free: [
-    { id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B', note: 'Best free all-rounder — quick' },
-    { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron 3 Ultra', note: 'Big; slower at busy times' },
-    { id: 'z-ai/glm-5.3:free', label: 'GLM 5.3', note: 'Clever, but thinks first: slow' },
-    { id: 'nvidia/nemotron-3.5-lightning:free', label: 'Nemotron 3.5 Lightning', note: 'Fastest free, simplest' },
+    { id: FREE_ROUTER_ID, label: 'Best free model available', note: 'OpenRouter picks a free model that is up right now — recommended free' },
+    { id: 'nvidia/nemotron-3.5-lightning:free', label: 'Nemotron 3.5 Lightning', note: 'Fastest free' },
+    { id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B', note: 'Good, but often busy' },
+    { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', label: 'Nemotron 3 Nano Omni', note: 'Quick' },
+    { id: 'z-ai/glm-5.3:free', label: 'GLM 5.3', note: 'Clever, but thinks first: slow, often busy' },
   ],
 };
 const DEFAULT_MODEL = CATALOG.paid[0].id;
+
 const DEFAULT_FREE = CATALOG.free[0].id;
 /* The quick judge of who answers: small, fast, no thinking. */
 const DECIDERS = {
   paid: ['openai/gpt-6-luna', 'deepseek/deepseek-v4.1-flash', 'anthropic/claude-haiku-5.5'],
-  free: ['google/gemma-4-26b-a4b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'google/gemma-4-31b-it:free'],
+  free: ['nvidia/nemotron-3.5-lightning:free', FREE_ROUTER_ID, 'google/gemma-4-26b-a4b-it:free'],
 };
-const FREE_ROUTER = 'openrouter/free';
+const FREE_ROUTER = FREE_ROUTER_ID;
 
 const isFree = (id) => /:free$/.test(String(id || '')) || id === FREE_ROUTER;
 
@@ -85,18 +91,11 @@ async function catalog(fetchImpl, base) {
              input: m ? perMillion(m.pricing && m.pricing.prompt) : null,
              output: m ? perMillion(m.pricing && m.pricing.completion) : null };
   };
-  const keep = (c) => !live || (live.has(c.id) && usesTools(live.get(c.id)));
+  const keep = (c) => !live || c.id === FREE_ROUTER || (live.has(c.id) && usesTools(live.get(c.id)));
   const paid = CATALOG.paid.filter(keep).map(c => row(c, false));
   const free = CATALOG.free.filter(keep).map(c => row(c, true));
-  if (live) {
-    const known = new Set(free.map(f => f.id));
-    for (const m of live.values()) {
-      if (!/:free$/.test(m.id) || known.has(m.id) || !usesTools(m)) continue;
-      if (!/text/.test((m.architecture && m.architecture.modality) || 'text')) continue;
-      free.push({ id: m.id, label: String(m.name || m.id).replace(/\s*\(free\)\s*$/i, '').replace(/^[^:]+:\s*/, ''),
-                  note: 'Other free model', free: true, input: 0, output: 0 });
-    }
-  }
+  /* Only the free models tried live: others on the list included one that
+     answers only with tool calls and one that took twenty seconds. */
   return { paid, free, live: !!live, defaultModel: DEFAULT_MODEL, defaultFree: DEFAULT_FREE };
 }
 
@@ -109,7 +108,7 @@ function chainFor(pick, { paidFallback = false } = {}) {
   const free = CATALOG.free.map(c => c.id);
   const paid = [DEFAULT_MODEL, 'openai/gpt-6-luna', 'deepseek/deepseek-v4.1-flash'];
   const chain = isFree(want)
-    ? [want, ...free, FREE_ROUTER, ...(paidFallback ? paid : [])]
+    ? [want, ...free, ...(paidFallback ? paid : [])]
     : [want, ...paid, ...free];
   return [...new Set(chain)];
 }
@@ -126,11 +125,16 @@ function deciderChain(pick, opts = {}) {
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 function reasoningFor(info, want) {
   const r = info && info.reasoning;
-  if (!r) return undefined;
+  // Unknown (OpenRouter's free router, a model with no reasoning settings listed): ask for what we want.
+  if (!r) return { effort: want, exclude: true };
   const list = r.supported_efforts;
-  if (list === undefined) return undefined;
-  if (list === null) return r.mandatory && want === 'none' ? { effort: 'low', exclude: true } : { effort: want, exclude: true };
-  if (!list.length) return undefined;
+  /* No efforts listed. A model that may stop thinking is told to (Nemotron
+     Lightning thinks by default and spent its whole answer on it); one
+     that must think is left to its default. */
+  if (list === undefined || list === null || !list.length) {
+    if (r.mandatory) return want === 'none' ? undefined : { effort: want, exclude: true };
+    return { effort: want, exclude: true };
+  }
   if (list.includes(want)) return { effort: want, exclude: true };
   const at = EFFORTS.indexOf(want);
   const up = list.filter(e => EFFORTS.indexOf(e) >= at).sort((a, b) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b));
@@ -146,35 +150,48 @@ class LLMError extends Error {
 function classify(status, body) {
   const err = (body && body.error) || {};
   const text = String(err.message || (typeof body === 'string' ? body : '') || '').slice(0, 300);
-  const raw = JSON.stringify(err.metadata || '').slice(0, 400);
+  const raw = JSON.stringify(err.metadata || '').slice(0, 600);
   if (status === 401) return new LLMError('OpenRouter did not accept that key.', 'auth', status);
   if (status === 402) return new LLMError('The OpenRouter account has no credit for paid models.', 'credit', status);
+  if (status === 403 && /key limit|limit exceeded|openrouter_key_limit/i.test(text + raw)) {
+    return new LLMError('This OpenRouter key\'s spending limit is used up, so paid models are refused — raise the key\'s limit on OpenRouter, or pick a free model.', 'credit', status);
+  }
   if (status === 429) {
+    if (/upstream/i.test(text + raw)) return new LLMError('That free model is busy right now.', 'busy', status);
     const daily = /per-?day|daily/i.test(text + raw);
-    return new LLMError(daily ? 'The free models\' daily allowance is used up.' : 'OpenRouter is rate-limiting this model.',
+    return new LLMError(daily ? 'The free models\' daily allowance is used up.' : 'OpenRouter is rate-limiting this account.',
                         daily ? 'daily' : 'rate', status);
   }
+  if (status === 404 || (status >= 400 && /not found/i.test(raw))) return new LLMError(text || 'That model is not available.', 'missing', status);
   if (status === 403) return new LLMError(text || 'The model refused the request.', 'moderated', status);
   if (status === 404) return new LLMError(text || 'That model is not available.', 'missing', status);
   if (status === 408 || status >= 500) return new LLMError(text || 'The model is unavailable.', 'down', status);
   return new LLMError(text || ('OpenRouter error ' + status), 'bad', status);
 }
 
-/* A per-key tally of free requests in the last minute, and whether the
-   day's free allowance is known to be gone (until midnight UTC). */
-const freeUse = new Map();         // key -> { stamps: [], spentDay: '' }
+/* What is known not to work for a while, so a turn does not waste its
+   seconds on it again:
+     - per key: the day's free allowance gone (until midnight UTC), the
+       account's free per-minute limit hit, paid models refused (no
+       credit, or the key's own spending limit);
+     - per model: busy upstream (OpenRouter's "temporarily rate-limited
+       upstream", shared by everybody on the free pool), or missing at its
+       provider. */
+const freeUse = new Map();         // key -> { spentDay, freeUntil, paidUntil }
+const modelCool = new Map();       // model -> until
 const utcDay = () => new Date().toISOString().slice(0, 10);
 function freeState(key) {
   let f = freeUse.get(key);
-  if (!f) { f = { stamps: [], spentDay: '' }; freeUse.set(key, f); }
-  const t = Date.now();
-  while (f.stamps.length && t - f.stamps[0] > 60000) f.stamps.shift();
+  if (!f) { f = { spentDay: '', freeUntil: 0, paidUntil: 0 }; freeUse.set(key, f); }
   return f;
 }
-function freeBlocked(key) {
-  const f = freeState(key);
-  return f.spentDay === utcDay() || f.stamps.length >= FREE_PER_MIN - 1;
+function blocked(key, model) {
+  const f = freeState(key), t = Date.now();
+  if ((modelCool.get(model) || 0) > t) return true;
+  if (isFree(model)) return f.spentDay === utcDay() || f.freeUntil > t;
+  return f.paidUntil > t;
 }
+function coolModel(model, ms) { modelCool.set(model, Date.now() + ms); }
 
 /* Ask for one reply. `models` in order; every model gets a share of the
    time left, and the last one gets all of it. Resolves with
@@ -195,7 +212,7 @@ async function chat({ key, models, messages, tools, toolChoice, maxTokens = 900,
     const info = live && live.get(model);
     if (live && model !== FREE_ROUTER && !info) continue;           // gone from OpenRouter
     if (tools && tools.length && info && !usesTools(info)) continue;
-    if (isFree(model) && freeBlocked(key)) { last = last || new LLMError('Free models are rate-limited right now.', 'rate', 429); continue; }
+    if (blocked(key, model)) { last = last || new LLMError(isFree(model) ? 'The free models are unavailable right now.' : 'Paid models are unavailable on this key.', 'rate', 429); continue; }
     const share = i === list.length - 1 ? left : Math.max(2500, Math.round(left * 0.6));
     const ac = new AbortController();
     const kill = () => ac.abort();
@@ -212,7 +229,6 @@ async function chat({ key, models, messages, tools, toolChoice, maxTokens = 900,
     }
     if (json && info && (info.supported_parameters || []).includes('response_format')) body.response_format = { type: 'json_object' };
     body.provider = { sort: 'latency', allow_fallbacks: true };
-    if (isFree(model)) freeState(key).stamps.push(Date.now());
     try {
       const res = await fetchImpl(base + '/chat/completions', {
         method: 'POST', signal: ac.signal,
@@ -224,8 +240,13 @@ async function chat({ key, models, messages, tools, toolChoice, maxTokens = 900,
       try { j = await res.json(); } catch (e) { j = null; }
       if (!res.ok || (j && j.error && !j.choices)) {
         last = classify(res.status === 200 ? 502 : res.status, j);
-        if (last.kind === 'daily') { freeState(key).spentDay = utcDay(); onIssue(last); }
-        else if (last.kind === 'credit' || last.kind === 'auth') onIssue(last);
+        const f = freeState(key);
+        if (last.kind === 'daily') { f.spentDay = utcDay(); onIssue(last); }
+        else if (last.kind === 'rate' && isFree(model)) f.freeUntil = Date.now() + 20000;
+        else if (last.kind === 'credit') { f.paidUntil = Date.now() + 5 * 60000; onIssue(last); }
+        else if (last.kind === 'busy') coolModel(model, 45000);
+        else if (last.kind === 'missing') coolModel(model, 10 * 60000);
+        else if (last.kind === 'auth') onIssue(last);
         if (last.kind === 'auth') throw last;
         continue;
       }
@@ -241,6 +262,7 @@ async function chat({ key, models, messages, tools, toolChoice, maxTokens = 900,
       })).filter(c => c.name);
       if (!text.trim() && !toolCalls.length) {
         last = new LLMError('The model said nothing.', 'empty', 200);
+        coolModel(model, 20000);
         continue;
       }
       return { text, toolCalls, model: (j && j.model) || model,
@@ -273,4 +295,4 @@ async function checkKey(key, fetchImpl, base = OPENROUTER_URL) {
 }
 
 module.exports = { chat, checkKey, catalog, chainFor, deciderChain, reasoningFor, isFree, liveModels,
-                   resetModelsCache, LLMError, CATALOG, DEFAULT_MODEL, DEFAULT_FREE, OPENROUTER_URL, freeUse };
+                   resetModelsCache, LLMError, CATALOG, DEFAULT_MODEL, DEFAULT_FREE, OPENROUTER_URL, freeUse, modelCool };
