@@ -39,7 +39,7 @@ function createServer({ reconnectMs = 15000, heartbeatMs = 10000, maxRooms = 100
     if (name === '/') name = '/index.html';
     // Never serve server code, tests, node_modules, git, or deployment secrets.
     const parts = name.split('/');
-    const publicFile = ['/index.html', '/dialogue-editor.html', '/jukebox.html'].includes(name)
+    const publicFile = ['/index.html', '/dialogue-editor.html', '/jukebox.html', '/openrouter.html'].includes(name)
       || /^\/(js|css|assets)\//.test(name);
     if (!publicFile || parts.some(p => p.startsWith('.')) || name.includes('\\')) {
       res.writeHead(404); return res.end();
@@ -358,7 +358,7 @@ function createServer({ reconnectMs = 15000, heartbeatMs = 10000, maxRooms = 100
       if (!stopping) negotiate(member.room);
     });
   }
-  /* AI voices: Deepgram behind the host's back, never the guests'. */
+  /* AI ears, minds and voices (AssemblyAI or Deepgram, OpenRouter) behind the host's back, never the guests'. */
   const ai = createAIBridge(Object.assign({
     relayAudio,
     audioTo,

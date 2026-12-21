@@ -1,21 +1,34 @@
 /* ------------------------------------------------------------------
    ai-players.js — filling the empty chairs.
 
-   The host's lobby panel for AI contestants and AI Claudia, both voiced
-   by Deepgram through the room server. A key goes in once (optionally
-   remembered on this machine only); the host picks how many AI players
-   join the people already in the room; and each one is given a name, a
-   look and a voice of its own and woken straight away, so the lobby can
-   say "ready" before anybody presses start.
+   The host's lobby panel for AI contestants and AI Claudia. Two things
+   go in once (each optionally remembered on this machine only): an
+   AssemblyAI key, for the ears and the voices, and an OpenRouter
+   connection — signed in, or a pasted key — for the minds, with the
+   model they think with, free or paid. (A Deepgram key still works for
+   the ears and voices, for a host who has one.) The host picks how many
+   AI players join the people already in the room; each one is given a
+   name, a look and a voice of its own and woken straight away.
 
-   One shared agent voices the contestants. Live Claudia adds one more.
+   Every AI is its own mind with its own memory. Live Claudia is one more.
 ------------------------------------------------------------------ */
 const AIPlayers = (() => {
 
   const MAX_TOTAL = 8;
-  const AGENT_PER_MIN = 0.075;       // Deepgram Voice Agent, all in
-  const EARS_PER_MIN = 0.0061;       // Nova-3 streaming with name hints
+  const EARS_PER_MIN = 0.45 / 60;    // AssemblyAI realtime (agent) speech-to-text, per person
+  const TTS_PER_CHAR = 15 / 1e6;     // AssemblyAI text-to-speech
   const NIGHT_MINUTES = 45;
+  const CALLS_PER_NIGHT = 260;       // AI turns plus "who answers?" judgements, a busy night
+  const TOKENS_IN = 6500, TOKENS_OUT = 120;
+  /* Offered before OpenRouter's live list arrives (server/llm.js has the same). */
+  const FALLBACK_MODELS = {
+    paid: [{ id: 'anthropic/claude-haiku-5.5', label: 'Claude Haiku 5.5', note: 'Recommended — quick, sharp, stays in character', input: 0.1, output: 0.5 },
+           { id: 'mistralai/mistral-5-flash', label: 'Mistral 5 Flash', note: 'Smartest per penny; thinks a moment first', input: 0.08, output: 0.24 },
+           { id: 'openai/gpt-6-luna', label: 'GPT-6 Luna', note: 'Quick', input: 0.1, output: 0.5 }],
+    free: [{ id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B', note: 'Best free all-rounder — quick', input: 0, output: 0 },
+           { id: 'z-ai/glm-5.3:free', label: 'GLM 5.3', note: 'Clever, but thinks first: slow', input: 0, output: 0 }],
+  };
+  const DEFAULT_MODEL = 'anthropic/claude-haiku-5.5';
 
   const FIRST = ['Morag', 'Ainsley', 'Struan', 'Isla', 'Fergus', 'Catriona', 'Hamish',
                  'Elspeth', 'Callum', 'Mhairi', 'Douglas', 'Kirsty', 'Lachlan', 'Fiona'];
@@ -82,12 +95,21 @@ const AIPlayers = (() => {
       const s = seats.find(x => x.id === m.id);
       if (m.op === 'ready') { if (s) { s.ready = true; s.status = 'ready'; } if (m.id === AI.CLAUDIA) claudiaReady = true; }
       if (m.op === 'error' && s) s.status = 'error: ' + String(m.message || '').slice(0, 40);
-      if (m.op === 'status' && m.ok) sync(Party.roster().length);
+      if (m.op === 'status' && m.ok) { sync(Party.roster().length); if (!AI.catalog) AI.models(); }
       if (typeof Lobby !== 'undefined' && Lobby.paint) Lobby.paint();
     });
   }
 
   /* ---------------- the panel ---------------- */
+
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const isFree = (id) => /:free$/.test(String(id || ''));
+  const pickedModel = () => AI.settings().model || DEFAULT_MODEL;
+  function modelList() {
+    const c = AI.catalog && (AI.catalog.paid.length || AI.catalog.free.length) ? AI.catalog : FALLBACK_MODELS;
+    return { paid: c.paid || [], free: c.free || [] };
+  }
+  const price = (m) => (m.input == null ? '' : ' · $' + m.input + '/$' + m.output + ' per M tokens');
 
   function paintPanel(root, humans) {
     if (!root) return;
@@ -106,25 +128,59 @@ const AIPlayers = (() => {
     el('ai-more').disabled = want >= room || !AI.ready;
     el('ai-claudia').checked = claudia;
     el('ai-claudia').disabled = !AI.ready;
-    const st = AI.status;
-    el('ai-status').textContent = st === 'ready' ? (AI.error ? '● Connected · ' + AI.error : '● Connected')
+    const st = AI.status, info = AI.info || {};
+    const via = info.speech === 'deepgram' ? 'Deepgram voices' : info.speech === 'assemblyai' ? 'AssemblyAI voices' : '';
+    el('ai-status').textContent = st === 'ready' ? '● Connected · ' + via + (AI.error ? ' · ' + AI.error : '')
       : st === 'checking' ? '● Checking…'
       : st === 'error' ? '● ' + (AI.error || 'That key did not work.')
       : '● Not connected';
+    el('ai-status').className = 'ai-status ' + st;
     el('ai-body').classList.toggle('off', !AI.ready);
-    el('ai-check').textContent = st === 'ready' ? 'Change' : 'Connect';
+    el('ai-check').textContent = st === 'ready' ? 'Update' : 'Connect';
+    el('ai-or-state').textContent = info.brain ? 'Connected' : (el('ai-or-key').value ? 'Key pasted' : '');
+    paintModels(root);
     // the eight chairs: the people here, the AI seats, and what is left
     const ai = Math.min(want, room);
     el('ai-chairs').innerHTML = Array.from({ length: MAX_TOTAL }, (_, i) =>
       '<i class="' + (i < humans ? 'h' : i < humans + ai ? 'a' : '') + '"></i>').join('');
-    el('ai-status').className = 'ai-status ' + st;
-    const voices = (ai ? 1 : 0) + (claudia ? 1 : 0);
-    const ears = voices ? humans : 0;
-    const cost = NIGHT_MINUTES * (voices * AGENT_PER_MIN + ears * EARS_PER_MIN);
-    el('ai-cost').textContent = voices
-      ? 'About $' + cost.toFixed(2) + ' of Deepgram credit for a ' + NIGHT_MINUTES + '-minute night'
-        + (claudia ? ', plus Claudia’s scripted lines.' : '.')
+    // what a night costs
+    const model = pickedModel();
+    const m = [...modelList().paid, ...modelList().free].find(x => x.id === model);
+    const minds = isFree(model) ? 0 : ai ? CALLS_PER_NIGHT * ((TOKENS_IN * ((m && m.input) || 0.1)) + (TOKENS_OUT * ((m && m.output) || 0.5))) / 1e6 : 0;
+    const talk = (ai || claudia) ? (humans * NIGHT_MINUTES * EARS_PER_MIN + (ai * 4500 + (claudia ? 15000 : 0)) * TTS_PER_CHAR) : 0;
+    el('ai-cost').textContent = ai || claudia
+      ? 'A ' + NIGHT_MINUTES + '-minute night: about $' + talk.toFixed(2) + ' of AssemblyAI credit'
+        + (isFree(model) ? ' and free OpenRouter requests (see the limits above).' : ' and $' + minds.toFixed(2) + ' of OpenRouter credit.')
       : '';
+  }
+
+  function paintModels(root) {
+    const el = (id) => root.querySelector('#' + id);
+    const sel = el('ai-model');
+    const list = modelList();
+    const sig = JSON.stringify([list.paid.map(m => m.id), list.free.map(m => m.id)]);
+    const model = pickedModel();
+    if (sel.dataset.sig !== sig) {
+      sel.dataset.sig = sig;
+      const opt = (m) => '<option value="' + esc(m.id) + '">' + esc(m.label) + (m.note ? ' — ' + esc(m.note) : '') + (m.free ? '' : esc(price(m))) + '</option>';
+      sel.innerHTML = '<optgroup label="Paid (uses OpenRouter credit)">' + list.paid.map(opt).join('') + '</optgroup>'
+        + '<optgroup label="Free (strict daily limits)">' + list.free.map(m => opt(Object.assign({ free: true }, m))).join('') + '</optgroup>';
+    }
+    if (![...sel.options].some(o => o.value === model)) {
+      const o = document.createElement('option'); o.value = model; o.textContent = model; sel.appendChild(o);
+    }
+    if (sel.value !== model) sel.value = model;
+    const free = isFree(model);
+    const info = AI.info || {};
+    el('ai-fallback-row').style.display = free ? '' : 'none';
+    el('ai-fallback').checked = AI.settings().paidFallback;
+    const left = info.freeLeft != null && info.freeDaily != null ? ' Your account has ' + info.freeLeft + ' of ' + info.freeDaily + ' free requests left today.'
+      : info.freeTier === true ? ' Your account has never bought credit, so it gets 50 a day.' : '';
+    el('ai-free-note').style.display = free ? '' : 'none';
+    el('ai-free-note').textContent = 'Free models on OpenRouter: 20 requests a minute and 50 a day per account — '
+      + '1,000 a day once the account has ever bought $10 of credit. One game uses roughly 150–300 requests, so 50 a day '
+      + 'runs out in the first round table. Free models can also be slow or busy at peak times, and are switched for the next '
+      + 'free one when they are.' + left;
   }
 
   function build(root) {
@@ -132,11 +188,24 @@ const AIPlayers = (() => {
     root.innerHTML =
         '<div class="ai-card">'
       + '<div class="ai-head"><span class="ai-spark">✦</span><div><b>AI players</b>'
-      + '<small>One shared Deepgram voice agent for all contestants</small></div></div>'
+      + '<small>Every AI is its own mind, with its own memory · AssemblyAI ears and voices</small></div></div>'
+      + '<div class="ai-label">Voices &amp; ears</div>'
       + '<div class="ai-key"><span class="ai-key-ico">🔑</span><input id="ai-key" type="password" autocomplete="off" spellcheck="false" '
-      + 'placeholder="Paste a Deepgram API key" data-nav><button class="btn primary ai-connect" id="ai-check" data-nav>Connect</button></div>'
+      + 'placeholder="AssemblyAI API key ($50 free credit, no card)" data-nav></div>'
+      + '<div class="ai-label">Minds</div>'
+      + '<div class="ai-key"><button class="btn ai-connect ai-or" id="ai-or" data-nav>Sign in to OpenRouter</button>'
+      + '<input id="ai-or-key" type="password" autocomplete="off" spellcheck="false" placeholder="…or paste an OpenRouter key" data-nav>'
+      + '<span class="ai-or-state" id="ai-or-state"></span></div>'
+      + '<label class="ai-model"><span>Model</span><select id="ai-model" data-nav></select></label>'
+      + '<div class="ai-note ai-free" id="ai-free-note"></div>'
+      + '<label class="ai-switch" id="ai-fallback-row"><input type="checkbox" id="ai-fallback" data-nav><i></i>'
+      + 'If the free models run out, use a cheap paid one (needs OpenRouter credit)</label>'
+      + '<details class="ai-more"><summary data-nav>Have a Deepgram key instead?</summary>'
+      + '<div class="ai-key"><span class="ai-key-ico">🔑</span><input id="ai-dg-key" type="password" autocomplete="off" spellcheck="false" '
+      + 'placeholder="Deepgram API key (used only without AssemblyAI)" data-nav></div></details>'
       + '<div class="ai-meta"><span class="ai-status" id="ai-status"></span>'
-      + '<label class="ai-switch"><input type="checkbox" id="ai-remember" data-nav><i></i>Remember</label></div>'
+      + '<label class="ai-switch"><input type="checkbox" id="ai-remember" data-nav><i></i>Remember</label>'
+      + '<button class="btn primary ai-connect" id="ai-check" data-nav>Connect</button></div>'
       + '<div class="ai-body" id="ai-body">'
       + '<div class="ai-seats-row"><div><b>AI contestants</b><small>Fill the empty chairs</small></div>'
       + '<div class="ai-stepper"><button class="ai-round" id="ai-less" data-nav>−</button><b id="ai-count">0</b>'
@@ -148,20 +217,50 @@ const AIPlayers = (() => {
       + '<div class="ai-cost" id="ai-cost"></div>'
       + '</div>';
     const el = (id) => root.querySelector('#' + id);
-    const stored = AI.storedKey();
-    if (stored) { el('ai-key').value = stored; el('ai-remember').checked = true; }
-    el('ai-check').onclick = () => {
-      const key = el('ai-key').value.trim();
-      AI.remember(key, el('ai-remember').checked);
-      AI.configure(key);
+    const saved = AI.settings();
+    if (saved.assemblyai) el('ai-key').value = saved.assemblyai;
+    if (saved.openrouter) el('ai-or-key').value = saved.openrouter;
+    if (saved.deepgram) el('ai-dg-key').value = saved.deepgram;
+    el('ai-remember').checked = !!(saved.assemblyai || saved.openrouter || saved.deepgram);
+    const keys = () => ({ assemblyai: el('ai-key').value.trim(), openrouter: el('ai-or-key').value.trim(),
+                          deepgram: el('ai-dg-key').value.trim(), model: pickedModel(), paidFallback: AI.settings().paidFallback });
+    const keep = () => {
+      const k = keys(), on = el('ai-remember').checked;
+      AI.remember(k.assemblyai, on, 'assemblyai'); AI.remember(k.openrouter, on, 'openrouter'); AI.remember(k.deepgram, on, 'deepgram');
+    };
+    const connect = () => { keep(); AI.configure(keys()); repaint(); };
+    el('ai-check').onclick = connect;
+    el('ai-remember').onchange = keep;
+    el('ai-or').onclick = async () => {
+      el('ai-or').disabled = true;
+      el('ai-or-state').textContent = 'Waiting for OpenRouter…';
+      try {
+        const key = await AI.connectOpenRouter();
+        if (key) {
+          el('ai-or-key').value = key;
+          // the sign-in page keeps the key; Remember decides whether it stays
+          if (!el('ai-remember').checked) AI.remember('', false, 'openrouter');
+          connect();
+        }
+      } finally { el('ai-or').disabled = false; repaint(); }
+    };
+    el('ai-model').onchange = () => {
+      AI.saveChoice(el('ai-model').value);
+      if (AI.status === 'ready' || AI.status === 'error') AI.configure(keys());
       repaint();
     };
-    el('ai-remember').onchange = () => AI.remember(el('ai-key').value.trim(), el('ai-remember').checked);
+    el('ai-fallback').onchange = () => {
+      AI.saveChoice(undefined, el('ai-fallback').checked);
+      if (AI.status === 'ready') AI.configure(keys());
+      repaint();
+    };
     el('ai-less').onclick = () => { want = Math.max(0, want - 1); repaint(); };
     el('ai-more').onclick = () => { want = Math.min(MAX_TOTAL - 1, want + 1); repaint(); };
     el('ai-claudia').onchange = () => { claudia = el('ai-claudia').checked; repaint(); };
-    // a stored key is used without asking again
-    if (stored && AI.status === 'off') AI.configure(stored);
+    AI.models();
+    // stored keys are used without asking again
+    const k = keys();
+    if ((k.assemblyai || k.openrouter || k.deepgram) && AI.status === 'off') AI.configure(k);
   }
 
   function repaint() { if (typeof Lobby !== 'undefined' && Lobby.paint) Lobby.paint(); }

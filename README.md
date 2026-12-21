@@ -6,7 +6,8 @@ chat, played in a browser with no account and no install. Three ways in:
 - **PLAY** opens the lobby: **CREATE ROOM**, read out the four letters, and that is the
   whole sign-up. Five seats are needed to start and the castle seats eight; empty chairs
   can be filled with **AI contestants you can actually talk to**, and Claudia herself can
-  be a **live AI host** (see *AI players and AI Claudia* below — a Deepgram key, no card).
+  be a **live AI host** (see *AI players and AI Claudia* below — an AssemblyAI key and an
+  OpenRouter sign-in, no card needed for either).
 - **DRESSING ROOM** is where you decide who you are. Saved on your own machine; the
   others see exactly what you built.
 - **EXPLORE THE CASTLE** walks you round the house the game happens in: the entrance
@@ -75,20 +76,38 @@ because a job that takes you somewhere quiet is a job that might get you killed.
 
 ## AI players and AI Claudia
 
-In the lobby, enter one **Deepgram** key, fill the empty chairs and optionally
-enable **AI Claudia**. The server can also read `DEEPGRAM_API_KEY`.
+In the lobby:
+
+1. Paste an **AssemblyAI** key — it hears the people and gives every AI (and Claudia) a
+   voice. New accounts get $50 of credit with no card.
+2. **Sign in to OpenRouter** (or paste an OpenRouter key) — every AI contestant thinks
+   with its own model there.
+3. Pick the **model**: paid ones (Claude Haiku 5.5 is the default) cost a few pence a
+   night; free ones cost nothing but have strict limits — see below.
+4. Fill the empty chairs and optionally enable **AI Claudia**.
+
+A Deepgram key still works for the ears and voices instead of AssemblyAI. The server can
+also read `ASSEMBLYAI_API_KEY`, `OPENROUTER_API_KEY` and `DEEPGRAM_API_KEY`.
+
+**Free OpenRouter models** share one allowance per OpenRouter account: 20 requests a
+minute and **50 a day** — 1,000 a day once the account has ever bought $10 of credit. A
+game uses roughly 150–300 requests, so on 50 a day the AIs fall silent in the first round
+table. The lobby shows what is left today, warns when it runs out, and can fall back to a
+cheap paid model if you allow it.
 
 - **Talking to contestants.** Ask “Isla, did you see Morag?” and Isla answers.
   Follow up with “Where?” or “What about Fergus?” and she keeps the conversation
   for 45 seconds after her last reply, while she can still hear you. Address
   someone else or ask the room (“Has anyone seen Fergus?”) to switch.
   The microphone lights up when it detects your voice. A private caption shows
-  what Deepgram recognised or warns you when recognition fails. During the day,
+  what was recognised or warns you when recognition fails. During the day,
   only contestants **within earshot** can reply.
-- **Taking turns.** One director plays all the contestants, each with their own
-  voice and personality. A direct question gets one answer. A remark to the
-  room can get a second voice. Speaking again cuts off side conversations. If a direct reply
-  stalls or arrives without audio, the game retries it once.
+- **Taking turns.** When you finish a sentence that names nobody, a small fast
+  *judge* model reads the last few lines and decides which AI in earshot would
+  naturally answer — or nobody, when you were talking to another person. A direct
+  question gets one answer. A remark to the room can get a second voice. Only one AI
+  voice has the room at a time. Speaking again cuts off side conversations. If a direct
+  reply stalls, the game retries it once.
 - **Playing the game.** AI players do their jobs, deliver letters, vote and
   meet in the turret. A Traitor carrying poison looks for a moment alone with
   a target. The game validates their decisions using the same rules as yours.
@@ -107,31 +126,33 @@ enable **AI Claudia**. The server can also read `DEEPGRAM_API_KEY`.
   each other. An ally is told who you said you are voting for, will not vote you out, and
   remembers it if you put its name on your slate (that ends the alliance). *"Our alliance
   is over"* ends one out loud.
-- **What they know.** The host creates a short brief for the current speaker
-  from their role, observations, alliances, suspicions, public votes and recent
-  conversation. Direct replies omit the strategic plan and suspect rankings.
+- **What they know.** Every AI is **its own mind**: a separate model conversation
+  per seat, with its own memory of what it said and heard and its own private notes
+  (who it suspects, what it plans), so nothing one seat knows can reach another. For
+  each turn the host builds that seat's private briefing from its role, observations,
+  alliances, suspicions, public votes and the last 30 lines it heard; the briefing is
+  the seat's system prompt, never something "said" to it. Direct replies omit the strategic plan and suspect rankings.
   Each contestant keeps up to 24 completed exchanges per person during the game,
   using the latest two and up to one relevant older exchange for follow-ups.
   Turret conversations stay out of this memory. Typed Traitor messages stay out of spoken prompts. Two bots
   can question each other by name, and you can overhear them as you pass.
-- **AI Claudia** reads every one of her lines in a British Deepgram voice — the room's
+- **AI Claudia** reads every one of her lines in her own voice — the room's
   lines and the ones only you may hear — and decides when a discussion is over. Each
   browser asks the room server for its own reading of each line, so "You are a Traitor"
   is read in her voice to the Traitor and nobody else. The browser's own voice is only a
-  fallback for a line the server could not read (no key, or Deepgram refused it).
-- **How it works.** The room server keeps the key in memory. One Deepgram Voice
-  Agent switches voices for all contestants. The default is Deepgram-managed
-  [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
-  (`gpt-6-luna`) with reasoning disabled for function calls.
-  The director retries once with `gpt-4o-mini` if setup
-  fails or Deepgram reports `FAILED_TO_THINK` before any speech, text
-  or tool calls. The server accepts `DEEPGRAM_THINK_MODEL` and
-  `DEEPGRAM_THINK_FALLBACK` overrides.
-  See [Deepgram's managed models](https://developers.deepgram.com/docs/voice-agent-llm-models).
-  Each human has a separate transcription stream so the host knows who spoke.
-- **Cost.** At [Deepgram's Standard rate](https://deepgram.com/pricing), the
-  shared director costs about $3.38 for 45 minutes. Human transcription,
-  optional live Claudia and her scripted lines are additional charges.
+  fallback for a line the server could not read (no key, or the voice service refused it).
+- **How it works.** The room server keeps the keys in memory (`server/ai-bridge.js`).
+  Each human has a separate AssemblyAI realtime transcription stream
+  (`assemblyai-stt-3-7-realtime-agent`) so the host knows who spoke. Each AI line is a
+  call to OpenRouter (`server/llm.js`) with the seat's own system prompt and memory, then
+  AssemblyAI streaming text-to-speech. Every model pick has fallbacks: a slow, busy or
+  missing model is replaced by the next. A line that steps out of the game ("is this a
+  real person?", "give me the brief") is thrown away and asked again of another model;
+  if that fails too, the seat stays quiet rather than say it. Spoken replies run with
+  thinking switched off for speed; votes may think a little.
+- **Cost.** A 45-minute night is roughly $0.50–1 of AssemblyAI credit (transcription per
+  person plus the AIs' and Claudia's speech) and, on a paid model, about $0.20 of
+  OpenRouter credit (the lobby estimates both).
 - **Without a key** nothing changes: Claudia uses the browser's speech voice, and the
   host's moderator still ends a discussion when everybody has spoken and the room is quiet.
 
@@ -207,7 +228,7 @@ are comma-separated. Same-origin deployment needs neither setting.
   and tells everybody; every frame is tagged with its codec, a sequence number and a
   talkspurt-start bit. Per talker that is about 5 KB/s into each listener instead of
   50 KB/s. A page whose voice socket is down still hears PCM on the game socket and sends
-  on it. The server never decodes voice: Deepgram transcription of Opus voices is fed as
+  on it. The server never decodes voice: AssemblyAI takes Opus packets as they are, and Deepgram transcription of Opus voices is fed as
   Ogg Opus. If recognition repeatedly fails for one microphone, the server can
   switch that person to PCM while the others continue using Opus.
 - Playback is an adaptive jitter buffer (60–250 ms, learned per talkspurt from how late
@@ -215,7 +236,7 @@ are comma-separated. Same-origin deployment needs neither setting.
   dry, and steers its depth by playing a couple of percent slow or fast. It never drops
   everything to catch up. Capture skips silence, with a 400 ms hangover and the frame
   before speech sent as a lead-in. Voice is never recorded or replayed by the server.
-- Claudia's lines (with an AI Claudia) are read by Deepgram once per room, however many
+- Claudia's lines (with an AI Claudia) are read once per room, however many
   people ask, and streamed: her first frame goes out while the rest is still being read,
   and a long line's first sentence is fetched on its own. Scenes ask the server to read
   her next fixed line ahead while she is speaking. Every server-made voice is paced by
@@ -249,8 +270,8 @@ room is out of sight and out of earshot;
 `ai-director.test.js` checks the AIs answer the room one at a time; `company.test.js`
 checks an AI asked along follows you into a room you can shut, leads you to one when it
 wants a word, and runs from somebody it suspects; and `ai-bridge.test.js`
-runs the whole Deepgram path — agents, transcription and Claudia's lines — against a fake
-Deepgram on localhost. `figure.test.js` builds and moves the people with the real three.js
+runs the whole AI path — every seat's own model turns, the judge, transcription, voices and Claudia's lines — against a fake
+OpenRouter, AssemblyAI and Deepgram on localhost. `figure.test.js` builds and moves the people with the real three.js
 — skin weights, heights, planted feet at changing speeds, reaches, the pouch throw,
 sitting on a chair — and is skipped unless `THREE_CJS` points at a `three.cjs` (three
 comes from a CDN and is not a dependency):
@@ -263,7 +284,7 @@ THREE_CJS=$PWD/package/build/three.cjs npm test
 Run `npm run test:browser` with Playwright Chromium or set `CHROMIUM_PATH`
 to a local Chromium executable. The test sends synthetic microphone and
 contestant audio through the local room server and checks playback levels
-on the host and guests. It needs no Deepgram key.
+on the host and guests. It needs no AI keys.
 
 The WebSocket tests cover admission, private routing, voice routing
 (the turret and the dead), reconnection and retry; `voice-socket.test.js` covers the
@@ -304,7 +325,7 @@ smoke test after deployment.
   `figure-clips.js` (a nod, a shrug, a gasp, pointing at a slate's name, the hand-over).
   Scenes ask through the stage: `stage.act(id, 'gasp')`, `stage.setMood(id, 'nervous')`,
   `stage.pointAt(id, where)`.
-- **`Voice`** reads Claudia's lines — through the room server's Deepgram voice when there
+- **`Voice`** reads Claudia's lines — through the room server's AI voice when there
   is a key, through the browser otherwise — on one text-derived clock, so subtitles,
   cameras and every browser stay together.
 - **`Music`** (`js/core/music.js` and `js/core/music/`) is the score. There are no audio

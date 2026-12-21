@@ -7,7 +7,7 @@
    drops the voice of a written AI turn so nobody can hear it.
 ------------------------------------------------------------------ */
 const H = require('./harness');
-const { test, eq, ok, section } = H;
+const { test, atest, eq, ok, section } = H;
 
 const FILES = ['js/core/util.js', 'js/core/state.js', 'js/world/castle-layout.js', 'js/core/chores.js',
                'js/core/twists.js', 'js/core/session.js', 'js/scenes/claudia-lines.js', 'js/core/traitor-chat.js'];
@@ -93,28 +93,33 @@ test('online, the words go to the server, and the host writes for its bots throu
 
 section('the bridge: a written turn has no voice');
 
-test('a muted turn\'s audio is dropped and it is done as soon as Deepgram is', () => {
+atest('a muted turn is never read aloud: its words come back and it is done', async () => {
   const { createAIBridge } = require('../server/ai-bridge');
   const ID = 'a1a1a1a1-0000-4000-8000-0000000000a1';
-  const said = [], relayed = [];
-  let sock = null;
-  class FakeWS { constructor() { sock = this; this.readyState = 1; this.sent = []; this.h = {}; }
-    on(e, f) { this.h[e] = f; } send(d) { this.sent.push(d); } close() {} }
-  const bridge = createAIBridge({ relayAudio: (...a) => relayed.push(a), toHost: (room, m) => said.push(m), WebSocketImpl: FakeWS, fetchImpl: null });
+  const said = [], relayed = [], read = [];
+  const res = (status, body) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => body,
+                                   arrayBuffer: async () => new ArrayBuffer(9600) });
+  const fetchImpl = async (url, init) => {
+    if (url.endsWith('/models')) return res(200, { data: [{ id: 'anthropic/claude-haiku-5.5', supported_parameters: ['tools'] }] });
+    if (url.endsWith('/key')) return res(200, { data: {} });
+    if (url.endsWith('/chat/completions')) return res(200, { choices: [{ message: { content: 'Agreed.' } }] });
+    const b = init && init.body ? JSON.parse(init.body) : {};
+    if (/speech|speak/.test(url) && b.text && b.voice_id !== 'aai-no-such-voice-check') read.push(b.text);   // not the key check
+    return res(422, {});
+  };
+  const bridge = createAIBridge({ relayAudio: (...a) => relayed.push(a), toHost: (room, m) => said.push(m), fetchImpl,
+                                  openRouterUrl: 'http://or.test/api/v1', env: {} });
   const room = { code: 'R', members: new Map(), hostId: 'h' };
-  bridge.handle(room, { op: 'configure', key: 'k' });
-  bridge.handle(room, { op: 'spawn', id: ID, name: 'Morag', voice: 'aura-2-thalia-en', prompt: 'x' });
-  ok(sock, 'a voice was opened');
-  sock.h.open();
-  sock.h.message(Buffer.from(JSON.stringify({ type: 'SettingsApplied' })), false);
-  bridge.handle(room, { op: 'ask', id: ID, text: 'write back', muted: true });
-  sock.h.message(Buffer.from(JSON.stringify({ type: 'ConversationText', role: 'assistant', content: 'Agreed.' })), false);
-  sock.h.message(Buffer.alloc(4800), true);
-  sock.h.message(Buffer.from(JSON.stringify({ type: 'AgentAudioDone' })), false);
+  bridge.handle(room, { op: 'configure', assemblyai: 'k', openrouter: 'k' });
+  for (let n = 0; n < 50 && !said.some(m => m.op === 'status' && m.ok === true); n++) await new Promise(r => setTimeout(r, 5));
+  bridge.handle(room, { op: 'seat', id: ID, name: 'Morag', voice: 'aura-2-thalia-en' });
+  bridge.handle(room, { op: 'ask', id: ID, text: 'write back', muted: true, chat: true });
+  for (let n = 0; n < 100 && !said.some(m => m.op === 'done' && m.id === ID); n++) await new Promise(r => setTimeout(r, 5));
+  await new Promise(r => setTimeout(r, 60));
   eq(relayed.length, 0, 'not a frame of it reaches anybody');
+  eq(read.length, 0, 'nothing is read aloud at all');
   ok(said.some(m => m.op === 'text' && m.text === 'Agreed.'), 'the words come back');
-  ok(said.some(m => m.op === 'done' && m.id === ID), 'and it is done');
+  ok(said.some(m => m.op === 'done' && m.id === ID && m.audio === false), 'and it is done');
   bridge.end(room);
-});
+}).then(() => H.report());
 
-H.report();

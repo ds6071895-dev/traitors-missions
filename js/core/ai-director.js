@@ -8,8 +8,12 @@
    tool sends the same action a button would, through the same reducer
    that checks everybody's.
 
-   One Deepgram agent plays the contestants. The host picks one speaker
-   and builds a short brief from that player's own knowledge. A separate
+   Every AI contestant is its own mind on the room server (one text model
+   conversation per seat, server/ai-bridge.js). The host picks one speaker
+   and builds that player's private briefing from its own knowledge; the
+   briefing becomes that seat's system prompt and nobody else's. When a
+   person says something with nobody named, a small judge model on the
+   server says which AI (if any) would naturally answer. A separate
    transcript per microphone preserves identity and earshot. A human can
    get one answer and one follow-up before the floor goes back to them.
 
@@ -272,6 +276,7 @@ const AIDirector = (() => {
     chatAsk = null;
     turretOrder = null;
     speaking = null;
+    judging = null;
     lateChat.clear();
     silentTurns.clear();
     thread = null;
@@ -871,12 +876,12 @@ const AIDirector = (() => {
   }
 
   /* One speaker's brief. The playbooks, the voice and the house rules
-     are the shared agent's own instructions (server/ai-bridge.js); this
-     is everything that is this contestant's alone, plus the game so far.
+     are every seat's own instructions (server/ai-bridge.js); this is
+     everything that is this contestant's alone, plus the game so far.
      Each part has its own budget, and the newest conversation always
      fits at the end. */
-  const BRIEF_BUDGET = 7600;
-  const TALK_BUDGET = 2600;
+  const BRIEF_BUDGET = 12000;
+  const TALK_BUDGET = 5000;
   function promptFor(b, chat = false, reply = null) {
     const s = Session.state, v = Session.privateView(b.id) || {};
     const traitor = v.role === 'traitor';
@@ -928,7 +933,7 @@ const AIDirector = (() => {
       jobs.length && s.phase === 'tasks' ? 'Your jobs still to do: ' + cut(jobs.join('; '), 240) + '.' : '',
     ].filter(Boolean).join('\n');
     return cut(parts, BRIEF_BUDGET) + '\nRECENT CONVERSATION:\n'
-      + cut(transcriptFor(b.id, traitor && (chat || s.phase === 'night'), 16, chat), TALK_BUDGET, true);
+      + cut(transcriptFor(b.id, traitor && (chat || s.phase === 'night'), 30, chat), TALK_BUDGET, true);
   }
 
   function claudiaPrompt() {
@@ -1354,6 +1359,9 @@ const AIDirector = (() => {
     note(p.id, p.name, m.text, turret ? 'turret' : 'room', turret ? null : earsOf(p.id), solo ? solo.id : null);
     if (turret) readOrder(p, m.text);
     const audience = listeners(p.id, s).map(b => b.id);
+    /* They spoke again while the judge was thinking: that judgement is
+       moot, and what they said before is part of this sentence. */
+    if (judging) { if (!heardLast) heardLast = judging.h; judging = null; }
     /* Held until the room goes quiet, so a sentence transcribed in three
        pieces is answered once, as the whole sentence. */
     {
@@ -1663,10 +1671,11 @@ const AIDirector = (() => {
       after: after || null, firm: !!firm, onText: onText || null, to: null, ally: false };
     if (id !== AI.CLAUDIA) lastBotTurn = Date.now();
     const self = id === AI.CLAUDIA ? null : Session.playerById(id);
-    AI.ask(id, factsNow(Session.state) + '\n'
+    const facts = factsNow(Session.state);
+    AI.ask(id, facts + '\n'
       + (self ? 'You are ' + self.name + '. ' : '')
       + (self && !chat ? aloudTag(id) : '') + cue,
-      chat ? { muted: true, chat: true } : o);
+      Object.assign({}, chat ? { muted: true, chat: true } : (o || {}), { facts }));
     return true;
   }
   const GIVES_AWAY = [
@@ -1700,12 +1709,13 @@ const AIDirector = (() => {
     silentTurns.set(id, Date.now() + 25000);
     const self = Session.playerById(id);
     const gone = Session.state ? goneList(Session.state) : [];
-    AI.ask(id, factsNow(Session.state) + '\n'
+    const facts = factsNow(Session.state);
+    AI.ask(id, facts + '\n'
       + (self ? '[You are ' + self.name + '. Anybody named in quotes below is somebody else talking, not you; never answer as them or speak for them.]\n' : '')
       + cue
       + (gone.length ? '\n[Remember: ' + gone.map(g => g.name).join(', ') + ' ' + (gone.length > 1 ? 'are' : 'is')
         + ' out of the game and cannot hear or answer. Do not address them, ask them anything, or suggest voting for them.]' : ''),
-      { muted: true });
+      { muted: true, facts });
     return true;
   }
 
@@ -2417,7 +2427,7 @@ const AIDirector = (() => {
   }
 
   function chatTick(s, quiet) {
-    if (speaking) return;
+    if (speaking || judgingNow()) return;
     // Claudia has the room; nobody talks over her
     if (botSpeechBlocked(s) || tableNotOpen(s)) return;
     // somebody who will not stop has had long enough: one AI talks anyway
@@ -2446,13 +2456,60 @@ const AIDirector = (() => {
     const among = !soloBot && !partner && !h.named.length && humansTalkingTogether(h.id);
     if (quiet < turnGap(h, among)) return;
     heardLast = null;
-    const b = replier(h, audience, partner);
+    // nobody named, nobody mid-conversation with them: the judge says who answers, if anybody
+    if (judgeable(h, audience, partner, soloBot, among)) return judge(h, s, audience, among);
+    answerHeard(h, s, replier(h, audience, partner), audience, partner, soloBot, among, false);
+  }
+
+  /* ---------------- the judge ----------------
+     A small, fast model on the server reads the last few lines and the
+     sentence that has just ended, and says which AI in earshot would
+     naturally speak next — or nobody, when people are talking to each
+     other or it needs no answer. The rules below decide whenever it
+     cannot (no key, too slow, unclear), so it only ever adds judgement. */
+  let judging = null;                // { h, at } — a judgement on its way
+  const JUDGE_MS = 2600;
+  function judgeable(h, audience, partner, soloBot, among) {
+    return typeof AI.decide === 'function' && AI.ready && !h.named.length && !partner && !soloBot && !h.intent && !h.away
+      && (audience.length > 1 || among);
+  }
+  function judge(h, s, audience, among) {
+    const mine = judging = { h, at: Date.now() };
+    const t = Date.now();
+    const room = lines.filter(l => !l.chat && l.scope !== 'turret' && t - l.t < 180000
+      && (!l.ears || l.ears.indexOf(h.id) >= 0 || l.who === h.id)).slice(-12)
+      .map(l => l.name + (isBot(l.who) ? ' (AI)' : l.who === AI.CLAUDIA ? ' (host)' : '') + ': ' + l.text);
+    const candidates = audience.map(b => {
+      const st = state.get(b.id) || {};
+      const ago = st.last ? Math.round((t - st.last) / 1000) : null;
+      const bits = [ago === null ? 'has not spoken yet' : 'last spoke ' + ago + ' s ago'];
+      if (h.subjects.includes(b.id)) bits.push('was just mentioned');
+      if (st.with === h.id) bits.push('was last talking with ' + h.name);
+      return { id: b.id, name: b.name, note: bits.join(', ') };
+    });
+    const others = s.players.filter(p => p.alive && !p.bot && p.id !== h.id && inEarshot(h.id, p.id)).map(p => p.name).join(', ');
+    AI.decide({ speaker: h.name, text: h.text, room, candidates, others, where: phaseWords(s) }, JUDGE_MS).then((r) => {
+      if (judging !== mine) return;
+      judging = null;
+      const now = Session.state;
+      // the room has moved on: somebody else has the floor, or they kept talking
+      if (!active || !now || speaking || heardLast || Date.now() - h.at > 20000 || botSpeechBlocked(now)) return;
+      const living = audienceNow(h, now);
+      if (r && r.id === null) { leaveRoomUntil = Date.now() + ROOM_TURN_GAP; return; }
+      const picked = r && living.find(b => b.id === r.id);
+      answerHeard(h, now, picked || replier(h, living, partnerFor(h, living)), living, null, null, among, !!picked);
+    });
+  }
+  // a judgement still on its way holds the room for a moment
+  const judgingNow = () => !!judging && Date.now() - judging.at < JUDGE_MS + 1500;
+
+  function answerHeard(h, s, b, audience, partner, soloBot, among, judged) {
     if (!b) {
       if (h.away) leaveRoomUntil = Date.now() + ROOM_TURN_GAP;
       return;
     }
     // Give two people space unless someone asks a question or requests an action.
-    if (among && !h.intent && !question(h)) {
+    if (among && !judged && !h.intent && !question(h)) {
       leaveRoomUntil = Date.now() + ROOM_TURN_GAP;
       return;
     }

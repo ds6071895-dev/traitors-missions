@@ -169,9 +169,9 @@ const Voice = (() => {
 
   /* With an AI Claudia, every line of hers — the public ones and the
      ones only you may hear — is read aloud by the room server in her
-     Deepgram voice and sent to this browser alone. The browser's own
-     synthesiser is only ever the fallback for a line the server could
-     not read (no key, or Deepgram refused it), never a mode the night
+     own voice (AssemblyAI, or Deepgram) and sent to this browser alone.
+     The browser's own synthesiser is only ever the fallback for a line
+     the server could not read (no key, or the service refused it), never a mode the night
      drifts into.
 
      The beat is held for whichever is longer: the text clock everybody
@@ -291,9 +291,9 @@ const Voice = (() => {
 
       /* With an AI Claudia the browser's voice is never used for her, not
          even for a line the server stumbled over: the line is asked for
-         again (the room may be reconnecting, or Deepgram busy), and if it
+         again (the room may be reconnecting, or the voice service busy), and if it
          still will not come it is held as subtitles for its reading time.
-         A robot voice halfway through a night of Deepgram is worse than a
+         A robot voice halfway through a night of real voices is worse than a
          line read in silence. */
       if (claudia && remote && !opts.silent && !muted) {
         if (typeof Music !== 'undefined' && Music.duckAll) Music.duckAll(0.45, 0.6);
@@ -326,7 +326,7 @@ const Voice = (() => {
             if (r.ok) { begin(); heard = true; lastSpoke.at = Date.now(); if (clock) done(); return; }
             if (r.hushed) return;
             console.warn('Claudia line did not come back from the server:', r.message);
-            if (n < 3 && !/No Deepgram key/.test(r.message || '')) setTimeout(() => attempt(n + 1), 400 + n * 700);
+            if (n < 3 && !/No (?:Deepgram|voice) key/.test(r.message || '')) setTimeout(() => attempt(n + 1), 400 + n * 700);
             else { begin(false); heard = true; if (clock) done(); }   // silent: the subtitles carry it
           });
         };

@@ -45,7 +45,7 @@ const fake = http.createServer((req, res) => {
 (async () => {
   await new Promise(r => fake.listen(0, '127.0.0.1', r));
   const dg = 'http://127.0.0.1:' + fake.address().port;
-  const app = createServer({ ai: { speakUrl: dg + '/v1/speak', projectsUrl: dg + '/v1/projects' } });
+  const app = createServer({ ai: { speakUrl: dg + '/v1/speak', projectsUrl: dg + '/v1/projects', env: {} } });
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
   const url = 'ws://127.0.0.1:' + app.server.address().port + '/rooms';
   const sockets = [];
@@ -74,7 +74,8 @@ const fake = http.createServer((req, res) => {
     const B = await member({ code: A.code, name: 'Bo' });
     const C = await member({ code: A.code, name: 'Cy' });
     A.send({ type: 'ai', op: 'configure', key: 'good-key' });
-    await until(() => A.texts.some(x => x.type === 'ai' && x.op === 'status' && x.ok === true));
+    // a Deepgram key alone gives the voices (the minds need OpenRouter, not wanted here)
+    await until(() => A.texts.some(x => x.type === 'ai' && x.op === 'status' && x.speech === 'deepgram'));
 
     await atest('a line the whole room asks for at once is read once', async () => {
       const before = speaks.length;

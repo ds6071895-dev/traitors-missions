@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connecting OpenRouter — The Traitors</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #120d0b; color: #efe4cf;
+         font: 16px/1.5 Georgia, 'Times New Roman', serif; text-align: center; }
+  main { max-width: 26rem; padding: 2rem; }
+  h1 { font-size: 1.3rem; color: #d8b36a; margin: 0 0 .6rem; }
+  p { margin: .4rem 0; opacity: .9; }
+  .bad { color: #e88a7a; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Connecting OpenRouter…</h1>
+  <p id="msg">One moment.</p>
+</main>
+<script>
+/* OpenRouter sends the host back here with a one-time code. Swap it, with
+   the secret the game window made, for a key on the host's own account,
+   hand the key to the game window, and close. The key never leaves this
+   machine except to the room server the host is running a game on. */
+(async () => {
+  const msg = document.getElementById('msg');
+  const say = (t, bad) => { msg.textContent = t; msg.className = bad ? 'bad' : ''; };
+  const q = new URLSearchParams(location.search);
+  const code = q.get('code');
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('traitors.openrouter.pkce') || 'null'); } catch (e) { saved = null; }
+  if (!code) return say('OpenRouter did not send a code back. Close this window and try again.', true);
+  if (!saved || !saved.verifier || Date.now() - saved.at > 15 * 60 * 1000) return say('This sign-in has expired. Close this window and press Connect again.', true);
+  if (saved.state && q.get('state') && q.get('state') !== saved.state) return say('That sign-in did not come from this game. Close this window and try again.', true);
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/auth/keys', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, code_verifier: saved.verifier, code_challenge_method: 'S256' }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j.key) throw new Error((j && j.error && j.error.message) || ('OpenRouter said ' + res.status));
+    localStorage.removeItem('traitors.openrouter.pkce');
+    localStorage.setItem('traitors.openrouter', j.key);
+    history.replaceState(null, '', location.pathname);
+    if (window.opener && !window.opener.closed) {
+      window.opener.postMessage({ type: 'openrouter-key', key: j.key }, location.origin);
+      say('Connected. You can close this window.');
+      setTimeout(() => window.close(), 600);
+    } else {
+      say('Connected. Taking you back to the game…');
+      setTimeout(() => location.replace('./'), 800);
+    }
+  } catch (e) {
+    say('Could not connect: ' + (e && e.message || e) + '. Close this window and try again.', true);
+  }
+})();
+</script>
+</body>
+</html>

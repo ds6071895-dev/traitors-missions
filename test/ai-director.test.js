@@ -7,7 +7,7 @@
    turns and a protected opening before sustained speech can interrupt.
    By day, only the AIs in earshot hear you at all.
 
-   The bridge to Deepgram is faked to the calls the director makes; the
+   The bridge to the AI services is faked to the calls the director makes; the
    session is the real one; the clock is this file's.
 ------------------------------------------------------------------ */
 const H = require('./harness');
@@ -36,7 +36,7 @@ function world(opts = {}) {
   const AI = {
     CLAUDIA: 'claudia-id', available: true, ready: true,
     agent: () => ({}), spawn() {}, prompt(id, build) { prompts.push({ id, build, get text() { return build(false); } }); }, listen() {}, say() {}, tool() {},
-    ask(id, text, o) { asked.push({ id, text, brief: prompts.findLast(p => p.id === id)?.build(!!o?.chat, o?.reply), at: now, muted: !!(o && o.muted) }); speaking.add(id); },
+    ask(id, text, o) { asked.push({ id, text, brief: prompts.findLast(p => p.id === id)?.build(!!o?.chat, o?.reply), at: now, muted: !!(o && o.muted), facts: o && o.facts }); speaking.add(id); },
     hush(id) { speaking.delete(id); },
     speaking: (id) => speaking.has(id),
     on(evt, fn) {
@@ -44,6 +44,7 @@ function world(opts = {}) {
       return () => { const a = listeners[evt], i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); };
     },
   };
+  if (opts.decide) AI.decide = opts.decide;
   const ctx = H.load(FILES, {
     Date: FakeDate, Math: math,
     setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
@@ -763,13 +764,14 @@ test('the exact pair remembers a relevant answer after unrelated chatter scrolls
     eq(W.asked.at(-1).id, 'i');
     W.reply('i', answer);
   }
-  for (let i = 0; i < 20; i++) W.emit('text', { id: 's', text: 'An unrelated observation ' + i });
+  // enough to scroll past the 30-line conversation in every briefing
+  for (let i = 0; i < 40; i++) W.emit('text', { id: 's', text: 'An unrelated observation ' + i });
   W.say('p1', 'Isla, back to the letter, where exactly?');
   W.step(1.5);
   const brief = W.asked.at(-1).brief;
   ok(brief.includes('You replied: Behind the green chair.'));
   ok(brief.includes('You replied: I went outside.'));
-  ok(brief.length <= 10400);
+  ok(brief.length <= 20000);              // the bridge's limit for one briefing
   W.reply('i', 'Right at the back.');
   W.say('p2', 'Isla, what was that?');
   W.step(1.5);
@@ -1088,7 +1090,7 @@ test('a long game trims the oldest talk, never the facts or the newest lines', (
   W.say('p1', 'Fergus, the very latest thing I said.');
   W.step(2);
   const p = W.asked.findLast(a => a.id === 'f').brief;
-  ok(p.length <= 10400, 'bounded brief: ' + p.length);
+  ok(p.length <= 20000, 'bounded brief: ' + p.length);
   ok(/THE RECORD, DAY BY DAY/.test(p) && /WHAT YOU SAW/.test(p), 'facts and observations survive');
   const strategy = latest(W, 'f');
   ok(/YOUR PLAN RIGHT NOW/.test(strategy) && /YOUR READ ON THE OTHERS/.test(strategy), 'strategy is available for the next independent turn');
@@ -1979,6 +1981,56 @@ test('a queued question cannot cross a doorway when the listener changes', () =>
   W.step(1);
   eq(W.asked.map(a => a.id), ['f']);
   ok(!W.asked[0].text.includes('letter'), 'unrelated earlier question stays private');
+});
+
+section('ai — the judge: who answers when nobody was named');
+
+/* The stub answers at once, as the bridge's judge would a moment later. */
+function judged(answer) {
+  const calls = [];
+  const decide = (q) => { calls.push(q); return { then(fn) { fn(typeof answer === 'function' ? answer(q) : answer); } }; };
+  return { calls, decide };
+}
+
+test('the judge picks who answers a question put to the room', () => {
+  const J = judged({ id: 's' });
+  const W = world({ decide: J.decide, random: [0.99] });
+  W.say('p1', 'So who was up in the kitchen last night?');
+  W.step(2.5);
+  eq(J.calls.length, 1, 'asked once');
+  const q = J.calls[0];
+  eq([q.speaker, q.text], ['Ana', 'So who was up in the kitchen last night?']);
+  ok(q.candidates.length >= 2 && q.candidates.every(c => c.id && c.name), 'with the AIs who heard it');
+  ok(q.room.some(l => /kitchen/.test(l)), 'and what has just been said');
+  eq(W.asked.at(-1).id, 's', 'and the one it picked answers');
+  ok(W.asked.at(-1).facts && W.asked.at(-1).text.startsWith(W.asked.at(-1).facts), 'the facts are sent apart as well');
+});
+
+test('when the judge says nobody, nobody answers', () => {
+  const J = judged({ id: null });
+  const W = world({ decide: J.decide, random: [0.99] });
+  W.say('p1', 'Honestly, I just love this castle.');
+  W.step(3);
+  eq(J.calls.length, 1);
+  eq(W.asked.length, 0, 'the room is left to the people');
+});
+
+test('a judge that cannot say falls back to the rules', () => {
+  const J = judged(null);
+  const W = world({ decide: J.decide, random: [0.99] });
+  W.say('p1', 'Who was up in the kitchen last night?');
+  W.step(2.5);
+  eq(J.calls.length, 1);
+  eq(W.asked.length, 1, 'somebody still answers a question');
+});
+
+test('a person named is answered without asking the judge', () => {
+  const J = judged({ id: 's' });
+  const W = world({ decide: J.decide, random: [0.99] });
+  W.say('p1', 'Morag, where were you last night?');
+  W.step(2.5);
+  eq(J.calls.length, 0, 'no judgement needed');
+  eq(W.asked.at(-1).id, 'm');
 });
 
 H.report();
