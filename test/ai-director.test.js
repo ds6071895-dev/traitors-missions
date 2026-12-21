@@ -932,7 +932,7 @@ test('a long game trims the oldest talk, never the facts or the newest lines', (
   W.say('p1', 'Fergus, the very latest thing I said.');
   W.step(2);
   const p = W.asked.findLast(a => a.id === 'f').brief;
-  ok(p.length <= 4200, 'bounded brief: ' + p.length);
+  ok(p.length <= 10400, 'bounded brief: ' + p.length);
   ok(/YOUR PLAN RIGHT NOW/.test(p) && /YOUR READ ON THE OTHERS/.test(p), 'the read and the plan survive');
   ok(/the very latest thing I said/.test(p), 'and so does the newest line');
 });

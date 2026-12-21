@@ -413,7 +413,8 @@ function fakeDeepgram() {
       const st = dg.seen.settings.at(-1);
       eq(st.agent.think.provider.model, 'gpt-6-luna');
       eq(st.settings.flags.history, false);
-      ok(st.agent.think.prompt.length < 600);
+      ok(/FAITHFUL PLAYBOOK/.test(st.agent.think.prompt) && /TRAITOR PLAYBOOK/.test(st.agent.think.prompt), 'the shared playbook');
+      ok(st.agent.think.prompt.length < 25000, 'inside the managed prompt limit');
       A.Party.ai({ op: 'ask', id: f, brief: 'Fergus only', text: 'Who did you see?' });
       A.Party.ai({ op: 'ask', id: i, brief: 'Isla only', text: 'Were you there?' });
       await until(() => fromHost.some(m => m.op === 'done' && m.id === i && m.audio));
@@ -452,6 +453,29 @@ function fakeDeepgram() {
       await until(() => fromHost.slice(start).some(m => m.op === 'done' && m.id === f && m.audio));
       await delay(270);
       ok(!fromHost.slice(start).some(m => m.text === 'The cancelled tail.' || (m.op === 'done' && m.id === i)));
+      for (const id of [f, i]) A.Party.ai({ op: 'close', id });
+      await until(() => !app.ai.rooms.get(A.Party.code).cast.size);
+    });
+
+    await atest('a Traitor\'s turn never stays in the agent a Faithful speaks from', async () => {
+      const start = fromHost.length;
+      A.Party.ai({ op: 'seat', id: f, name: 'Fergus', voice: 'aura-2-zeus-en' });
+      A.Party.ai({ op: 'seat', id: i, name: 'Isla', voice: 'aura-2-helena-en' });
+      await until(() => [f, i].every(id => fromHost.slice(start).some(m => m.op === 'ready' && m.id === id)));
+      const done = (id, n) => fromHost.slice(start).filter(m => m.op === 'done' && m.id === id).length >= n;
+      A.Party.ai({ op: 'ask', id: i, text: 'Warm up' });
+      await until(() => done(i, 1));
+      const agents = dg.seen.agents.length;
+      A.Party.ai({ op: 'ask', id: f, brief: 'SECRET: You are a TRAITOR', secret: 'traitor', text: 'Who did you see?' });
+      await until(() => done(f, 1));
+      eq(dg.seen.agents.length, agents + 1, 'a fresh agent for the Traitor');
+      A.Party.ai({ op: 'ask', id: f, brief: 'SECRET: You are a TRAITOR', secret: 'traitor', text: 'And then?' });
+      await until(() => done(f, 2));
+      eq(dg.seen.agents.length, agents + 1, 'the same Traitor carries on in it');
+      A.Party.ai({ op: 'ask', id: i, brief: 'Isla only', text: 'Were you there?' });
+      await until(() => done(i, 2));
+      eq(dg.seen.agents.length, agents + 2, 'and a fresh one again before the Faithful speaks');
+      eq(dg.seen.injected.at(-1).content, 'Play Isla.\nIsla only\nWere you there?');
       for (const id of [f, i]) A.Party.ai({ op: 'close', id });
       await until(() => !app.ai.rooms.get(A.Party.code).cast.size);
     });

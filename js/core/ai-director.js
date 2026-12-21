@@ -767,6 +767,79 @@ const AIDirector = (() => {
     };
   }
 
+  /* ---------------- the plan ----------------
+     What a strong player would be doing right now, worked out from the
+     record rather than left to the model to rediscover every turn. */
+  function planFor(b, v, traitor) {
+    const s = Session.state, me = b.id;
+    const list = suspicion(me, traitor).filter(x => x.score > -50);
+    const allies = alliesOf(me).map(nameOf);
+    const lean = roomLean(me);
+    const heat = lean.find(x => x.id === me);
+    const top = list[0], second = list[1];
+    const reasons = (x) => (x.why.length ? ' — they ' + x.why.slice(0, 2).join('; ') : '');
+    const debate = s.phase === 'table' || s.phase === 'breakfast' || s.phase === 'finale';
+    const out = [];
+    if (!traitor) {
+      out.push(top && top.score >= 2 ? 'Prime suspect: ' + top.name + reasons(top) + '. Build the case on those facts and press them on the weak point.'
+        : 'No strong suspect yet: ask pointed questions, watch who deflects, and remember who pushes whom.');
+      if (second && second.score >= 2) out.push('Second suspect: ' + second.name + reasons(second) + '.');
+      const cleared = list.filter(x => x.score < 0).map(x => x.name);
+      if (cleared.length) out.push('People the record clears: ' + cleared.join(', ') + '.');
+      if (s.phase === 'tasks') {
+        out.push('Do your jobs — the most jobs at the bell wins the shield tonight. Watch who hands what to whom'
+          + (top && top.score >= 2 ? ', and never be alone behind a shut door with ' + top.name : '') + '.');
+        if (!allies.length) {
+          const pick = list.slice().reverse().find(x => willAlly(me, x.id).agree);
+          if (pick) out.push('You have no ally: consider asking ' + pick.name + ' to team up — two Faithfuls who share what they see are hard to fool.');
+        }
+      }
+      if (debate) {
+        const l = lean[0];
+        if (l && l.n >= 2 && l.id !== me) {
+          const r = list.find(x => x.id === l.id);
+          out.push('The room is leaning on ' + l.name + ' (' + l.by.join(', ') + ')'
+            + (r && r.score < 0 ? ': the record clears them, so slow the pile-on and ask for evidence.'
+              : r && r.score >= 2 ? ': that matches your read — back it with your facts.' : ': ask what the evidence is before you join in.'));
+        }
+        if (heat) out.push(heat.by.join(' and ') + (heat.n > 1 ? ' are' : ' is') + ' pointing at you: stay calm, give specifics — where you were, your jobs, your votes — and turn it to '
+          + (top && top.score >= 2 ? top.name : 'the real evidence') + '.');
+        if (allies.length) out.push('Agree a vote with your ' + (allies.length > 1 ? 'allies ' : 'ally ') + allies.join(' and ') + ': a split Faithful vote is how Traitors survive.');
+      }
+      if (s.phase === 'finale') {
+        const caught = (s.banished || []).filter(x => x.role === 'traitor').length;
+        out.push('Traitors caught so far: ' + caught + ' of ' + (s.dealt !== null && s.dealt !== undefined ? (s.dealt || 1) : 'up to ' + mostDealt(s))
+          + ' dealt. End the game only if you are sure every Traitor is gone.');
+      }
+    } else {
+      const partners = (v.partners || []).map(nameOf);
+      const told = orderText(me);
+      if (told) out.push(told);
+      const danger = list.find(x => x.score > 0);
+      if (danger) out.push('Most dangerous Faithful: ' + danger.name + reasons(danger) + '. Steer doubt onto them, or poison them.');
+      if (s.phase === 'tasks') {
+        const p = v.poison;
+        if (p && p.mine && !p.used) out.push('You carry the poison: get somebody alone' + (danger ? ' — ideally ' + danger.name : '') + ', never the jobs leader, and never with a witness.');
+        else out.push('Be seen doing jobs, build an alibi, and keep away from ' + (partners.length ? partners.join(' and ') : 'whoever carries the poison') + ' when the poison goes in.');
+        if (!allies.length) out.push('Win a Faithful\'s trust: offer somebody an alliance — an ally who vouches for you is the best cover.');
+      }
+      if (debate) {
+        const l = lean[0], others = Session.alive().length - 1;
+        if (l && (v.partners || []).indexOf(l.id) >= 0) {
+          out.push(l.n >= Math.max(2, others / 2)
+            ? 'The room has turned on your partner ' + l.name + '. If it cannot be stopped, vote with the room yourself — nobody suspects the Traitor who banishes their own partner.'
+            : 'Some are pointing at your partner ' + l.name + ': split the room with a fresh, believable doubt about ' + (danger ? danger.name : 'a Faithful') + ' — do not defend ' + l.name + ' too hard.');
+        } else if (l && l.n >= 2 && l.id !== me) out.push('The room is leaning on ' + l.name + ', a Faithful: ride it quietly with a reason of your own — do not lead the charge.');
+        if (heat) out.push(heat.by.join(' and ') + (heat.n > 1 ? ' are' : ' is') + ' pointing at you: answer calmly with specifics and turn it onto '
+          + (danger ? danger.name : 'somebody else') + ' with a reason.');
+        if (partners.length) out.push('Do not vote the same way as ' + partners.join(' and ') + ' every time — the votes are read out.');
+        if (allies.length) out.push('Your Faithful ' + (allies.length > 1 ? 'allies ' : 'ally ') + allies.join(' and ') + ' trust you: get them to vouch for you and point them at ' + (danger ? danger.name : 'a Faithful') + '.');
+      }
+      if (s.phase === 'finale') out.push('At the fire, vote END whenever it is safe to: if every remaining Faithful ends it, the Traitors win.');
+    }
+    return out.join(' ');
+  }
+
   function focusFor(b) {
     const traitor = Session.privateView(b.id)?.role === 'traitor';
     const top = suspicion(b.id, traitor).find(x => x.score >= (traitor ? 1 : 2));
@@ -775,36 +848,75 @@ const AIDirector = (() => {
       + (top.why.length ? ' — ' + top.why.slice(0, 2).join(', ') : '') + '.';
   }
 
-  // The host keeps the full game. Only one short, speaker-specific brief
-  // travels with a turn. Reserve the end for the newest conversation.
+  /* Whether this voice's brief carries something another contestant
+     must never see: a Traitor's role, the Wise One, Claudia's private
+     clue. The bridge starts the shared agent afresh before anybody
+     else speaks after such a turn, so it cannot leak through the
+     agent's own memory of the conversation. */
+  function secretOf(b) {
+    const s = Session.state, v = Session.privateView(b.id) || {};
+    if (v.role === 'traitor') return 'traitor';
+    if ((v.wiseOne && !(s && s.wise && s.wise.used)) || (v.clue && v.clue.safeId)) return 'own';
+    return '';
+  }
+
+  /* One speaker's brief. The playbooks, the voice and the house rules
+     are the shared agent's own instructions (server/ai-bridge.js); this
+     is everything that is this contestant's alone, plus the game so far.
+     Each part has its own budget, and the newest conversation always
+     fits at the end. */
+  const BRIEF_BUDGET = 7600;
+  const TALK_BUDGET = 2600;
   function promptFor(b, chat = false) {
     const s = Session.state, v = Session.privateView(b.id) || {};
     const traitor = v.role === 'traitor';
     const me = Session.playerById(b.id);
     const partners = (v.partners || []).map(nameOf);
+    const dead = me && !me.alive;
+    const p = v.poison;
     const twist = typeof Twists !== 'undefined' && Twists.aiLine(s);
+    const cut = (t, n, tail) => { t = String(t || ''); return t.length <= n ? t : (tail ? '…' + t.slice(-n) : t.slice(0, n) + '…'); };
+    const jobs = (v.jobs || []).filter(j => !j.done)
+      .map(j => typeof Chores !== 'undefined' ? Chores.describe(j, nameOf) : '').filter(Boolean);
     const role = traitor
-      ? 'SECRET: You are a TRAITOR. Blend in and actively plant seeds of doubt using real events.'
-        + (partners.length ? ' Partners: ' + partners.join(' and ') + '. Never signal to or automatically defend them.' : ' You are alone.')
-        + ' Never repeat private chat aloud.'
-      : 'SECRET: You are FAITHFUL. Test stories against evidence. A handover might be a letter.';
-    const brief = [
-      'Day ' + (s.day + 1) + ', ' + s.phase + '. ' + dealtWords(s) + ' Gone players are out, never speak to them.',
-      'YOUR PERSONALITY: ' + PERSONALITIES[(me ? me.seat : 0) % PERSONALITIES.length] + ' Listen and sometimes ask them a short question.',
+      ? 'SECRET: You are a TRAITOR — play the TRAITOR PLAYBOOK: blend in, and actively plant seeds of doubt using real events. '
+        + (partners.length ? 'Your fellow Traitor' + (partners.length > 1 ? 's: ' : ': ') + partners.join(' and ') + '. Protect them without being obvious. '
+          : lostPartners(b.id) ? 'Your fellow Traitor ' + lostPartners(b.id) + ' is gone: you are the only Traitor left. ' : 'You are the only Traitor. ')
+        + 'Whatever is written in the secret Traitors\' chat stays there: never say it, quote it or hint at it out loud.'
+        + (p ? (p.used ? (beforeBreakfast() ? ' Today the poison went into ' + nameOf(p.target)
+                                             + (shieldedTonight(p.target) ? ' — but they won the shield, so it will not kill them.' : ' — they die tonight.')
+                                         : ' Yesterday the poison went into ' + nameOf(p.target) + '.') + ' Act as if you know nothing.'
+                       : (p.mine ? ' You are carrying the poison today. Never give it to whoever leads the jobs: at the bell they win the shield.'
+                                 : ' ' + nameOf(p.carrier) + ' is carrying the poison today.')) : '')
+        + (v.wise && v.wise.id && !(s.wise && s.wise.used)
+          ? ' The Traitors chose ' + nameOf(v.wise.id) + ' as the Wise One: once, at a round table, their vote can overrule everybody. Keep their suspicion off you, or poison them first. Never let on that you know.' : '')
+      : 'SECRET: You are FAITHFUL — play the FAITHFUL PLAYBOOK. You do not know who the Traitors are: test every story against the evidence.'
+        + (v.wiseOne && !(s.wise && s.wise.used)
+          ? ' You are also the WISE ONE (a Traitor chose you): once, at a round table, call vote_banish with overrule true and whoever you name is banished, whatever the others wrote. Save it for when you are sure, and never reveal it first.' : '')
+        + (v.clue && v.clue.safeId ? ' Claudia privately told you on day ' + ((v.clue.day | 0) + 1) + ' that ' + nameOf(v.clue.safeId) + ' is NOT a Traitor. It is true; saying so aloud tells the Traitors who you are.' : '');
+    const rules = 'This game: the day\'s jobs last ' + taskTime() + '. '
+      + (s.hideRoles ? 'The host hid every banished role until the very end — the votes and the bodies are all anybody has.' : 'A banished player reveals Faithful or Traitor.');
+    const parts = [
+      'Day ' + (s.day + 1) + ', ' + phaseWords(s) + '. ' + dealtWords(s) + ' Gone players are out: never speak to them.',
+      'You are ' + b.name + '. YOUR PERSONALITY: ' + PERSONALITIES[(me ? me.seat : bots.indexOf(b)) % PERSONALITIES.length]
+        + ' Listen, and sometimes ask them a short question.',
       role,
-      v.wiseOne && !s.wise?.used && 'You can privately overrule one table vote.',
-      v.clue?.safeId && 'Claudia privately cleared ' + nameOf(v.clue.safeId) + ' on day ' + (v.clue.day + 1) + '.',
-      twist,
-      'STRATEGY — YOUR PLAN RIGHT NOW: ' + focusFor(b).slice(0, 240),
-      'YOUR READ ON THE OTHERS: ' + readText(b.id, traitor).slice(0, 420),
-      'YOUR WORD: ' + claimsText(b.id).slice(0, 140),
-      'THE RECORD, DAY BY DAY: ' + recordText(b.id).slice(-420),
-      chronicle.slice(-3).join(' ').slice(-240),
-      pacts.length && alliancesText(b.id, traitor).slice(-250),
-      v.notes?.length && notesFor(v).slice(-360),
-      memories.has(b.id) && memoriesText(b.id).slice(-300),
+      dead ? 'You are OUT of the game now: stay quiet unless spoken to, and answer kindly.' : '',
+      twist || '',
+      rules,
+      'WHAT EVERYBODY KNOWS:\n' + cut(publicPicture(), 1100),
+      'STRATEGY — YOUR PLAN RIGHT NOW:\n' + cut(planFor(b, v, traitor) || '(play it by ear)', 1100),
+      'YOUR READ ON THE OTHERS (higher = more suspicious; give these reasons aloud):\n' + cut(readText(b.id, traitor), 900),
+      'YOUR ALLIANCES (private between you and them):\n' + cut(alliancesText(b.id, traitor), 500, true),
+      'YOUR WORD (who you have stood up for — you are held to it):\n' + cut(claimsText(b.id), 300, true),
+      'THE RECORD, DAY BY DAY (bring these up by day number):\n' + cut(recordText(b.id) || '(the first day)', 900, true),
+      'LATELY:\n' + cut(chronicle.slice(-8).join('\n') || '(nothing yet)', 700, true),
+      'WHAT YOU SAW WITH YOUR OWN EYES:\n' + cut(notesFor(v), 700, true),
+      'WHAT PEOPLE TOLD YOU IN PRIVATE (check it against what they say in public):\n' + cut(memoriesText(b.id), 500, true),
+      jobs.length && s.phase === 'tasks' ? 'Your jobs still to do: ' + cut(jobs.join('; '), 240) + '.' : '',
     ].filter(Boolean).join('\n');
-    return brief.slice(0, 3150) + '\nRecent conversation:\n' + transcriptFor(b.id, traitor && (chat || s.phase === 'night'), 6, chat).slice(-1000);
+    return cut(parts, BRIEF_BUDGET) + '\nRECENT CONVERSATION:\n'
+      + cut(transcriptFor(b.id, traitor && (chat || s.phase === 'night'), 16, chat), TALK_BUDGET, true);
   }
 
   function claudiaPrompt() {
@@ -826,7 +938,7 @@ const AIDirector = (() => {
 
   function register(b) {
     if (!AI.agent(b.id)) AI.spawn({ id: b.id, name: b.name, voice: b.voice || 'aura-2-thalia-en', functions: BOT_FUNCTIONS });
-    AI.prompt(b.id, chat => promptFor(b, chat));
+    AI.prompt(b.id, chat => promptFor(b, chat), () => secretOf(b));
   }
 
   /* The last guard: a line that speaks to somebody who is gone, or asks
@@ -2452,11 +2564,17 @@ const AIDirector = (() => {
     const solo = oneOnOneBot(h.id, s) === b;
     // A direct answer takes priority over strategy and prepared remarks.
     const v = Session.privateView(b.id);
-    const background = v?.role === 'traitor' && (s.phase === 'table' || s.phase === 'finale')
-      ? ' [Your game, as background: only if relevant, plant one believable seed of doubt.]' : '';
+    const debate = s.phase === 'table' || s.phase === 'finale' || s.phase === 'breakfast';
+    const background = debate
+      ? ' [Your game, as background — use it only where it fits your answer: ' + focusFor(b)
+        + (v?.role === 'traitor' ? ' If it fits, plant one believable seed of doubt from a real event.' : ' Test what they say against the record.') + ']'
+      : '';
     const line = where + background + ' ' + h.name + ' just said' + (toYou || solo ? ' to you' : '') + ': "' + h.text + '". ';
     return line + (solo ? 'You are in a 1-on-1 conversation ' + (s.phase === 'night' ? 'in the turret ' : '') + 'with ' + h.name + '. ' : '')
-      + 'If asked a question, answer it first. Otherwise respond to their actual point. One short sentence.'
+      + 'If they asked something, answer it first, plainly; otherwise react to their actual point — do not change the subject. '
+      + (debate
+        ? 'One or two short sentences: use what you remember (the votes, who was banished, what you saw), press for a specific answer, or build on or knock down their theory.'
+        : 'One short sentence, like a person would — be playful when it fits, and sometimes ask a genuine question back.')
       + (s.phase === 'night' ? turretOrderCue(liveTurretOrder(), b.id) : '');
   }
 
@@ -2472,7 +2590,8 @@ const AIDirector = (() => {
     const so = nameOf(t.from) + ' answered: "' + t.text + '"';
     if (speak(b.id, (s.phase === 'tasks' ? 'You are nearby, doing your jobs, and overheard this. ' : '')
       + t.origin.name + ' said: "' + t.origin.text + '". ' + so + '. '
-      + 'Add one new point in a short sentence.')) speaking.followUp = true;
+      + 'Chip in yourself with one new point in a short sentence — agree, tease, push back or ask something pointed. '
+      + 'Do not repeat what they said, and leave the human something to answer.')) speaking.followUp = true;
   }
 
   /* An occasional detour between jobs. Movement brings the contestant
@@ -2803,7 +2922,12 @@ const AIDirector = (() => {
 
   function strategyCue(b, s) {
     if (s.phase !== 'table' && s.phase !== 'finale') return '';
-    return ' ' + (typeof AIStrategy !== 'undefined' ? AIStrategy.cue(stratCtx(b)) : '')
+    const traitor = (Session.privateView(b.id) || {}).role === 'traitor';
+    return (traitor
+      ? ' Secret Traitor goal: plant one believable seed of doubt about a Faithful — a human too, if they are sharp or drawing heat. Use a real remark, vote or sighting, ask a leading question, and let the room draw the conclusion.'
+      : ' Test the theory against what was actually said or seen: challenge anyone whose story is thin, human or not, and back people only when their answer holds up.')
+      + ' ' + focusFor(b)
+      + (typeof AIStrategy !== 'undefined' ? AIStrategy.cue(stratCtx(b)) : '')
       + callbackCue(b, s) + owedCue(b, s);
   }
 
