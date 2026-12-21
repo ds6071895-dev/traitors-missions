@@ -1,24 +1,16 @@
 /* ------------------------------------------------------------------
    figure-body.js — the surfaces a person is made of.
 
-   The old figure was sixty primitives on a group tree: a cylinder per
-   thigh, a ball per knee, a box per boot. Every join was a seam you
-   could see, every part was its own draw call, and a table of eight
-   cost five hundred of them before the castle had drawn a candle.
-
-   This builds the same person as a handful of skinned surfaces on one
-   skeleton (`figure-skeleton.js`):
-     skin      head, neck, hands, eyelids, ears
+   The skinned surfaces share a single skeleton (figure-skeleton.js).
+     skin      head, neck, hands, nose, ears
      coat      the jacket or long coat, with the shirt in its V
      legs      trousers and boots
-     hair      the hair, and the brows
-     features  eyes, the inside of the mouth, teeth
+     hair      cap, locks and braids
+     features  eyes, brows and smile
      accent    hat, scarf / sash / cowl, a brooch
-   six draw calls a person, whatever they chose.
+   At most six draw calls per person.
 
-   Everything is a loft: rings swept along a bone chain, each ring a
-   superellipse cut to that height of the body, read off a profile
-   table of real proportions. A loft has no seams, its UVs come out in
+   Lofted surfaces follow a series of superellipse rings. UVs are in
    metres (so the weave in `figure-materials.js` is one size from collar
    to cuff), and every vertex knows where it is along the chain, which
    is what its skin weights are made of — a smooth crossfade across
@@ -290,8 +282,9 @@ const FigureBody = (() => {
 
   /* A finished primitive, transformed into place and given weights. */
   function addGeom(B, geo, mat, wt, tag, col) {
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    const p = g.attributes.position, n = g.attributes.normal;
+    // Keep the primitive's shared vertices, especially on the nested
+    // eye surfaces where duplicating each triangle is costly.
+    const { position: p, normal: n } = geo.attributes;
     const nm = new THREE.Matrix3().getNormalMatrix(mat);
     const P = new THREE.Vector3(), N = new THREE.Vector3();
     const v0 = B.count;
@@ -304,8 +297,11 @@ const FigureBody = (() => {
       const k = (B.count - 1) * 3;
       B.n[k] = N.x; B.n[k + 1] = N.y; B.n[k + 2] = N.z;
     }
-    for (let i = v0; i < B.count; i += 3) B.tri(i, i + 1, i + 2);
-    if (g !== geo) g.dispose();
+    if (geo.index) {
+      for (const index of geo.index.array) B.ix.push(v0 + index);
+    } else {
+      for (let i = v0; i < B.count; i += 3) B.tri(i, i + 1, i + 2);
+    }
     geo.dispose();
   }
 
@@ -328,109 +324,123 @@ const FigureBody = (() => {
     return loft(B, rings, o);
   }
 
-  /* ---------------- the head ----------------
-     Head rows: [y, w, f, b, taper, n] — half-width, front and back
-     extents about z = 0. Two runs that meet at the mouth line, so the
-     mouth can open: the ring there is built twice, once on the jaw and
-     once on the skull, and the front of the seam between them is left
-     open. Closed, the two rings coincide. */
-  const HEAD_LOW = [
-    [1.486, 0.036, 0.022, 0.034, 0.00, 2.0],
-    [1.490, 0.046, 0.042, 0.044, 0.25, 2.1],
-    [1.493, 0.051, 0.062, 0.048, 0.40, 2.2],
-    [1.499, 0.054, 0.073, 0.051, 0.44, 2.2],
-    [1.509, 0.058, 0.078, 0.055, 0.38, 2.25],
-    [1.517, 0.060, 0.079, 0.060, 0.32, 2.25],
-    [1.525, 0.062, 0.082, 0.064, 0.27, 2.25],
+  /* ---------------- the head ---------------- */
+  /* One continuous surface from chin to crown. Features follow the same
+     superellipse as the skin, including when a different build is chosen.
+     Each row gives height, half-width, front, back and exponent. */
+  const HEAD_ALL = [
+    [1.477, 0.000, 0.000, 0.000, 2.0],
+    [1.480, 0.034, 0.049, 0.032, 2.0],
+    [1.489, 0.055, 0.074, 0.054, 2.1],
+    [1.506, 0.074, 0.090, 0.073, 2.2],
+    [1.530, 0.088, 0.099, 0.087, 2.3],
+    [1.552, 0.096, 0.104, 0.098, 2.35],
+    [1.578, 0.098, 0.106, 0.105, 2.35],
+    [1.605, 0.098, 0.107, 0.109, 2.3],
+    [1.638, 0.097, 0.103, 0.108, 2.25],
+    [1.663, 0.090, 0.092, 0.101, 2.15],
+    [1.685, 0.075, 0.076, 0.087, 2.05],
+    [1.702, 0.054, 0.054, 0.064, 2.0],
+    [1.712, 0.030, 0.030, 0.035, 2.0],
+    [1.716, 0.000, 0.000, 0.000, 2.0],
   ];
-  const HEAD_HIGH = [
-    [1.525, 0.062, 0.082, 0.064, 0.27, 2.25],
-    [1.535, 0.064, 0.085, 0.069, 0.23, 2.25],
-    [1.548, 0.066, 0.087, 0.076, 0.20, 2.25],
-    [1.558, 0.067, 0.088, 0.081, 0.17, 2.25],
-    [1.570, 0.069, 0.089, 0.087, 0.19, 2.25],
-    [1.585, 0.072, 0.088, 0.093, 0.12, 2.3],
-    [1.603, 0.074, 0.088, 0.097, 0.06, 2.3],
-    [1.622, 0.075, 0.092, 0.099, 0.02, 2.3],
-    [1.645, 0.074, 0.089, 0.099, 0.00, 2.25],
-    [1.670, 0.069, 0.080, 0.094, 0.00, 2.2],
-    [1.692, 0.058, 0.064, 0.082, 0.00, 2.1],
-    [1.708, 0.042, 0.044, 0.062, 0.00, 2.0],
-    [1.718, 0.022, 0.022, 0.034, 0.00, 2.0],
-    [1.722, 0.000, 0.000, 0.000, 0.00, 2.0],
-  ];
-  const HEAD_ALL = HEAD_LOW.concat(HEAD_HIGH.slice(1));
-
-  /* Face shapes: small multipliers on the profile, chosen in the lobby. */
   const FACES = [
-    { id: 'oval',   jaw: 1.00, cheek: 1.00, nose: 1.00, chin: 1.00, brow: 1.00 },
-    { id: 'square', jaw: 1.10, cheek: 1.02, nose: 1.05, chin: 1.15, brow: 1.10 },
-    { id: 'heart',  jaw: 0.92, cheek: 1.06, nose: 0.92, chin: 0.85, brow: 0.95 },
-    { id: 'round',  jaw: 1.06, cheek: 1.08, nose: 0.90, chin: 0.90, brow: 0.90 },
-    { id: 'long',   jaw: 0.96, cheek: 0.96, nose: 1.12, chin: 1.10, brow: 1.05 },
+    { id: 'oval',   jaw: 1.00, cheek: 1.00, nose: 1.00, brow: 1.00 },
+    { id: 'square', jaw: 1.16, cheek: 1.03, nose: 1.12, brow: 1.25 },
+    { id: 'heart',  jaw: 0.85, cheek: 1.04, nose: 0.88, brow: 0.90 },
+    { id: 'round',  jaw: 1.07, cheek: 1.10, nose: 0.97, brow: 0.85 },
+    { id: 'long',   jaw: 0.94, cheek: 0.93, nose: 1.18, brow: 1.10 },
   ];
 
-  function headRows(rows, D, face) {
-    return rows.map(r => {
-      const [y, w, f, b, tp, n] = r;
-      const low = ss(1.56, 1.50, y);           // the jaw
-      const mid = gauss(y - 1.585, 0.02);      // the cheekbones
-      const wk = 1 + (face.jaw - 1) * low + (face.cheek - 1) * mid;
-      return [y, w * D.hg * wk, f, b * (1 + (D.hg - 1) * 0.5), tp * (2 - face.jaw), n];
+  function headRows(D, face) {
+    return HEAD_ALL.map(([y, w, f, b, n]) => {
+      const width = 1 + (face.jaw - 1) * ss(1.565, 1.495, y)
+                      + (face.cheek - 1) * gauss(y - 1.56, 0.042);
+      return [y, w * D.hg * width, f, b, 0, n];
     });
   }
 
-  /* The features, as a forward push on the front of the head. In
-     head-ish world metres; `x` across the face, `y` up it. */
-  /* `soft` < 1 is for a coarse head: the nose and lips come down and
-     spread out, because a grid of a few vertices across cannot carry
-     them and makes spikes of them instead. */
-  function faceDz(x, y, face, soft = 1) {
-    const ax = Math.abs(x);
-    const wide = 1 / Math.sqrt(soft);
-    let dz = 0;
-    // nose: bridge to tip, the tip and the wings either side of it
-    const nh = y > 1.615 ? 0 : y > 1.598 ? lerp(0.004, 0.008, (1.615 - y) / 0.017)
-             : y > 1.580 ? lerp(0.008, 0.014, (1.598 - y) / 0.018)
-             : y > 1.566 ? lerp(0.014, 0.020, (1.580 - y) / 0.014)
-             : y > 1.556 ? lerp(0.020, 0.012, (1.566 - y) / 0.010)
-             : y > 1.548 ? lerp(0.012, 0.000, (1.556 - y) / 0.008) : 0;
-    const nw = y > 1.58 ? 0.0075 : lerp(0.0100, 0.0075, (y - 1.552) / 0.028);
-    dz += nh * face.nose * soft * gauss(x, Math.max(0.006, nw) * wide);
-    dz += 0.005 * face.nose * soft * gauss(ax - 0.0115, 0.005 * wide) * gauss(y - 1.557, 0.005 * wide);
-    // brow ridge, cheekbones
-    dz += 0.0045 * face.brow * gauss(ax - 0.030, 0.024) * gauss(y - 1.623, 0.0065);
-    dz += 0.006 * face.cheek * gauss(ax - 0.048, 0.016) * gauss(y - 1.583, 0.011);
-    // eye sockets
-    dz -= 0.011 * gauss(ax - 0.0315, 0.0145) * gauss(y - 1.603, 0.0095);
-    // lips, and the corners tucked in
-    dz += 0.0035 * soft * gauss(x, 0.016) * gauss(y - 1.530, 0.0040 * wide);
-    dz += 0.0042 * soft * gauss(x, 0.015) * gauss(y - 1.519, 0.0042 * wide);
-    dz -= 0.0025 * gauss(ax - 0.024, 0.006) * gauss(y - 1.525, 0.006);
-    // the groove under the lower lip, and the chin
-    dz -= 0.0025 * gauss(x, 0.02) * gauss(y - 1.512, 0.004);
-    dz += 0.0065 * face.chin * gauss(x, 0.02) * gauss(y - 1.502, 0.008);
-    return dz;
+  function headFrontZ(rows, x, y) {
+    const [, w, f, , , n] = rowAt(rows, y);
+    return f * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x) / w, n)), 1 / n);
   }
 
-  /* The front of the bare head at (x, y), before features: where the
-     eyes and brows have to sit. */
-  function headFrontZ(rows, x, y) {
-    const r = rowAt(rows, y);
-    const [, w, f, b, tp, n] = r;
-    const c = new THREE.Vector3(0, y, 0);
-    let best = null, prev = null;
-    for (let i = 0; i <= 200; i++) {
-      const th = Math.PI * (i / 200);           // +x round the front to -x
-      const P = ringPoint(c, X, Z, w, f, b, n, tp, th);
-      if (prev && (prev.x - x) * (P.x - x) <= 0) {
-        const t = (x - prev.x) / ((P.x - prev.x) || 1);
-        best = lerp(prev.z, P.z, t);
-        break;
+  function oval(B, centre, radii, bone, tag, tint, tilt = 0, yaw = 0, segments = 12) {
+    const geo = new THREE.SphereGeometry(1, segments, Math.max(6, segments >> 1));
+    geo.scale(...radii).rotateZ(tilt).rotateY(yaw);
+    addGeom(B, geo, new THREE.Matrix4().makeTranslation(...centre), [[bone, 1]], tag, tint);
+  }
+
+  function buildFace(B, rows, face, I, L, D) {
+    const { eye, brow, mouth } = SK().Y;
+    const front = (x, y) => headFrontZ(rows, x, y);
+    const rings = rows.map(([y, w, f, b, tp, n]) =>
+      ring(new THREE.Vector3(0, y, 0), X, Z, w, f, b, n, tp, L.head));
+    loft(B.skin, rings, {
+      wt: () => [[I.head, 1]],
+      col: P => {
+        const cheek = gauss(Math.abs(P.x) - 0.063, 0.025) * gauss(P.y - 1.555, 0.016) * ss(0.035, 0.075, P.z);
+        return [1 + 0.18 * cheek, 1 - 0.37 * cheek, 1 - 0.29 * cheek];
+      },
+    });
+
+    const nose = face.nose;
+    oval(B.skin, [0, 1.555, front(0, 1.555) - 0.003],
+      [0.013 * nose, 0.010 * nose, 0.012 * nose], I.head, 0, [1.04, 0.81, 0.78], 0, 0, 18);
+
+    const eyeX = SK().EYE_X * D.hg, eyeZ = front(eyeX, eye);
+    for (const [k, s] of SK().SIDES) {
+      const earX = s * rowAt(rows, 1.566)[1];
+      oval(B.skin, [earX, 1.566, 0.002], [0.018, 0.025, 0.015], I.head, 0, [1, 0.87, 0.83], -s * 0.25);
+      oval(B.skin, [earX + s * 0.006, 1.565, 0.012], [0.008, 0.014, 0.005], I.head, 0, [0.86, 0.58, 0.54], -s * 0.25);
+
+      // Dark oval eyes with a coloured lower iris and a painted catchlight.
+      // All layers blink together, so no whites show through the closed eye.
+      const x = s * eyeX, yaw = s * 0.34, bone = I['eye_' + k];
+      const layer = (dx, dy, dz, rx, ry, rz, tag) => {
+        oval(B.features, [x + dx, eye + dy, eyeZ + dz - dx * Math.tan(yaw)],
+          [rx, ry, rz], bone, tag, null, 0, yaw, L.eye);
+      };
+      layer(0, 0, 0.001, 0.0125, 0.0165, 0.005, 0);
+      layer(0, -0.001, 0.002, 0.0108, 0.014, 0.005, 1);
+      layer(0, 0.002, 0.0035, 0.0101, 0.0134, 0.0046, 0);
+      layer(-0.003, 0.007, 0.008, 0.0033, 0.0036, 0.0014, 2);
+
+      const path = [];
+      for (let i = 0; i <= 10; i++) {
+        const t = i / 10;
+        const bx = s * lerp(0.021, 0.063, t) * D.hg;
+        const y = brow + 0.006 * Math.sin(Math.PI * t) - 0.003 * t;
+        path.push(new THREE.Vector3(bx, y, front(bx, y) + 0.001));
       }
-      prev = P;
+      tube(B.features, path, 8, t => {
+        const width = Math.pow(Math.sin(Math.PI * t), 0.4);
+        return [width * (0.005 - t * 0.002) * face.brow, 0.003 * width];
+      }, { nrm: () => Z, wt: () => [[I['brow_' + k], 1]], tag: () => 4 });
     }
-    return best === null ? f : best;
+
+    // A closed smile opens on the jaw bone. The two corners have separate
+    // weights for asymmetric expressions. No cut through the cheeks.
+    const lip = [];
+    const steps = L.level ? 12 : 20;
+    for (let i = 0; i <= steps; i++) {
+      const u = 2 * i / steps - 1, x = 0.025 * u;
+      const y = mouth + 0.005 * u * u, r = Math.sqrt(1 - u * u);
+      lip.push(ring(new THREE.Vector3(x, y, front(x, y) + 0.001), Yv, Z,
+                    0.0025 * r, 0.002 * r, 0.002 * r, 2, 0, 12));
+    }
+    loft(B.features, lip, {
+      wt: (P, j, k) => {
+        const u = 2 * j / steps - 1;
+        const corner = Math.abs(u) ** 2;
+        const lower = (1 - Math.cos(TAU * k / 12)) / 2;
+        return [[I.head, (1 - lower) * (1 - corner)], [I.jaw, lower * (1 - corner)],
+                [I[u < 0 ? 'mouth_l' : 'mouth_r'], corner]];
+      },
+      tag: () => 3,
+      col: (P, j, k) => k === 5 || k === 6 ? [2.8, 2, 1.6] : ONE,
+    });
+    return eyeZ;
   }
 
   /* ---------------- torso ----------------
@@ -438,24 +448,23 @@ const FigureBody = (() => {
      sleeves come out of them below the seam, as a tailored sleeve does,
      so a raised arm never shows the end of a cylinder. */
   const TORSO = [
-    [0.795, 0.160, 0.088, 0.096, 2.4],   // turned in under the hem
-    [0.792, 0.186, 0.112, 0.114, 2.4],   // the hem
-    [0.840, 0.184, 0.109, 0.114, 2.4],
-    [0.900, 0.178, 0.104, 0.110, 2.4],
-    [0.970, 0.168, 0.098, 0.100, 2.4],
-    [1.050, 0.158, 0.099, 0.088, 2.4],
-    [1.130, 0.160, 0.106, 0.088, 2.4],
-    [1.210, 0.165, 0.114, 0.092, 2.4],
-    [1.280, 0.170, 0.116, 0.095, 2.4],
-    [1.330, 0.205, 0.110, 0.097, 2.4],
-    [1.370, 0.238, 0.100, 0.096, 2.5],
-    [1.395, 0.232, 0.090, 0.091, 2.5],
-    [1.415, 0.205, 0.082, 0.085, 2.4],
-    [1.435, 0.160, 0.074, 0.078, 2.3],
-    [1.452, 0.110, 0.066, 0.071, 2.2],
-    [1.466, 0.075, 0.060, 0.068, 2.1],
-    [1.496, 0.068, 0.056, 0.066, 2.1],   // the collar's top edge
-    [1.493, 0.049, 0.038, 0.058, 2.0],   // folded in to the neck
+    [0.809, 0.161, 0.088, 0.096, 2.4],
+    [0.806, 0.184, 0.115, 0.114, 2.4],
+    [0.825, 0.196, 0.123, 0.121, 2.4],
+    [0.900, 0.198, 0.126, 0.123, 2.4],
+    [1.000, 0.187, 0.121, 0.114, 2.4],
+    [1.090, 0.178, 0.120, 0.106, 2.4],
+    [1.160, 0.176, 0.124, 0.104, 2.4],
+    [1.250, 0.183, 0.129, 0.103, 2.4],
+    [1.310, 0.194, 0.125, 0.104, 2.4],
+    [1.350, 0.212, 0.117, 0.104, 2.4],
+    [1.375, 0.216, 0.110, 0.102, 2.4],
+    [1.395, 0.205, 0.104, 0.096, 2.4],
+    [1.416, 0.182, 0.094, 0.090, 2.3],
+    [1.434, 0.142, 0.080, 0.086, 2.3],
+    [1.452, 0.100, 0.069, 0.078, 2.2],
+    [1.476, 0.080, 0.063, 0.072, 2.1],
+    [1.470, 0.047, 0.036, 0.055, 2.0],
   ];
   const COAT_SKIRT = [
     [0.490, 0.206, 0.112, 0.124, 2.4],   // turned in
@@ -468,34 +477,27 @@ const FigureBody = (() => {
     return long ? COAT_SKIRT.concat(TORSO.slice(2)) : TORSO;
   }
 
-  /* The jacket's front: where the shirt shows, and the lapels round it. */
-  const BUTTON_TOP = 1.14;
-  function vHalf(y) {
-    if (y >= 1.466) return 0.040;
-    if (y <= BUTTON_TOP) return 0;
-    return 0.068 * (y - BUTTON_TOP) / (1.466 - BUTTON_TOP);
-  }
-
   /* ---------------- limbs ---------------- */
 
   const SLEEVE = [   // [y, rx, rz]
-    [1.392, 0.044, 0.047],
-    [1.376, 0.056, 0.058],
-    [1.350, 0.060, 0.062],
-    [1.300, 0.056, 0.058],
-    [1.220, 0.052, 0.054],
-    [1.140, 0.049, 0.050],
-    [1.100, 0.047, 0.049],
-    [1.030, 0.046, 0.047],
-    [0.950, 0.043, 0.044],
-    [0.892, 0.041, 0.042],
-    [0.880, 0.041, 0.042],   // the cuff's edge
+    [1.413, 0.000, 0.000],
+    [1.402, 0.036, 0.044],
+    [1.377, 0.058, 0.064],
+    [1.340, 0.067, 0.073],
+    [1.265, 0.066, 0.071],
+    [1.160, 0.061, 0.064],
+    [1.100, 0.058, 0.061],
+    [1.030, 0.060, 0.063],
+    [0.962, 0.057, 0.059],
+    [0.924, 0.055, 0.057],
+    [0.900, 0.046, 0.048],
   ];
   const SHIRT_CUFF = [
-    [0.884, 0.037, 0.038],
-    [0.869, 0.036, 0.037],
-    [0.872, 0.024, 0.025],
-    [0.874, 0.000, 0.000],
+    [0.920, 0.048, 0.050],
+    [0.912, 0.057, 0.060],
+    [0.878, 0.055, 0.058],
+    [0.868, 0.049, 0.051],
+    [0.870, 0.021, 0.024],
   ];
   const PALM = [     // [y, half-thickness (x), half-width (z), z]
     [0.888, 0.023, 0.025, 0.000],
@@ -522,9 +524,9 @@ const FigureBody = (() => {
     [0.420, 0.057, 0.060, -0.003],
     [0.320, 0.054, 0.057, -0.004],
     [0.220, 0.051, 0.053, 0.000],
-    [0.140, 0.052, 0.057, 0.003],
-    [0.105, 0.054, 0.061, 0.005],
-    [0.110, 0.047, 0.052, 0.005],
+    [0.160, 0.042, 0.043, 0.003],
+    [0.125, 0.037, 0.039, 0.005],
+    [0.130, 0.030, 0.030, 0.005],
   ];
   const SEAT = [     // [y, w, f, b]
     [1.020, 0.150, 0.090, 0.088],
@@ -537,10 +539,12 @@ const FigureBody = (() => {
     [0.764, 0.000, 0.000, 0.000],
   ];
   const SHAFT = [    // [y, rx, rz, z]
-    [0.180, 0.048, 0.051, 0.000],
-    [0.140, 0.050, 0.053, 0.000],
-    [0.100, 0.050, 0.055, 0.004],
-    [0.070, 0.046, 0.056, 0.010],
+    [0.210, 0.043, 0.047, 0.000],
+    [0.208, 0.068, 0.070, 0.000],
+    [0.175, 0.067, 0.070, 0.000],
+    [0.170, 0.062, 0.066, 0.000],
+    [0.108, 0.058, 0.067, 0.006],
+    [0.062, 0.055, 0.070, 0.014],
   ];
   const FOOT = [     // [z, yc, w, up, down]
     [-0.075, 0.048, 0.000, 0.000, 0.000],
@@ -566,18 +570,18 @@ const FigureBody = (() => {
 
   const LEVELS = [
     { level: 0, seg: 40, sub: 2, head: 44, headSub: 2, limb: 16, hand: 10, finger: 6, eye: 16 },
-    { level: 1, seg: 18, sub: 1, head: 30, headSub: 2, limb: 10, hand: 8, finger: 5, eye: 10, soft: 0.6 },
+    { level: 1, seg: 18, sub: 1, head: 30, headSub: 2, limb: 10, hand: 8, finger: 5, eye: 10 },
   ];
 
   /* ---------------- building one figure's surfaces ---------------- */
 
   const cache = new Map();
 
-  /* `spec`: { girth, long, hair, hat, scarf, face, fringe, brooch }.
+  /* `spec`: { girth, long, cut, hair, hat, scarf, face, fringe, brooch }.
      Returns { parts: { skin, coat, legs, hair, features, accent }, eyeZ }
      for one level of detail, cached. */
   function surfaces(spec, level = 0) {
-    const key = [level, spec.girth.toFixed(3), spec.long ? 1 : 0, spec.hair, spec.hat,
+    const key = [level, spec.girth.toFixed(3), spec.long ? 1 : 0, spec.cut, spec.hair, spec.hat,
                  spec.scarf, spec.face || 'oval', spec.fringe ? 1 : 0, spec.brooch ? 1 : 0].join('|');
     if (cache.has(key)) return cache.get(key);
     const out = buildSurfaces(spec, LEVELS[level]);
@@ -624,72 +628,63 @@ const FigureBody = (() => {
       }
       return w;
     };
-    /* The front of the jacket opens in a V over the shirt. Each ring
-       gets samples exactly on the lapel's edges — the V edge twice, once
-       in coat and once in shirt — so the line is crisp at any ring
-       count, and the lapel stands a few millimetres proud of the shirt
-       the way a real one does. Below the top button the extra samples
-       all collapse onto the centre line and cost nothing. */
-    const torsoRing = (y, w, f, b, n) => {
-      const c = new THREE.Vector3(0, y, 0);
-      const vx = vHalf(y), lap = y > BUTTON_TOP && y < 1.45 ? 0.024 * ss(BUTTON_TOP, BUTTON_TOP + 0.05, y) : 0;
-      const thAt = (x) => {
-        let lo = 0, hi = Math.PI;
-        for (let i = 0; i < 30; i++) {
-          const mid = (lo + hi) / 2;
-          if (ringPoint(c, X, Z, w, f, b, n, 0, mid).x > x) lo = mid; else hi = mid;
+    // Keep the seams at the same vertex indices on every ring. A sorted
+    // list of angles would move a seam between columns as the lapels widen.
+    const zip = spec.cut === 'zip';
+    const duffel = spec.cut === 'duffel';
+    const closure = zip ? 1.36 : duffel ? 1.30 : 1.14;
+    const torsoRing = ([y, w, f, b, n]) => {
+      const c = new THREE.Vector3(0, y, 0), pts = [], tags = [];
+      const open = U.clamp((y - closure) / (1.45 - closure), 0, 1);
+      const inset = zip ? 0.005 : 0.002;
+      const edge = lerp(inset, Math.min(0.064 * g, w * 0.7), open);
+      // A folded edge on a field coat, a slim zip, or a broad lapel.
+      const lapel = zip ? 0.009 : duffel ? 0.018 :
+        0.009 + 0.046 * ss(1.14, 1.36, y) - 0.024 * ss(1.37, 1.395, y);
+      const outer = Math.min(edge + lapel * g, w * 0.94);
+      const angle = x => Math.acos((x / w) ** (n / 2));
+      const panel = (a, z, count, tag, lift0, lift1) => {
+        for (let i = 0; i <= count; i++) {
+          const p = ringPoint(c, X, Z, w, f, b, n, 0, lerp(a, z, i / count));
+          p.z += lerp(lift0, lift1, i / count);
+          pts.push(p);
+          tags.push(tag);
         }
-        return (lo + hi) / 2;
       };
-      const ta = thAt(vx + lap), tb = thAt(vx), tc = thAt(-vx), td = thAt(-vx - lap);
-      const list = [];
-      for (let k = 0; k <= L.seg; k++) list.push([TAU * (k / L.seg), 'u']);
-      list.push([ta, 'a'], [tb, 'b'], [tb, 'B'], [tc, 'C'], [tc, 'c'], [td, 'd']);
-      const order = { a: 0, b: 1, B: 2, u: 1.5, C: 3, c: 4, d: 5 };
-      list.sort((p, q) => p[0] - q[0] || order[p[1]] - order[q[1]]);
-      const pts = [], tags = [];
-      let inV = false;
-      for (const [th, kind] of list) {
-        const P = ringPoint(c, X, Z, w, f, b, n, 0, th);
-        if (kind === 'B') inV = true;
-        const r = Math.hypot(P.x, P.z) || 1;
-        let d = 0;
-        const front = P.z > 0;
-        if (front && vx > 0) {
-          const ax = Math.abs(P.x);
-          if (inV) d = -0.003;
-          else if (lap > 0 && ax < vx + lap + 1e-6) d = 0.0035 * U.clamp((vx + lap - ax) / lap, 0, 1);
-        }
-        if (front && y < BUTTON_TOP && y > (spec.long ? 0.49 : 0.80)) d -= 0.0015 * gauss(P.x, 0.0025);
-        P.x += (P.x / r) * d; P.z += (P.z / r) * d;
-        pts.push(P);
-        tags.push(inV ? 1 : 0);
-        if (kind === 'C') inV = false;
-      }
+      const a = angle(outer), e = angle(edge), half = Math.ceil(L.seg / 4);
+      const lapelTag = zip || duffel ? 2 : 3;
+      panel(0, a, half, 0, 0, 0);
+      panel(a, e, 3, lapelTag, 0.003, 0.009);
+      panel(e, Math.PI - e, half, 1, 0, 0);
+      panel(Math.PI - e, Math.PI - a, 3, lapelTag, 0.009, 0.003);
+      panel(Math.PI - a, Math.PI, half, 0, 0, 0);
+      panel(Math.PI, TAU, half * 2, 0, 0, 0);
       return { pts, c, tags };
     };
-    {
-      const rows = sampleEnds(tRows, L.sub, 1, 1);
-      loft(B.coat, rows.map(([y, w, f, b, n]) => torsoRing(y, w, f, b, n)), { wt: torsoWt });
+    loft(B.coat, sampleEnds(tRows, L.sub, 1, 1).map(torsoRing), { wt: torsoWt });
+
+    // Rounded welts and toggle loops follow the chest through a seated pose.
+    const welt = (x0, y0, x1, y1, width, tag) => {
+      const path = [];
+      for (let j = 0; j <= 8; j++) {
+        const x = lerp(x0, x1, j / 8), y = lerp(y0, y1, j / 8);
+        path.push(new THREE.Vector3(x, y, torsoFront(x, y) + 0.007));
+      }
+      tube(B.coat, path, 8, t => {
+        const r = Math.min(1, t * 8, (1 - t) * 8);
+        return [r * width, r * 0.007];
+      }, { nrm: () => Z, wt: torsoWt, tag: () => tag });
+    };
+    for (const s of [-1, 1]) {
+      welt(s * 0.065 * g, 0.935, s * 0.146 * g, zip ? 1.033 : 0.965, 0.012, 3);
     }
-    // buttons, and pocket flaps, laid on the front
-    {
-      const ys = spec.long ? [1.105, 0.99, 0.875, 0.76, 0.645] : [1.105, 1.015];
-      for (const y of ys) {
-        const z = torsoFront(0, y);
-        const geo = new THREE.CylinderGeometry(0.0085, 0.0085, 0.004, 10).rotateX(Math.PI / 2);
-        addGeom(B.coat, geo, new THREE.Matrix4().makeTranslation(0, y, z + 0.002),
-                torsoWt(new THREE.Vector3(0, y, z)), 2);
-      }
-      for (const s of [-1, 1]) {
-        const y = spec.long ? 0.86 : 0.93, x = s * 0.095 * g;
-        const z = torsoFront(x, y);
-        const yaw = -Math.atan2(torsoFront(x + 0.01, y) - torsoFront(x - 0.01, y), 0.02);
-        const geo = new THREE.BoxGeometry(0.100 * g, 0.024, 0.004);
-        const m = new THREE.Matrix4().makeRotationY(yaw)
-          .premultiply(new THREE.Matrix4().makeTranslation(x, y, z + 0.002));
-        addGeom(B.coat, geo, m, torsoWt(new THREE.Vector3(x, y, z)), 0);
-      }
+    const buttons = zip ? [1.326] : duffel ? [1.265, 1.115, 0.965] :
+      spec.long ? [1.105, 0.99, 0.875, 0.76, 0.645] : [1.105, 0.99, 0.875];
+    for (const y of buttons) {
+      if (duffel) welt(-0.066, y, 0.066, y, 0.011, 2);
+      const button = new THREE.SphereGeometry(1, 12, 8);
+      button.scale(duffel ? 0.037 : 0.014, zip ? 0.025 : 0.014, 0.009);
+      addGeom(B.coat, button, new THREE.Matrix4().makeTranslation(0, y, torsoFront(0, y) + 0.016), torsoWt, 4);
     }
 
     /* ----- sleeves and hands ----- */
@@ -711,16 +706,16 @@ const FigureBody = (() => {
       // the palm: thickness across x (it faces the thigh), width along z
       const handW = (P) => chain(P.y, [[I['fore_' + k], 0.885], [I['hand_' + k], 0.855]]);
       const palm = sample(PALM, L.sub > 1 ? 2 : 1).map(([y, hx, hz, z]) =>
-        ring(new THREE.Vector3(cx, y, z), X, Z, hx, hz, hz, 2.6, 0, L.hand));
+        ring(new THREE.Vector3(cx, y, z), X, Z, hx * 1.22, hz, hz, 2.3, 0, L.hand));
       loft(B.skin, palm, { wt: handW });
 
       for (const [bone, z, r, len, ky] of FINGERS) {
         const fx = cx - s * 0.003;
-        const tip = ky - len, mid = ky - len * 0.5;
+        const tip = ky - len * 0.86, mid = ky - len * 0.43;
         const rows = [[ky + 0.006, r], [ky - 0.004, r], [mid, r * 0.93], [tip + r * 0.9, r * 0.84],
                       [tip + r * 0.35, r * 0.6], [tip, 0]];
         const fr = rows.map(([y, rr]) =>
-          ring(new THREE.Vector3(fx, y, z), X, Z, rr * 0.92, rr, rr, 2.0, 0, L.finger));
+          ring(new THREE.Vector3(fx, y, z), X, Z, rr * 1.25, rr * 1.08, rr * 1.08, 2.0, 0, L.finger));
         const b1 = I[bone + '1_' + k], b2 = I[bone + '2_' + k];
         loft(B.skin, fr, { wt: (P) => chain(P.y, [[I['hand_' + k], ky + 0.002], [b1, ky - 0.010],
                                                   [b1, mid + 0.006], [b2, mid - 0.006]]) });
@@ -758,18 +753,18 @@ const FigureBody = (() => {
       const wt = (P) => chain(P.y, [[I.pelvis, 0.97], [I['thigh_' + k], 0.83], [I['thigh_' + k], 0.54],
                                     [I['shin_' + k], 0.43], [I['shin_' + k], 0.15], [I['foot_' + k], 0.085]]);
       const lr = sampleEnds(LEG, L.sub, 0, 1).map(([y, rx, rz, z]) =>
-        ring(new THREE.Vector3(xAt(y), y, z), X, Z, rx * g, rz * gz, rz * gz, 2.1, 0, L.limb));
+        ring(new THREE.Vector3(xAt(y), y, z), X, Z, rx * g * 1.09, rz * gz * 1.09, rz * gz * 1.09, 2.1, 0, L.limb));
       loft(B.legs, lr, { wt });
       const sh = SHAFT.map(([y, rx, rz, z]) =>
         ring(new THREE.Vector3(xAt(y), y, z), X, Z, rx * g, rz, rz, 2.2, 0, L.limb));
-      loft(B.legs, sh, { wt, tag: () => 1 });
+      loft(B.legs, sh, { wt, tag: P => P.y >= 0.175 ? 2 : 1 });
       const fx = s * D.ankleX;
       const fr = sample(FOOT, L.sub > 1 ? 2 : 1).map(([z, yc, w, up, down]) =>
         ring(new THREE.Vector3(fx + s * 0.06 * Math.max(0, z) * 0.15, yc, z), X, Yv,
-             w * (0.94 + 0.06 * g), up, down, 2.8, 0, L.limb));
+             w * (1.12 + 0.06 * g), up * 1.28, down, 2.8, 0, L.limb));
       loft(B.legs, fr, {
         wt: (P) => { const t = ss(0.09, 0.15, P.z); return [[I['foot_' + k], 1 - t], [I['toe_' + k], t]]; },
-        tag: (P) => (P.y < 0.013 ? 2 : 1),
+        tag: (P) => (P.y < 0.019 ? 2 : 1),
       });
     }
 
@@ -779,159 +774,15 @@ const FigureBody = (() => {
         ring(new THREE.Vector3(0, y, -0.012), X, Z, w * (1 + (g - 1) * 0.5), f, b, 2.1, 0, L.limb + 4));
       loft(B.skin, rows, { wt: (P) => chain(P.y, [[I.head, 1.545], [I.neck, 1.49], [I.chest, 1.43]]) });
     }
-    const hLow = headRows(HEAD_LOW, D, face), hHigh = headRows(HEAD_HIGH, D, face);
-    const hAll = hLow.concat(hHigh.slice(1));
-    const eyeX = 0.0315 * D.hg, eyeR = 0.012;
-    const eyeZ = headFrontZ(hAll, eyeX, SK().Y.eye) - eyeR + 0.0022;
-    const lipTint = [0.80, 0.50, 0.50], blush = [1.0, 0.90, 0.88];
-    const headCol = (P) => {
-      const front = ss(0.05, 0.075, P.z);
-      const lip = gauss(P.x, 0.018) * (gauss(P.y - 1.530, 0.0040) + gauss(P.y - 1.519, 0.0046)) * front;
-      const k = U.clamp(lip * 1.15, 0, 1);
-      const line = 1 - 0.55 * gauss(P.y - 1.525, 0.0015) * gauss(P.x, 0.019) * front;
-      // a little colour in the cheeks: an even, bloodless face is a mannequin's
-      const c = 0.55 * gauss(Math.abs(P.x) - 0.044, 0.015) * gauss(P.y - 1.566, 0.012) * ss(0.03, 0.06, P.z);
-      return [0, 1, 2].map(i => lerp(1, lipTint[i], k) * lerp(1, blush[i], c) * line);
-    };
-    const soft = L.soft || 1;
-    const headDisp = (P) => {
-      const front = ss(0.02, 0.06, P.z);
-      if (front > 0) P.z += faceDz(P.x, P.y, face, soft) * front;
-    };
-    const headWt = (jawSide) => (P) => {
-      let w = [[I.head, 1]];
-      // the back of the skull meets the neck
-      const nk = ss(1.53, 1.495, P.y) * ss(0.0, -0.03, P.z);
-      if (nk > 0) w = mixW(w, [[I.neck, 1]], nk);
-      if (jawSide) {
-        const j = ss(-0.035, 0.02, P.z) * (1 - nk);
-        w = mixW(w, [[I.jaw, 1]], j);
-      } else {
-        // the cheeks either side of the mouth stretch with the jaw a little
-        const j = 0.3 * gauss(P.y - 1.527, 0.010) * ss(0.018, 0.034, Math.abs(P.x)) * ss(0.03, 0.06, P.z);
-        if (j > 0) w = mixW(w, [[I.jaw, 1]], j);
-      }
-      // the corners of the mouth have bones of their own, to smile with
-      const s = side(P.x);
-      const mc = 0.85 * gauss(Math.abs(P.x) - 0.025, 0.010) * gauss(P.y - 1.525, 0.010) * ss(0.04, 0.07, P.z);
-      if (mc > 0.01) w = mixW(w, [[I['mouth_' + s], 1]], mc);
-      return w;
-    };
-    const mouthHalf = 0.0225;
-    let lowBase = null;
-    {
-      const rows = sample(hLow, L.headSub);
-      const rings = rows.map(([y, w, f, b, tp, n]) =>
-        ring(new THREE.Vector3(0, y, 0), X, Z, w, f, b, n, tp, L.head, headDisp));
-      const r = loft(B.skin, rings, { wt: headWt(true), col: headCol });
-      lowBase = r;
-      const rows2 = sample(hHigh, L.headSub);
-      const rings2 = rows2.map(([y, w, f, b, tp, n]) =>
-        ring(new THREE.Vector3(0, y, 0), X, Z, w, f, b, n, tp, L.head, headDisp));
-      const r2 = loft(B.skin, rings2, { wt: headWt(false), col: headCol });
-      /* Stitch the jaw's last ring to the skull's first, except across
-         the mouth: that open seam is the mouth. */
-      const jl = r.base[r.base.length - 1], sk = r2.base[0];
-      const S = L.head;
-      for (let k = 0; k < S; k++) {
-        const th = TAU * ((k + 0.5) / S);
-        const xm = Math.cos(th) * hLow[hLow.length - 1][1];
-        if (Math.sin(th) > 0.5 && Math.abs(xm) < mouthHalf) continue;
-        const a = jl + k, b = a + 1, c = sk + k, d = c + 1;
-        B.skin.tri(a, c, b); B.skin.tri(b, c, d);
-      }
-      for (let k = 0; k <= S; k++) {
-        const th = TAU * (k / S);
-        const xm = Math.cos(th) * hLow[hLow.length - 1][1];
-        if (Math.sin(th) > 0.3 && Math.abs(xm) < mouthHalf + 0.004) continue;
-        B.skin.averageNormals([jl + k, sk + k]);
-      }
-    }
-    // ears
-    for (const [k, s] of SK().SIDES) {
-      const y = 1.592, w = rowAt(hHigh, y)[1];
-      const geo = new THREE.SphereGeometry(1, 14, 10);
-      const p = geo.attributes.position;
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i);
-        // the bowl of the ear, pressed in on its outer face
-        if (x > 0.3) p.setX(i, x - 0.55 * (x - 0.3) * gauss(Math.hypot(p.getY(i), p.getZ(i)), 0.6));
-      }
-      geo.scale(0.011, 0.031, 0.019);
-      if (s < 0) { geo.scale(-1, 1, 1); flipIndex(geo); } else geo.computeVertexNormals();
-      const m = new THREE.Matrix4().makeRotationZ(-s * 0.12)
-        .premultiply(new THREE.Matrix4().makeRotationY(s * 0.25))
-        .premultiply(new THREE.Matrix4().makeTranslation(s * (w + 0.003), y, -0.014));
-      addGeom(B.skin, geo, m, [[I.head, 1]], 0, [0.97, 0.88, 0.86]);
-    }
-    // eyelids: an upper lid that rolls down over the eye, a lower one that stays
-    for (const [k, s] of SK().SIDES) {
-      const E = new THREE.Vector3(s * eyeX, SK().Y.eye, eyeZ);
-      // resting just over the top of the iris: a lid above it is a stare
-      const up = new THREE.SphereGeometry(eyeR + 0.0016, L.eye, 8, 0, TAU, 0, 1.25);
-      const lash = (P) => {
-        const c = (P.y - E.y) / (eyeR + 0.0016);
-        return c < 0.50 && P.z > E.z ? [0.14, 0.11, 0.10] : [0.94, 0.88, 0.87];
-      };
-      addGeom(B.skin, up, new THREE.Matrix4().makeTranslation(E.x, E.y, E.z), [[I['lid_' + k], 1]], 0, lash);
-      // and a lower lid up to the iris's bottom edge: white showing
-      // under the iris is the startled, staring look
-      const lo = new THREE.SphereGeometry(eyeR + 0.0012, L.eye, 6, 0, TAU, Math.PI - 1.04, 1.04);
-      addGeom(B.skin, lo, new THREE.Matrix4().makeTranslation(E.x, E.y, E.z), [[I.head, 1]], 0);
-    }
+    const hAll = sample(headRows(D, face), L.headSub);
+    const eyeZ = buildFace(B, hAll, face, I, L, D);
 
-    /* ----- eyes, mouth, teeth ----- */
-    for (const [k, s] of SK().SIDES) {
-      const E = new THREE.Vector3(s * eyeX, SK().Y.eye, eyeZ);
-      // latitude bands from the front pole: pupil, iris, the iris's rim, white
-      const bands = [[0, 0.25, 2], [0.25, 0.56, 1], [0.56, 0.64, 5], [0.64, Math.PI, 0]];
-      for (const [a0, a1, tag] of bands) {
-        const n = tag === 0 ? Math.max(4, L.eye >> 1) : 2;
-        const rings = [];
-        for (let i = 0; i <= n; i++) {
-          const a = lerp(a0, a1, i / n);
-          const c = E.clone().add(new THREE.Vector3(0, 0, Math.cos(a) * eyeR));
-          const r = Math.sin(a) * eyeR;
-          rings.push(ring(c, X, Yv, r, r, r, 2, 0, L.eye));
-        }
-        loft(B.features, rings, { wt: () => [[I['eye_' + k], 1]], tag: () => tag });
-      }
-    }
-    {
-      const mz = headFrontZ(hAll, 0, SK().Y.mouth) + faceDz(0, SK().Y.mouth, face);
-      const c = new THREE.Vector3(0, SK().Y.mouth - 0.003, mz - 0.024);
-      const geo = new THREE.SphereGeometry(1, 16, 10);
-      geo.scale(0.019, 0.013, 0.019);
-      flipIndex(geo);
-      addGeom(B.features, geo, new THREE.Matrix4().makeTranslation(c.x, c.y, c.z),
-              (P) => (P.y > SK().Y.mouth - 0.002 ? [[I.head, 1]] : [[I.jaw, 1]]), 3);
-      for (const [dy, bone] of [[0.0035, I.head], [-0.0075, I.jaw]]) {
-        const t = new THREE.CylinderGeometry(0.020, 0.020, 0.0055, 12, 1, true, -0.6, 1.2);
-        addGeom(B.features, t, new THREE.Matrix4().makeTranslation(0, SK().Y.mouth + dy, mz - 0.029),
-                [[bone, 1]], 4);
-      }
-    }
-
-    /* ----- hair and brows ----- */
+    /* ----- hair ----- */
     const headRing = (y, off) => {
       const [, w, f, b, tp, n] = rowAt(hAll, y);
       return { w: w + off, f: f + off, b: b + off, tp, n };
     };
     buildHair(B.hair, spec, hAll, headRing, I, L, D);
-    for (const [k, s] of SK().SIDES) {
-      const path = [];
-      for (let i = 0; i <= 8; i++) {
-        const t = i / 8;
-        const x = s * lerp(0.011, 0.051, t) * D.hg;
-        const y = SK().Y.brow + 0.0045 * Math.sin(Math.PI * Math.min(1, t * 1.25)) - 0.003 * t;
-        const z = headFrontZ(hAll, Math.abs(x), y) + faceDz(x, y, face) + 0.0010;
-        path.push(new THREE.Vector3(x, y, z));
-      }
-      tube(B.hair, path, 6, (t) => [lerp(0.0028, 0.0013, t), 0.0012], {
-        nrm: () => Z.clone(), wt: () => [[I['brow_' + k], 1]],
-      });
-    }
-
     /* ----- hats, scarves, a brooch ----- */
     buildHat(B.accent, spec, hAll, headRing, I, L);
     buildNeckwear(B.accent, spec, { tRows, torsoAt, torsoFront, torsoWt, I, L, g, gz });
@@ -946,16 +797,6 @@ const FigureBody = (() => {
     const parts = {};
     for (const k in B) parts[k] = B[k].count ? B[k].geometry() : null;
     return { parts, eyeZ };
-  }
-
-  function flipIndex(geo) {
-    const ix = geo.index;
-    if (!ix) return geo;
-    for (let i = 0; i < ix.count; i += 3) {
-      const t = ix.getX(i + 1); ix.setX(i + 1, ix.getX(i + 2)); ix.setX(i + 2, t);
-    }
-    geo.computeVertexNormals();
-    return geo;
   }
 
   /* ---------------- hair ----------------
@@ -984,9 +825,8 @@ const FigureBody = (() => {
      centre by `off`. */
   const HEAD_C = new THREE.Vector3(0, 1.612, -0.004);
   function shellOf(rows) {
-    const dense = sample(rows.filter(r => r[0] >= 1.525), 6);
     return (th, y, off) => {
-      const [, w, f, b, tp, n] = rowAt(dense, y);
+      const [, w, f, b, tp, n] = rowAt(rows, y);
       const P = ringPoint(new THREE.Vector3(0, y, 0), X, Z, w, f, b, n, tp, th);
       const d = P.clone().sub(HEAD_C);
       const l = d.length() || 1;
@@ -1003,9 +843,10 @@ const FigureBody = (() => {
   function buildHair(B, spec, rows, headRing, I, L, D) {
     const headShell = shellOf(rows);
     const style = spec.hair;
+    if (style === 'bald') return;
     const S = L.head;
     const thick = {
-      bald: 0.0012, crop: 0.0035, short: 0.008, bob: 0.012, long: 0.010,
+      crop: 0.008, short: 0.013, bob: 0.017, long: 0.016,
       bun: 0.007, tail: 0.006, braids: 0.0065,
     }[style] || 0.008;
     /* The shell is the bare head pushed out from its centre — along
@@ -1020,8 +861,9 @@ const FigureBody = (() => {
     const offAt = (th, y, edge) => {
       const a = fromFront(th);
       let t = thick;
-      if (style === 'short') t += 0.005 * ss(1.64, 1.71, y) + 0.004 * gauss(a, 0.6) * ss(1.65, 1.69, y);
+      if (style === 'short') t += 0.005 * ss(1.64, 1.71, y) + 0.004 * gauss(a, 0.6) * gauss(y - 1.68, 0.016);
       if (style === 'crop') t += 0.0015 * ss(1.65, 1.71, y);
+      if (spec.hat !== 'none' && spec.hat !== 'band') t = Math.min(t, 0.006);
       return t * (0.45 + 0.55 * ss(0, 0.012, edge));
     };
     const N = L.level === 1 ? 10 : 22;
@@ -1045,6 +887,53 @@ const FigureBody = (() => {
     };
     loft(B, rings, { wt: hairWt });
 
+    // Tapered locks give the hairstyles different silhouettes from the
+    // front as well as behind. Keep the volume under the brim of a hat.
+    const uncovered = spec.hat === 'none';
+    const lock = (points, width, depth, tint = 1) => {
+      const path = sample(points, L.level ? 2 : 4).map(p => new THREE.Vector3(...p));
+      tube(B, path, L.level ? 7 : 10, t => {
+        const scale = Math.sin(Math.PI * t) ** 0.6 * (1.15 - 0.3 * t);
+        return [width * scale, depth * scale];
+      }, {
+        nrm: () => Z, wt: hairWt, col: () => [tint, tint, tint],
+      });
+    };
+    if (uncovered && !spec.fringe) {
+      if (style === 'crop') {
+        // A short, softly curled top.
+        for (let i = -4; i <= 4; i++) {
+          const x = 0.019 * i, y = 1.680 - 0.002 * i * i + 0.006 * Math.cos(i * 3);
+          oval(B, [x, y, headFrontZ(rows, x, y) - 0.011], [0.030, 0.031, 0.028], I.head, 0, null, 0.4, 0, 16);
+        }
+      } else if (style === 'short' || style === 'bun' || style === 'tail') {
+        const dir = style === 'tail' ? -1 : 1;
+        const sweep = points => points.map(([x, y, z]) => [dir * x, y, z]);
+        lock(sweep([[0.046, 1.680, 0.049], [0.018, 1.687, 0.080], [-0.038, 1.664, 0.096],
+                    [-0.072, 1.648, 0.074], [-0.091, 1.628, 0.042]]), 0.031, 0.020, 1.09);
+        lock(sweep([[0.042, 1.683, 0.060], [0.068, 1.664, 0.071], [0.090, 1.633, 0.042],
+                    [0.094, 1.605, 0.035]]), 0.021, 0.018);
+        if (style === 'short') {
+          lock([[0.044, 1.688, 0.043], [0.006, 1.710, 0.066], [-0.046, 1.703, 0.064],
+                [-0.083, 1.682, 0.043]], 0.025, 0.022, 1.16);
+        }
+      } else if (style === 'bob' || style === 'long' || style === 'braids') {
+        for (const s of [-1, 1]) {
+          lock([[0, 1.687, 0.061], [s * 0.027, 1.673, 0.094], [s * 0.070, 1.647, 0.084],
+                [s * 0.094, 1.605, 0.045]], style === 'bob' ? 0.027 : 0.021, 0.017, 1.12);
+        }
+      }
+    }
+    if (style === 'bob' || style === 'long') {
+      const bob = style === 'bob';
+      for (const s of [-1, 1]) {
+        const x = s * rowAt(rows, 1.56)[1];
+        lock([[x * 0.81, 1.653, 0.043], [x * 0.98, 1.605, 0.049], [x * 1.04, 1.545, 0.049],
+              [x, bob ? 1.514 : 1.474, 0.061], [x * 0.84, bob ? 1.496 : 1.412, 0.080]],
+              0.020, 0.022, 1.08);
+      }
+    }
+
     /* Hair that hangs: a curtain round the back and sides, closed as a
        thin crescent so it has an inside and an outside. */
     const drape = (yTop, yEnd, a0Top, a0End, outFn, t = 0.010) => {
@@ -1058,9 +947,16 @@ const FigureBody = (() => {
         for (let k = 0; k <= SA; k++) {
           // from one side's front edge, round the back, to the other's
           const th = Math.PI / 2 + a0 + (TAU - 2 * a0) * (k / SA);
-          const [w, f, b, tp, nn] = outFn(y);
-          outer.push(ringPoint(new THREE.Vector3(0, y, -0.004), X, Z, w, f, b, nn, tp, th));
-          inner.push(ringPoint(new THREE.Vector3(0, y, -0.004), X, Z, w - t, f - t, b - t, nn, tp, th));
+          const [w0, f, b0, tp, nn] = outFn(y);
+          const top = ss(1.59, 1.657, y);
+          const wave = 0.003 * Math.cos(11 * th + i / N * 3) - 0.035 * top;
+          const w = w0 + wave, b = b0 + wave;
+          const curl = ss(0.86, 1, i / N);
+          const c = new THREE.Vector3(0, y + 0.004 * curl * Math.cos(9 * th), -0.004);
+          const outerInset = 0.008 * curl;
+          const innerInset = lerp(t, outerInset, curl);
+          outer.push(ringPoint(c, X, Z, w - outerInset, f - outerInset, b - outerInset, nn, tp, th));
+          inner.push(ringPoint(c, X, Z, w - innerInset, f - innerInset, b - innerInset, nn, tp, th));
         }
         const pts = outer.concat(inner.reverse());
         pts.push(pts[0].clone());
@@ -1068,19 +964,19 @@ const FigureBody = (() => {
       }
       loft(B, cs, { wt: hairWt });
     };
-    const widest = headRing(1.605, 0);
+    const widest = headRing(1.56, 0);
     if (style === 'bob') {
-      drape(1.628, 1.528, 1.05, 1.10, (y) => {
+      drape(1.657, 1.503, 1.05, 1.10, (y) => {
         const r = headRing(Math.max(y, 1.60), 0), fl = 0.006 * ss(1.58, 1.53, y);
-        return [Math.max(r.w, widest.w * 0.98) + 0.013 + fl, r.f + 0.012, Math.max(r.b, widest.b * 0.96) + 0.013 + fl, 0, 2.2];
+        return [Math.max(r.w, widest.w) + 0.025 + fl, r.f + 0.012, Math.max(r.b, widest.b) + 0.021 + fl, 0, 2.2];
       }, 0.011);
     }
     if (style === 'long') {
-      drape(1.630, 1.320, 1.10, 1.75, (y) => {
+      drape(1.657, 1.320, 1.10, 1.75, (y) => {
         const r = headRing(Math.max(y, 1.60), 0);
         const below = ss(1.52, 1.42, y);
-        const w = lerp(Math.max(r.w, widest.w * 0.98) + 0.013, 0.105, below);
-        const b = Math.max(lerp(Math.max(r.b, widest.b * 0.96) + 0.013, 0.112, below),
+        const w = lerp(Math.max(r.w, widest.w) + 0.025, 0.105, below);
+        const b = Math.max(lerp(Math.max(r.b, widest.b) + 0.021, 0.112, below),
                            0.104 + 0.02 * ss(1.40, 1.33, y));
         return [w, r.f + 0.012, b, 0, 2.2];
       }, 0.012);
@@ -1107,27 +1003,27 @@ const FigureBody = (() => {
     }
     if (style === 'bun') {
       const geo = new THREE.SphereGeometry(1, 16, 12);
-      geo.scale(0.043, 0.039, 0.041);
-      addGeom(B, geo, new THREE.Matrix4().makeTranslation(0, 1.690, -0.090), [[I.head, 1]], 0);
+      geo.scale(0.060, 0.052, 0.052);
+      addGeom(B, geo, new THREE.Matrix4().makeTranslation(0, uncovered ? 1.719 : 1.647, -0.105), [[I.head, 1]], 0);
     }
     if (style === 'tail') {
       const path = [[0, 1.652, -0.090], [0, 1.632, -0.118], [0, 1.590, -0.128], [0, 1.540, -0.126],
                     [0, 1.490, -0.116], [0, 1.455, -0.106]].map(p => new THREE.Vector3(...p));
       tube(B, path, 10, (t) => {
-        const r = t > 0.94 ? 0.012 * Math.sqrt(Math.max(0, 1 - t) / 0.06) : t < 0.12 ? lerp(0.018, 0.024, t / 0.12)
-                : lerp(0.026, 0.014, (t - 0.12) / 0.82);
+        const r = t > 0.94 ? 0.012 * Math.sqrt(Math.max(0, 1 - t) / 0.06) : t < 0.12 ? lerp(0.023, 0.035, t / 0.12)
+                : lerp(0.037, 0.019, (t - 0.12) / 0.82);
         return [r, r * 0.85];
       }, { nrm: () => new THREE.Vector3(0, 0, -1),
            wt: (P) => { const k = ss(1.56, 1.47, P.y) * 0.6; return [[I.head, 1 - k], [I.neck, k]]; } });
     }
     if (style === 'braids') {
       for (const s of [-1, 1]) {
-        const path = [[0.070, 1.588, -0.032], [0.086, 1.525, -0.012], [0.108, 1.458, 0.040],
+        const path = [[0.082, 1.598, -0.059], [0.107, 1.525, -0.035], [0.119, 1.458, 0.054],
                       [0.108, 1.400, 0.098], [0.101, 1.340, 0.122], [0.095, 1.285, 0.128]]
           .map(([x, y, z]) => new THREE.Vector3(s * x * D.hg, y, z));
         const smooth = sample(path.map(v => [v.x, v.y, v.z]), 4).map(r => new THREE.Vector3(...r));
         tube(B, smooth, 9, (t) => {
-          const r = (t > 0.96 ? 0.6 : 1) * lerp(0.016, 0.011, t) * (1 + 0.14 * Math.cos(t * 22 * Math.PI));
+          const r = (t > 0.96 ? 0.6 : 1) * lerp(0.022, 0.014, t) * (1 + 0.14 * Math.cos(t * 22 * Math.PI));
           return [r, r];
         }, { nrm: () => new THREE.Vector3(s, 0, 0),
              wt: (P) => { const k = ss(1.52, 1.45, P.y); return [[I.head, 1 - k], [I.chest, k]]; } });
@@ -1185,19 +1081,20 @@ const FigureBody = (() => {
       const pom = new THREE.SphereGeometry(0.03, 12, 9);
       addGeom(B, pom, new THREE.Matrix4().makeTranslation(0, top + 0.028, -0.012), head, 1);
     } else if (style === 'flat') {
-      const cut = (a) => lerp(1.664, 1.625, ss(0.3, 2.6, a));
-      shell(cut, [[-0.002, 0.005, 0], [0.003, 0.012, 0]], 0.013, (P, y0, dy) => {
-        P.z += 0.012 * ss(0.0, 0.05, dy);
-        if (P.y > 1.70) P.y = 1.70 + (P.y - 1.70) * 0.35;
+      const cut = a => lerp(1.648, 1.611, ss(0.3, 2.6, a));
+      shell(cut, [[-0.004, 0.010, 1], [0, 0.026, 1], [0.014, 0.028, 1],
+                  [0.018, 0.036, 0]], 0.035, P => {
+        // Keep the back high enough to cover the crown.
+        P.z += 0.015 * ss(1.655, 1.735, P.y);
+        if (P.y > 1.705) P.y -= (P.y - 1.705) * 0.30;
       });
-      const fz = rowAt(rows, 1.664)[2];
-      const peak = new THREE.CylinderGeometry(0.098, 0.098, 0.007, 18, 1, false, -Math.PI / 2, Math.PI);
-      peak.scale(1, 1, 0.62);
-      const m = new THREE.Matrix4().makeRotationX(0.14)
-        .premultiply(new THREE.Matrix4().makeTranslation(0, 1.664, fz - 0.012));
+      const peak = new THREE.CylinderGeometry(0.108, 0.108, 0.008, 24, 1, false, -Math.PI / 2, Math.PI);
+      peak.scale(1, 1, 0.64);
+      const m = new THREE.Matrix4().makeRotationX(0.18)
+        .premultiply(new THREE.Matrix4().makeTranslation(0, 1.659, 0.086));
       addGeom(B, peak, m, head, 0);
     } else if (style === 'wide') {
-      const crown = [[1.650, 0.090, 0.106], [1.700, 0.085, 0.100], [1.762, 0.078, 0.092],
+      const crown = [[1.660, 0.120, 0.118], [1.665, 0.120, 0.118], [1.681, 0.116, 0.116], [1.687, 0.114, 0.114], [1.700, 0.111, 0.111], [1.762, 0.095, 0.096],
                      [1.776, 0.068, 0.082], [1.781, 0.035, 0.042], [1.782, 0, 0]];
       const rings = crown.map(([y, rx, rz]) => {
         const R = ring(new THREE.Vector3(0, y, -0.006), X, Z, rx, rz, rz, 2.3, 0, S);
@@ -1209,7 +1106,7 @@ const FigureBody = (() => {
       const br = prof.map(([r, y]) => ring(new THREE.Vector3(0, y, -0.006), X, Z, r, r * 1.08, r * 1.08, 2, 0, S));
       loft(B, br, { wt: () => head });
     } else if (style === 'band') {
-      const layers = [[1.640, 0.001], [1.643, 0.007], [1.662, 0.007], [1.665, 0.001]];
+      const layers = [[1.638, 0.004], [1.642, 0.021], [1.667, 0.022], [1.670, 0.004]];
       const rings = layers.map(([y, off]) => {
         const r = headRing(y, off);
         return ring(new THREE.Vector3(0, y, 0), X, Z, r.w, r.f, r.b, r.n, r.tp, S);
@@ -1295,5 +1192,5 @@ const FigureBody = (() => {
   }
 
   return { surfaces, painted, FACES, LEVELS, cache, TILE,
-           _test: { chain, norm4, sample, rowAt, faceDz, HEAD_ALL, TORSO } };
+           _test: { chain, norm4, sample, rowAt, HEAD_ALL, TORSO } };
 })();

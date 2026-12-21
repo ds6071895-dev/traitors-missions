@@ -6,11 +6,9 @@
    for — the same convention the old rig used, so a `height` is still
    the height you get and every camera framed against it still works.
 
-   The proportions are realistic now rather than chunky: seven heads
-   tall, shoulders at about a quarter of the height across, the wrist
-   level with the crotch and the fingertips at mid-thigh. The old
-   figures were five and three-quarter heads of cylinders and read as
-   toys inside a castle that had become a real place around them.
+   The hands and feet retain their original reach so the same gestures
+   and chair poses work across builds. The head and face have their own
+   proportions, with the eyelids carrying the eye layers through a blink.
 
    Bind pose: every bone at zero rotation, standing straight, arms
    hanging at the sides with the palms turned in to the thighs. All
@@ -26,6 +24,7 @@
 ------------------------------------------------------------------ */
 const FigureSkeleton = (() => {
 
+  const EYE_X = 0.043;
   const H0 = 1.72;
   const SIDES = [['l', -1], ['r', 1]];
 
@@ -35,7 +34,7 @@ const FigureSkeleton = (() => {
     pelvis: 0.960, spine1: 1.030, spine2: 1.160, chest: 1.290,
     shoulder: 1.385, neck: 1.465, head: 1.548,
     elbow: 1.100, wrist: 0.858, knuckle: 0.800,
-    eye: 1.603, brow: 1.627, mouth: 1.525, chin: 1.495, crown: 1.722,
+    eye: 1.586, brow: 1.615, mouth: 1.531, chin: 1.477, crown: 1.716,
   };
 
   /* Seated: the castle chairs have their cushion at 0.48, so the hip
@@ -76,9 +75,9 @@ const FigureSkeleton = (() => {
     ];
     for (const [k, s] of SIDES) {
       const hx = s * D.hg;
-      rows.push(['eye_' + k,   'head', [s * 0.0315 * D.hg, Y.eye, 0.0]]);   // z set by the body
-      rows.push(['lid_' + k,   'head', [s * 0.0315 * D.hg, Y.eye, 0.0]]);
-      rows.push(['brow_' + k,  'head', [hx * 0.033, Y.brow, 0.0]]);
+      rows.push(['lid_' + k,   'head', [s * EYE_X * D.hg, Y.eye, 0.0]]);
+      rows.push(['eye_' + k,   'lid_' + k, [s * EYE_X * D.hg, Y.eye, 0.0]]);   // z set by the body
+      rows.push(['brow_' + k,  'head', [hx * EYE_X, Y.brow, 0.0]]);
       rows.push(['mouth_' + k, 'head', [hx * 0.024, Y.mouth, 0.0]]);
     }
     for (const [k, s] of SIDES) {
@@ -134,5 +133,5 @@ const FigureSkeleton = (() => {
     return { bones, by, bind };
   }
 
-  return { H0, Y, SEAT, THIGH, SHIN, UPPER, FORE, SIDES, NAMES, INDEX, dims, table, build };
+  return { H0, EYE_X, Y, SEAT, THIGH, SHIN, UPPER, FORE, SIDES, NAMES, INDEX, dims, table, build };
 })();

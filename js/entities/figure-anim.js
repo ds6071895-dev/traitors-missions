@@ -613,7 +613,6 @@ const FigureAnim = (() => {
     }
     const eyeY = U.clamp(A.eyeY - headY + A.sacc[0] * (1 - sp * 0.5), -0.3, 0.3);
     const eyeX = U.clamp(A.eyeX - A.neckX + A.sacc[1], -0.22, 0.22);
-    for (const [k] of SIDES) set('eye_' + k, -eyeX, eyeY, 0);
 
     /* -------- the face -------- */
     const F = A.face;
@@ -629,14 +628,21 @@ const FigureAnim = (() => {
       A.jawNext = 0.09 + Math.random() * 0.12;
     }
     A.jaw = U.damp(A.jaw, A.jawWant * sp, 16, dt);
-    set('jaw', (A.jaw * 0.17 + F.jaw * 0.32), 0, 0);
+    // The lower edge of the smile follows the slope of the chin.
+    const opening = U.clamp(A.jaw * 0.016 + F.jaw * 0.020, 0, 0.019);
+    B[I.jaw].position.y = rig.bind.jaw[1] - rig.bind.head[1] - opening;
+    B[I.jaw].position.z = rig.bind.jaw[2] - rig.bind.head[2] - opening * 0.28;
     // blink, and lids that follow the eyes down a little
     A.blink -= dt;
     const shut = A.blink < 0 ? 1 : 0;
     if (A.blink < -0.12) A.blink = (d.mood === 'nervous' ? 1.0 : 2.0) + Math.random() * 4.0;
     A.lid = U.damp(A.lid, shut, 32, dt);
-    const lidX = Math.max(-0.2, A.lid * 1.0 + F.lids * 0.45 + F.squint * 0.25 + eyeX * 0.55) + Math.min(0, F.lids * 0.3);
-    for (const [k] of SIDES) set('lid_' + k, lidX, 0, 0);
+    const aperture = U.clamp(1 - A.lid - F.lids * 0.55 - F.squint * 0.6 + eyeX * 0.25, 0.09, 1.1);
+    for (const [k, sd] of SIDES) {
+      B[I['lid_' + k]].scale.y = aperture;
+      const dx = eyeY * 0.016;
+      B[I['eye_' + k]].position.set(dx, eyeX * 0.013, -sd * dx * 0.35);
+    }
 
     /* -------- hands -------- */
     const pointTo = d.pointAt || null, reachTo = d.reachAt || null;
@@ -671,7 +677,7 @@ const FigureAnim = (() => {
       const mb = bind['mouth_' + k], mh = bind.head;
       const smile = F.smile + (k === 'r' ? F.smirk : F.smirk * 0.15);
       B[I['mouth_' + k]].position.set(
-        mb[0] - mh[0] + sd * 0.0025 * smile, mb[1] - mh[1] + 0.0032 * smile - 0.0030 * F.frown, mb[2] - mh[2] - 0.0015 * smile);
+        mb[0] - mh[0] + sd * 0.0025 * smile, mb[1] - mh[1] + 0.010 * smile - 0.022 * F.frown, mb[2] - mh[2] + 0.002 * smile - 0.007 * F.frown);
       const bb = bind['brow_' + k];
       const browUp = F.brow + (k === 'l' && F.smirk ? 0.4 * F.smirk : 0);
       B[I['brow_' + k]].position.set(bb[0] - mh[0] - sd * 0.0018 * F.browIn, bb[1] - mh[1] + 0.0038 * browUp - 0.0016 * F.browIn,

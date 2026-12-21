@@ -551,10 +551,11 @@ class FinaleScene {
       if (decides) {
         // and Claudia says what it means, on her face
         Scenes.Drama.shot(this.stage, 'claudia', { cut: true, push: 0.1, speed: 0.5 });
+        const owner = voter.local ? (ends ? 'yours' : 'Yours') : voter.name + '\u2019s';
         await Scenes.run([{ line: { text: end
           ? 'Every single pouch says End.'
           : (ends ? ends + (ends === 1 ? ' End, and then ' : ' Ends, and then ') : '')
-            + (voter.local ? 'yours' : voter.name + '\u2019s') + ' says Banish. The game goes on.' }, hold: 0.4 }], this);
+            + owner + ' says Banish. The game goes on.' }, hold: 0.4 }], this);
         if (!this._alive) return;
       }
       await Scenes.barrier('decision-' + this._round() + '-' + voter.id);

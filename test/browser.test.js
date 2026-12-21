@@ -45,12 +45,11 @@ const { createServer } = require('../server');
     await b.evaluate(code => Party.join(code, { name: 'Bo' }), code);
     await c.evaluate(code => Party.join(code, { name: 'Cy' }), code);
     for (const page of pages) {
-      // Keep Boat Race's sustained mix running while exercising real voice.
-      await page.addScriptTag({url:origin+'/js/boat/feedback.js'});
+      // Keep game audio playing while exercising voice.
       await page.evaluate(() => {
         AudioBus.resume();
-        window.boatAudio=BoatFeedback.audio();
-        boatAudio.set({speed:45,tune:{boostTop:70},throttleIn:1,airborne:false,boosting:true,landed:0,impact:0});
+        window.wind = AudioBus.wind();
+        wind.set(0.6);
         VoiceChat.init(); VoiceChat.listen();
         window.audioFrames = 0;
         const send = Party.room.sendAudio;
@@ -63,13 +62,31 @@ const { createServer } = require('../server');
       await page.waitForFunction(id => VoiceChat.level(id) > 0.02, hostId, { timeout: 10000 });
       assert.equal(await page.evaluate(() => VoiceChat.available), false, 'receive without enabling own mic');
     }
-    console.log('PASS: microphone capture and audible playback reach both guests with Boat Race engine/water/wind/boost audio playing');
+    console.log('PASS: microphone capture and audible playback reach both guests with wind audio playing');
     await a.evaluate(() => VoiceChat.setMuted(true));
     await a.waitForTimeout(200);
     const mutedCount = await a.evaluate(() => audioFrames);
     await a.waitForTimeout(250);
     assert.equal(await a.evaluate(() => audioFrames), mutedCount);
     await b.waitForFunction(id => VoiceChat.level(id) < 0.01, hostId);
+    // The shared director relays PCM tagged with a contestant's seat ID.
+    // Unlike a human speaker, that ID is absent from the room roster.
+    const bot = crypto.randomUUID();
+    for (const page of pages) await page.evaluate(id => {
+      window.Session = { state: { phase: 'table', players: [{ id, alive: true, bot: true }] } };
+    }, bot);
+    const frame = Buffer.alloc(960);
+    for (let j = 0; j < 480; j++) frame.writeInt16LE(Math.round(12000 * Math.sin(Math.PI * j / 24)), j * 2);
+    const heard = pages.map(page => page.waitForFunction(id => VoiceChat.level(id) > 0.02, bot, { timeout: 5000 }));
+    let first = true;
+    const timer = setInterval(() => {
+      app.relayAudio(app.rooms.get(code), bot, frame, 0, null, first);
+      first = false;
+    }, 20);
+    try { await Promise.all(heard); } finally { clearInterval(timer); }
+    for (const page of pages) await page.evaluate(() => { delete window.Session; });
+    console.log('PASS: an AI contestant reaches the host and both guests while the host mic is muted');
+
     await a.evaluate(() => { VoiceChat.setMuted(false); VoiceChat.setFloor('someone-else'); });
     await a.waitForTimeout(200);
     assert.equal(await a.evaluate(() => audioFrames), mutedCount, 'speaking floor suppresses outbound audio');
@@ -98,7 +115,7 @@ const { createServer } = require('../server');
     assert.deepEqual(errors, []);
   } finally {
     for (const page of pages) {
-      await page.evaluate(() => { Party.leave(); VoiceChat.stop(); if(window.boatAudio)boatAudio.stop(); toneContext.close(); }).catch(() => {});
+      await page.evaluate(() => { Party.leave(); VoiceChat.stop(); if (window.wind) wind.stop(); toneContext.close(); }).catch(() => {});
     }
     await browser.close();
     await app.close();

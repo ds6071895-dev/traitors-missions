@@ -115,8 +115,10 @@ enable **AI Claudia**. The server can also read `DEEPGRAM_API_KEY`.
   fallback for a line the server could not read (no key, or Deepgram refused it).
 - **How it works.** The room server keeps the key in memory. One Deepgram Voice
   Agent switches voices for all contestants. The default is Deepgram-managed
-  `gpt-6-luna`, with `gpt-4.1-mini` as a fallback if setup fails. The server
-  accepts `DEEPGRAM_THINK_MODEL` and `DEEPGRAM_THINK_FALLBACK` overrides.
+  `gpt-4.1-mini`. The director retries once with `gpt-4o-mini` if setup
+  fails or Deepgram reports `FAILED_TO_THINK` before any speech, text
+  or tool calls. The server accepts `DEEPGRAM_THINK_MODEL` and
+  `DEEPGRAM_THINK_FALLBACK` overrides.
   See [Deepgram's managed models](https://developers.deepgram.com/docs/voice-agent-llm-models).
   Each human has a separate transcription stream so the host knows who spoke.
 - **Cost.** At [Deepgram's Standard rate](https://deepgram.com/pricing), the
@@ -248,7 +250,14 @@ comes from a CDN and is not a dependency):
 ```sh
 npm pack three@0.160.0 && tar xzf three-0.160.0.tgz
 THREE_CJS=$PWD/package/build/three.cjs npm test
-``` The WebSocket tests cover admission, private routing, voice routing
+```
+
+Run `npm run test:browser` with Playwright Chromium or set `CHROMIUM_PATH`
+to a local Chromium executable. The test sends synthetic microphone and
+contestant audio through the local room server and checks playback levels
+on the host and guests. It needs no Deepgram key.
+
+The WebSocket tests cover admission, private routing, voice routing
 (the turret and the dead), reconnection and retry; `voice-socket.test.js` covers the
 voice socket and codec negotiation, `voice-worker.test.js` the worker against fake
 WebCodecs, `jitter.test.js` the playback buffer against a simulated bad line,
@@ -277,9 +286,11 @@ smoke test after deployment.
 - **`TasksScene`**, **`RoundtableScene`**, **`NightScene`**, **`BreakfastScene`**,
   **`FinaleScene`** are the rooms; **`Show`** decides which one is on screen.
 - **`AIDirector`** decides which AI speaks, when, and what each one knows.
-- **`Figure`** (`js/entities/figure.js`) is every person on screen. A real-proportioned
-  skeleton (`figure-skeleton.js`) carries six skinned, lofted surfaces — skin, jacket,
-  trousers, hair, eyes, and one for hat and scarf — built and cached per build (`figure-body.js`).
+- **`Figure`** (`js/entities/figure.js`) builds each person on screen. A skeleton
+  (`figure-skeleton.js`) carries up to six meshes for skin, jacket, trousers, hair,
+  facial features and accessories. `figure-body.js` caches the shapes at two detail
+  levels. Coat fabric determines the cut, so saved looks keep their colours and
+  gain a tailored jacket, duffel coat or zip jacket.
   `figure-anim.js` moves them: feet planted by IK on a gait driven by how far the figure
   really moved, sitting down and standing up, gaze, a talking face, moods, and the acts in
   `figure-clips.js` (a nod, a shrug, a gasp, pointing at a slate's name, the hand-over).

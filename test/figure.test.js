@@ -95,6 +95,52 @@ test('the same build shares its buffers; only the paint is per person', () => {
   ok(ga.attributes.color !== gb.attributes.color, 'colours are not');
 });
 
+test('coat cuts keep their own geometry at both levels of detail', () => {
+  const figures = [0, 1, 2].map(coat => Figure.build({ look: { ...Look.fresh(), coat } }));
+  for (const z of [3, 14]) {
+    const positions = figures.map(fig => {
+      Figure.lod(fig, { position: V(0, 1, z) });
+      return fig.userData.rig.meshes.coat.geometry.attributes.position;
+    });
+    eq(new Set(positions).size, 3);
+  }
+  figures.forEach(fig => Figure.dispose(fig));
+});
+
+test('the eyes blink together and the smile opens with speech at both detail levels', () => {
+  for (const z of [3, 14]) {
+    const fig = Figure.build({ look: Look.fresh() });
+    place(fig);
+    Figure.lod(fig, { position: V(0, 1, z) });
+    const { rig, anim } = fig.userData;
+    // In head space the measurement is independent of nods and idle sway.
+    // The mouth is the only feature weighted to the head and jaw together.
+    const height = part => {
+      const vertices = skinned(fig, 'features');
+      const inverse = rig.head.matrixWorld.clone().invert();
+      const weights = rig.meshes.features.geometry.attributes.skinIndex;
+      const ys = vertices.filter((v, i) => part === 'mouth'
+        ? weights.getY(i) === SK.INDEX.jaw || weights.getX(i) === SK.INDEX.jaw
+        : weights.getX(i) === SK.INDEX[part]).map(v => v.applyMatrix4(inverse).y);
+      ok(ys.length > 0);
+      return Math.max(...ys) - Math.min(...ys);
+    };
+    run(fig, 0.3);
+    const rest = height('mouth');
+    for (const eye of ['eye_l', 'eye_r']) ok(height(eye) > 0.025);
+    anim.blink = 0;
+    run(fig, 0.1);
+    for (const eye of ['eye_l', 'eye_r']) ok(height(eye) < 0.005);
+    Figure.setSpeaking(fig, true, 1);
+    run(fig, 0.8);
+    ok(height('mouth') > rest + 0.003, 'the mouth opens');
+    Figure.setSpeaking(fig, false);
+    run(fig, 0.7);
+    ok(Math.abs(height('mouth') - rest) < 0.001, 'the mouth closes');
+    Figure.dispose(fig);
+  }
+});
+
 test('a look saved before faces existed still resolves, to the same face every time', () => {
   const old = { build: 2, skin: 3, hair: 1, hairColour: 2, coat: 5, accent: 1, hat: 0, scarf: 2 };
   const a = Look.resolve(old).face, b = Look.resolve(JSON.parse(JSON.stringify(old))).face;

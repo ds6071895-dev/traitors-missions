@@ -60,8 +60,7 @@ function fakeDeepgram() {
         if (m.type === 'Settings') {
           seen.settings.push(m);
           // an account that may not use the bigger model
-          if ((seen.smallOnly && m.agent.think.provider.model !== 'gpt-4o-mini')
-              || (seen.rejectLuna && m.agent.think.provider.model === 'gpt-6-luna')) {
+          if (seen.smallOnly && m.agent.think.provider.model !== 'gpt-4o-mini') {
             ws.send(JSON.stringify({ type: 'Error', description: 'Unsupported think model', code: 'INVALID_SETTINGS' }));
             return;
           }
@@ -78,7 +77,13 @@ function fakeDeepgram() {
         if (m.type === 'KeepAlive') seen.keepalives++;
         if (m.type === 'InjectAgentMessage' || m.type === 'InjectUserMessage') {
           seen.injected.push(m);
-          ws.send(JSON.stringify({ type: 'AgentStartedSpeaking' }));
+          if (seen.failThink) {
+            seen.failThink = false;
+            ws.send(JSON.stringify({ type: 'Warning', code: 'THINK_REQUEST_FAILED' }));
+            ws.send(JSON.stringify({ type: 'Error', code: 'FAILED_TO_THINK' }));
+            return;
+          }
+          if (!seen.pcmOnly) ws.send(JSON.stringify({ type: 'AgentStartedSpeaking' }));
           // 100 ms of speech, sent all at once the way TTS arrives
           ws.send(Buffer.alloc(4800, 1), { binary: true });
           ws.send(JSON.stringify({ type: 'ConversationText', role: 'assistant',
@@ -411,7 +416,7 @@ function fakeDeepgram() {
       A.Party.ai({ op: 'seat', id: i, name: 'Isla', voice: 'aura-2-helena-en' });
       await until(() => [f, i].every(id => fromHost.some(m => m.op === 'ready' && m.id === id)));
       const st = dg.seen.settings.at(-1);
-      eq(st.agent.think.provider.model, 'gpt-6-luna');
+      eq(st.agent.think.provider.model, 'gpt-4.1-mini');
       eq(st.flags.history, false); eq(st.settings, undefined);
       ok(/FAITHFUL PLAYBOOK/.test(st.agent.think.prompt) && /TRAITOR PLAYBOOK/.test(st.agent.think.prompt), 'the shared playbook');
       ok(st.agent.think.prompt.length < 25000, 'inside the managed prompt limit');
@@ -482,12 +487,39 @@ function fakeDeepgram() {
 
     await atest('a rejected director model falls back over the same Deepgram API', async () => {
       const start = fromHost.length, settings = dg.seen.settings.length;
-      dg.seen.rejectLuna = true;
+      dg.seen.smallOnly = true;
       A.Party.ai({ op: 'seat', id: i, name: 'Isla' });
       await until(() => fromHost.slice(start).some(m => m.op === 'ready' && m.id === i));
-      dg.seen.rejectLuna = false;
-      eq(dg.seen.settings.slice(settings).map(x => x.agent.think.provider.model), ['gpt-6-luna', 'gpt-4.1-mini']);
+      dg.seen.smallOnly = false;
+      eq(dg.seen.settings.slice(settings).map(x => x.agent.think.provider.model), ['gpt-4.1-mini', 'gpt-4o-mini']);
       A.Party.ai({ op: 'close', id: i });
+    });
+
+    await atest('a model failure after setup retries the same turn before the next seat', async () => {
+      const host = client().Party, events = [];
+      await host.host({ name: 'New host' });
+      host.on('ai', m => events.push(m));
+      host.ai({ op: 'configure', key: 'good-key' });
+      await until(() => events.some(m => m.ok));
+      const settings = dg.seen.settings.length, sent = dg.seen.injected.length;
+      dg.seen.failThink = dg.seen.pcmOnly = true;
+      host.ai({ op: 'seat', id: f, name: 'Fergus', voice: 'aura-2-zeus-en' });
+      host.ai({ op: 'seat', id: i, name: 'Isla' });
+      host.ai({ op: 'ask', id: f, brief: 'Private', text: 'Choose', muted: true });
+      host.ai({ op: 'ask', id: i, text: 'Hello', muted: true });
+      await until(() => events.some(m => m.op === 'done' && m.id === i));
+      host.ai({ op: 'ask', id: f, text: 'Speak' });
+      await until(() => events.some(m => m.op === 'done' && m.audio && m.id === f));
+      dg.seen.pcmOnly = false;
+      eq(dg.seen.settings.slice(settings).map(x => x.agent.think.provider.model), ['gpt-4.1-mini', 'gpt-4o-mini']);
+      eq(dg.seen.injected.slice(sent).map(m => m.content), [
+        'Play Fergus.\nPrivate\nChoose', 'Play Fergus.\nPrivate\nChoose', 'Play Isla.\n\nHello', 'Play Fergus.\n\nSpeak']);
+      eq(events.filter(m => m.op === 'done').map(m => m.audio), [false, false, true]);
+      eq(events.filter(m => m.op === 'speaking').map(m => m.id), [f]);
+      ok(!events.some(m => m.op === 'error' || m.op === 'closed'));
+      host.ai({ op: 'end' });
+      await until(() => !app.ai.rooms.has(host.code));
+      host.leave();
     });
 
     await atest('the socket cap holds, and is said', async () => {

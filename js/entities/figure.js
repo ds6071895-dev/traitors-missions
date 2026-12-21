@@ -52,8 +52,6 @@ const Figure = (() => {
      stable hash of the look, so everybody's screen agrees on them. */
   const TROUSERS = ['#2b2e35', '#3a3631', '#25272c', '#3d4149', '#33302c'];
   const IRIS = ['#3b2a1e', '#5a3d24', '#4f6f8f', '#5b7a52', '#6b5a3a', '#2e2219', '#6a7f96'];
-  const SCLERA = '#d6cec2', PUPIL = '#0b0a0a', MOUTH = '#3e1619', TEETH = '#e6e0d2';
-
   const THROW_AT = 0.68;
   const HEAD_SCALE = 1.16;
   const SEAT_DROP = FigureSkeleton.Y.hip - FigureSkeleton.SEAT.hip;
@@ -92,6 +90,8 @@ const Figure = (() => {
     const spec = {
       girth: C.girth || 1, long: !!o.long || claudia, hair: C.hair || 'short',
       hat: C.hat || 'none', scarf: C.scarf || 'none', face: C.face || 'oval',
+      cut: o.long || claudia || C.fabric === 'tweed' ? 'tailored'
+         : C.fabric === 'fleece' || C.fabric === 'quilted' ? 'zip' : 'duffel',
       fringe: claudia, brooch: claudia,
     };
 
@@ -105,10 +105,7 @@ const Figure = (() => {
     root.add(sk.by.pelvis);
     root.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton(sk.bones);
-    /* A touch more head than strict anatomy gives. At a true seven and
-       a half heads, a small face over broad tailoring read as a
-       mannequin; the bind is already taken, so this only grows the head
-       (hair, hats, eyes and all) about the top of the neck. */
+    // Enlarge the head and its accessories together about the neck.
     sk.by.head.scale.setScalar(HEAD_SCALE);
 
     /* -------- colour -------- */
@@ -117,11 +114,12 @@ const Figure = (() => {
     const darker = (c, k) => c.clone().multiplyScalar(k);
     const paint = {
       skin: [col('#ffffff')],
-      coat: [coat, trim, darker(coat, 0.42), darker(coat, 0.7)],
+      coat: [coat, claudia ? trim : trim.clone().lerp(col('#ffefd6'), 0.48),
+             darker(coat, 0.5), coat.clone().lerp(trim, 0.29), col('#e6b663')],
       legs: [col(C.legs || TROUSERS[h % TROUSERS.length]), col(C.boot || '#241f1a'), col('#14100d')],
       hair: [col('#ffffff')],
-      features: [col(SCLERA), col(IRIS[(h >>> 3) % IRIS.length]), col(PUPIL), col(MOUTH), col(TEETH),
-                 darker(col(IRIS[(h >>> 3) % IRIS.length]), 0.45)],
+      features: [col('#231823'), col(IRIS[(h >>> 3) % IRIS.length]), col('#fff9ed'),
+                 col('#672635'), col(C.hairColour).lerp(col('#291a20'), 0.72)],
       accent: [col(C.accent), trim],
     };
 
@@ -131,11 +129,11 @@ const Figure = (() => {
       : new THREE.MeshStandardMaterial(Object.assign({ color: colour, roughness: rough, metalness: 0,
                                                       vertexColors: true }, extra));
     const M = {
-      skin: mat(C.skin, 0.72, low ? {} : { emissive: col(C.skin).multiplyScalar(0.05) }),
+      skin: mat(C.skin, 0.88, { emissive: col(C.skin).multiplyScalar(0.13) }),
       coat: mat('#ffffff', 0.88, spec.long ? { side: THREE.DoubleSide } : {}),
       legs: mat('#ffffff', 0.82),
-      hair: mat(C.hairColour, 0.55, { side: THREE.DoubleSide }),
-      features: mat('#ffffff', 0.28),
+      hair: mat(C.hairColour, 0.77, { side: THREE.DoubleSide }),
+      features: new THREE.MeshBasicMaterial({ vertexColors: true }),
       accent: mat('#ffffff', 0.85, { side: THREE.DoubleSide }),
     };
 
@@ -159,11 +157,11 @@ const Figure = (() => {
     let textured = false;
     if (typeof FigureMaterials !== 'undefined') {
       const F = FigureMaterials;
-      F.material(M.coat, C.fabric || 'waxed', 0.70);
+      F.material(M.coat, C.fabric || 'waxed', 0.32);
       F.material(M.legs, 'twill', 0.55);
-      F.material(M.hair, C.hair === 'braids' || C.hair === 'bun' ? 'wavy' : 'hair', 0.55);
+      F.material(M.hair, C.hair === 'braids' || C.hair === 'bun' ? 'wavy' : 'hair', 0.18);
       F.material(M.skin, 'skin', 0.15);
-      F.material(M.accent, spec.scarf === 'sash' ? 'tartan' : 'cable', 0.65);
+      F.material(M.accent, spec.scarf === 'sash' ? 'tartan' : 'cable', 0.35);
       textured = F.dress(root) && !F.failed;
     }
 

@@ -32,13 +32,12 @@ const PROJECTS_URL = process.env.DEEPGRAM_PROJECTS_URL || 'https://api.deepgram.
 const SPEAK_URL = process.env.DEEPGRAM_SPEAK_URL || 'https://api.deepgram.com/v1/speak';
 const CLAUDIA_VOICE = 'aura-2-pandora-en';
 const SPEAK_CHARS_PER_MIN = 5000;  // one listener's share of Claudia, generously
-// Claudia has her own model. The director handles all contestant turns.
+// Both agents use function tools. A successful SettingsApplied handshake
+// alone doesn't establish that the model can answer a turn with tools.
 const THINK_MODEL = process.env.DEEPGRAM_THINK_MODEL || 'gpt-4.1-mini';
 const THINK_FALLBACK = process.env.DEEPGRAM_THINK_FALLBACK || 'gpt-4o-mini';
 const THINK_PROVIDER = process.env.DEEPGRAM_THINK_PROVIDER || 'open_ai';
 const THINK_TEMPERATURE = 0.7;
-const DIRECTOR_MODEL = process.env.DEEPGRAM_THINK_MODEL || 'gpt-6-luna';
-const DIRECTOR_FALLBACK = process.env.DEEPGRAM_THINK_FALLBACK || 'gpt-4.1-mini';
 const DIRECTOR_ID = 'c1a0d1a0-0000-4000-8000-00000000c1a2';
 /* The shared agent's own instructions: how to sound, how the game works
    and how to win it, the same for every contestant. Everything that is
@@ -356,8 +355,14 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
                     name: str(msg.name, 24) };
     s.agents.set(id, agent);
     if (!director) s.names.set(id, agent.name);
-    const fallback = director ? DIRECTOR_FALLBACK : THINK_FALLBACK;
-    connect(director ? (s.castModel || DIRECTOR_MODEL) : THINK_MODEL);
+    connect((director && s.castModel) || THINK_MODEL);
+
+    function started() {
+      if (agent.speaking || agent.hushed || agent.muted) return;
+      if (director) clearTimeout(s.turn.timer);
+      agent.speaking = true;
+      notify({ op: 'speaking' });
+    }
 
     function connect(model) {
       let ws;
@@ -390,7 +395,12 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
       ws.on('message', (data, binary) => {
         if (agent.closed || agent.ws !== ws) return;
         if (director && binary && (!s.turn || agent.switching)) return;
-        if (binary) { audioIn(s, agent, data); return; }
+        if (binary) {
+          // Injected replies can deliver PCM without AgentStartedSpeaking.
+          if (data.length) started();
+          audioIn(s, agent, data);
+          return;
+        }
         let m; try { m = JSON.parse(data.toString()); } catch { return; }
         switch (m.type) {
           case 'SettingsApplied':
@@ -403,13 +413,14 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
             if (director && agent.switching) agent.switching();
             break;
           case 'ConversationText':
-            if (!agent.hushed && m.role === 'assistant' && (!director || (s.turn && !agent.switching)))
+            if (!agent.hushed && m.role === 'assistant' && (!director || (s.turn && !agent.switching))) {
+              if (director) s.turn.hasText = true;
               notify({ op: 'text', text: str(m.content, 1200) });
+            }
             break;
           case 'AgentStartedSpeaking':
-            if (agent.hushed || (director && (!s.turn || agent.switching))) break;
-            if (director && !s.turn.muted) clearTimeout(s.turn.timer);
-            agent.speaking = true; notify({ op: 'speaking' }); break;
+            if (!director || (s.turn && !agent.switching)) started();
+            break;
           case 'AgentAudioDone':
             // The model can speak again after a tool response. Keep the
             // same seat and mute state until that exchange is complete.
@@ -448,11 +459,23 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
             break;
           case 'Error':
             // a model this account or region cannot use: the small one, once
-            if (!agent.ready && !agent.closed && model !== fallback) {
+            if (!agent.ready && !agent.closed && model !== THINK_FALLBACK) {
               clearInterval(agent.keepalive);
               agent.ws = null;
-              connect(fallback);
+              connect(THINK_FALLBACK);
               try { ws.close(); } catch (e) { /* already gone */ }
+              break;
+            }
+            // Deepgram can accept Settings and reject the first inference.
+            // Retry only before any observable output or tool side effect.
+            if (director && model !== THINK_FALLBACK && m.code === 'FAILED_TO_THINK'
+                && s.turn && !s.turn.hasText && !s.turn.calls && !agent.speaking && !agent.played) {
+              s.castModel = THINK_FALLBACK;
+              clearTimeout(s.turn.timer);
+              s.turns.unshift(s.turn);
+              s.turn = null;
+              close(s, DIRECTOR_ID);
+              runDirector(s);
               break;
             }
             notify({ op: 'error', message: str(m.description || m.message || 'Deepgram error', 300),
@@ -561,11 +584,11 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     if (msg.on === false) { if (agent.hushed) settle(s, agent); return; }
     // Claudia taking the room also cancels any next turn waiting behind this one.
     agent.deferred = null;
+    agent.speaking = false;
     if (agent.hushed) return;
     // only while Deepgram is still producing the turn: if it has finished, the queue was all there was
     if (agent.inflight) {
       agent.hushed = true;
-      agent.speaking = false;
       agent.hushedAt = Date.now();
       agent.cancelTimer = setTimeout(() => quietThenSettle(s, agent), HUSH_WAIT_MS);
     }
