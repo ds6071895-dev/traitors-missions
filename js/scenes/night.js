@@ -13,8 +13,8 @@
      multiple Traitors meet together in the turret (`conclave`) to talk and
                        decide who carries tomorrow's poison (or whom to recruit)
      the offered       is woken with the offer, and may say no
-     the poisoned      find out before anybody else does: a knock, and a
-                       letter under the door
+     the poisoned      sleep like any Faithful, and find out at breakfast
+                       with everybody else, from the empty chair
      the dead          watch the corridor, and hear nothing
 
    Nothing here decides anything. The buttons are actions, the session
@@ -126,7 +126,6 @@ class NightScene extends CastleScene {
     if (this._traitor && v.night) this._paintChoice(v);
     if (v.offer && !this._told.offer) { this._told.offer = true; this._offer(v); }
     if (v.recruited && !this._told.recruited) { this._told.recruited = true; this._recruited(); }
-    if (v.fate === 'murdered' && !this._told.fate) { this._told.fate = true; this._murdered(); }
   }
 
   /* ---------------- a Faithful's room ---------------- */
@@ -194,25 +193,6 @@ class NightScene extends CastleScene {
     await this._say('recruitedYou', {}, null);
     await this._sleep(2);
     Scenes.Cine.card(null);
-  }
-
-  async _murdered() {
-    this._closeVote();
-    await this._sleep(2);
-    if (!this._alive) return;
-    AudioBus.play('estate-door');
-    // something under the door: low, slow, and it never gets loud — until it does
-    const build = Scenes.Drama.build(this.stage, this.music, 'letter', { secs: 1.8 });
-    await this._sleep(1.8);
-    if (!this._alive) { build.cancel(); return; }
-    const wait = build.release('murder-hit', { then: 'deed' });
-    if (wait) await this._sleep(wait);
-    if (!this._alive) return;
-    Scenes.Drama.hit(this.stage, null, null, { shake: 0.5, flash: 'rgba(170,0,20,.6)', haptic: 60 });
-    Scenes.Cine.card({ kicker: 'A letter, under your door', title: 'YOU HAVE BEEN POISONED',
-                       sub: 'You can watch the rest. The living cannot hear you.', tone: 'traitor' });
-    await this._say('murderedYou', {}, null);
-    Scenes.Drama.end(this.stage, this.music);
   }
 
   /* ---------------- a Traitor's choice ---------------- */

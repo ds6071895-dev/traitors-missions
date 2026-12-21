@@ -265,6 +265,8 @@ const Show = (() => {
     // the fire keeps burning behind this, but the letterbox has done its
     // job and would otherwise clip the panel on a short screen
     Scenes.Cine.bars(false);
+    // and Claudia's last subtitle does not hang over the result
+    if (typeof Voice !== 'undefined' && Voice.clear) Voice.clear();
     el('verdict-title').textContent = won ? 'YOU WIN' : 'YOU LOSE';
     el('verdict-title').className = 'verdict-title ' + (won ? 'win' : 'lose');
     el('verdict-role').textContent = o.role === 'traitor' ? 'You were a Traitor'

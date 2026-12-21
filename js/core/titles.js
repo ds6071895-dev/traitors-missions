@@ -121,7 +121,6 @@ const Titles = (() => {
       + `<div class="cr-head">${esc(o.title || 'The Cast')}</div>`
       + (faithful.length ? '<div class="cr-group faithful">The Faithful</div>' + faithful.map(line).join('') : '')
       + (traitors.length ? '<div class="cr-group traitor">The Traitors</div>' + traitors.map(line).join('') : '')
-      + '<div class="cr-group">Music</div><div class="cr-row"><span class="cr-name">Composed by ACE-Step 1.5</span></div>'
       + '<div class="cr-end">THE END</div>'
       + '</div>';
     const roll = container.firstChild;

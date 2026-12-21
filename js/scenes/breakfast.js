@@ -220,6 +220,16 @@ class BreakfastScene extends CastleScene {
       await this._sleep(1.8);
       Scenes.Drama.shot(this.stage, 'claudiaTight');
       await this._say('breakfastAbsent', { name: b.name }, null);
+      /* The empty chair is yours. Nobody told you in the night: you
+         find out here, with everybody else. */
+      if (this._alive && b.victim === this._myId) {
+        Scenes.Drama.hit(this.stage, null, null, { shake: 0.4, flash: 'rgba(170,0,20,.6)', haptic: 60 });
+        Scenes.Cine.card({ kicker: 'The empty chair is yours', title: 'YOU WERE POISONED',
+                           sub: 'You can watch the rest. The living cannot hear you.', tone: 'traitor' });
+        await this._say('murderedYou', {}, null);
+        await this._sleep(1.2);
+        Scenes.Cine.card(null);
+      }
       Scenes.Drama.end(this.stage, this.music);
       if (this.stage) this.stage.setGaze(null);
     } else if (b.shielded) {

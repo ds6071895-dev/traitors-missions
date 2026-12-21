@@ -16,8 +16,8 @@
    It watches the state on a slow poll: nothing has to call it. It
    waits for a quiet moment first — no letterbox, card, transition,
    vote or Claudia mid-line for a couple of seconds — so it never lands
-   on top of the reveal that put you out (the letter under the door,
-   the slate, the colour).
+   on top of the reveal that put you out (the empty chair at
+   breakfast, the slate, the colour).
 ------------------------------------------------------------------ */
 const Ghost = (() => {
   let on = false, veil = null, badge = null, title = null, timer = null, titleT = null;
@@ -52,10 +52,8 @@ const Ghost = (() => {
     if (typeof Screens !== 'undefined' && MENUS.indexOf(Screens.current) >= 0) return false;
     const me = (s.players || []).find(p => p.local);
     if (!me) return false;
-    if (me.alive === false) return true;
-    // the poison found you: breakfast already treats you as watching
-    const mine = Session.myPrivate ? Session.myPrivate() : null;
-    return !!(mine && mine.fate === 'murdered');
+    // the poison is only news at breakfast, when the chair stays empty
+    return me.alive === false;
   }
 
   function set(next) {

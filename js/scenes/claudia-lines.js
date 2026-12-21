@@ -149,9 +149,9 @@ const ClaudiaLines = (() => {
       [ "Thank you, Traitors.", "Sleep well. If you can." ]
     ],
     "murderedYou": [
-      [ "A letter under your door.", "It was poison. You may watch, not speak." ],
-      [ "A knock. Nobody there.", "You were poisoned. Watch in silence." ],
-      [ "I am so sorry.", "You have been murdered. Watch in silence." ]
+      [ "That chair is yours.", "You were poisoned in the night. You may watch, not speak." ],
+      [ "It was you.", "You never woke up. Watch in silence." ],
+      [ "I am so sorry.", "You were murdered in the night. Watch in silence." ]
     ],
     "recruitOffer": [
       [ "The Traitors want you.", "Join them, or sleep." ],

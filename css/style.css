@@ -1528,9 +1528,14 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
 
 /* ---------------- the verdict ---------------- */
 
-.screen.verdict{align-items:center; justify-content:center; overflow-y:auto;
+/* Centred with auto margins, not align-items: a panel taller than the
+   screen then scrolls from its top instead of losing the title above it. */
+.screen.verdict{align-items:flex-start; justify-content:flex-start; overflow-y:auto;
   background:rgba(4,9,16,.72)}
-.verdict-panel{width:min(560px, 96vw); text-align:center}
+.verdict-panel{width:min(560px, 96vw); text-align:center; margin:auto; flex-shrink:0}
+.verdict-title{padding-top:.08em}
+/* Claudia's last subtitle is not left hanging over the result. */
+body:has(.screen.verdict.active) .cine-caption{display:none}
 .verdict-title{
   margin:0; font-family:var(--display); font-size:clamp(38px,8vw,68px); letter-spacing:.05em;
   line-height:1;
