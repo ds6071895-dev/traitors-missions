@@ -108,10 +108,13 @@ const AIDirector = (() => {
 
   const BOT_FUNCTIONS = [
     { name: 'vote_banish', description: 'Write a name on your slate at the round table or the fire. Only when Claudia or the game asks you to vote.',
-      parameters: { type: 'object', properties: { name: { type: 'string', description: 'Exactly one of the names you were offered.' },
-                                                  overrule: { type: 'boolean', description: 'Wise One only, once per game, at a round table: true makes your name the one banished, whatever everybody else wrote.' } }, required: ['name'] } },
+      // `why` comes first: a model writes its reason before its answer, which is the thinking a vote needs, in a second
+      parameters: { type: 'object', properties: { why: { type: 'string', description: 'Write this first: one short private line of thinking — who is most likely a Traitor (or, as a Traitor, which choice helps you most) and why. Nobody sees it.' },
+                                                  name: { type: 'string', description: 'Exactly one of the names you were offered.' },
+                                                  overrule: { type: 'boolean', description: 'Wise One only, once per game, at a round table: true makes your name the one banished, whatever everybody else wrote.' } }, required: ['why', 'name'] } },
     { name: 'fire_decision', description: 'At the Fire of Truth: end the game, or banish again.',
-      parameters: { type: 'object', properties: { choice: { type: 'string', enum: ['end', 'banish'], description: 'end or banish' } }, required: ['choice'] } },
+      parameters: { type: 'object', properties: { why: { type: 'string', description: 'Write this first: one short private line of thinking — could a Traitor still be at this fire (or, as a Traitor, what wins it for you) and why. Nobody sees it.' },
+                                                  choice: { type: 'string', enum: ['end', 'banish'], description: 'end or banish' } }, required: ['why', 'choice'] } },
     { name: 'turret_choice', description: 'Traitors only, in the turret at night: who carries tomorrow\'s poison (kind carrier, with a Traitor\'s name), offer a Faithful a seat (kind recruit, with their name), or nothing (kind none).',
       parameters: { type: 'object', properties: { kind: { type: 'string', enum: ['carrier', 'recruit', 'none'], description: 'carrier, recruit or none' },
                                                   name: { type: 'string', description: 'Who, for carrier or recruit.' } }, required: ['kind'] } },
@@ -982,11 +985,13 @@ const AIDirector = (() => {
   /* `chat`: written in the Traitors' chat, not said. Kept apart in
      every Traitor's transcript, or the voice reads a typed plan as
      something said at the table and repeats it out loud. */
+  let noted = null;                  // the line note() last wrote
   function note(who, name, text, scope, ears, addressee, chat) {
     const clean = String(text || '').replace(/\s+/g, ' ').trim();
     if (!clean) return;
     lines.push({ who, name, text: clean.slice(0, 400), t: Date.now(), scope: scope || 'room', ears: ears || null, chat: !!chat });
     if (lines.length > 200) lines.splice(0, lines.length - 200);
+    noted = lines[lines.length - 1];
     if (scope === 'turret' || !Session.playerById(who)) return;
     readStances(who, clean, ears, addressee);
     /* Said to one or two people, out of everybody else's hearing: a
@@ -1361,7 +1366,7 @@ const AIDirector = (() => {
     const audience = listeners(p.id, s).map(b => b.id);
     /* They spoke again while the judge was thinking: that judgement is
        moot, and what they said before is part of this sentence. */
-    if (judging) { if (!heardLast) heardLast = judging.h; judging = null; }
+    if (judging) { if (!heardLast && judging.claimed) heardLast = judging.h; judging = null; }
     /* Held until the room goes quiet, so a sentence transcribed in three
        pieces is answered once, as the whole sentence. */
     {
@@ -1389,6 +1394,7 @@ const AIDirector = (() => {
         ended: 0,
       };
     }
+    judgeEarly();
   }
 
   /* Words, for comparing what a microphone heard with what was said
@@ -1593,7 +1599,18 @@ const AIDirector = (() => {
     const turn = speaking && speaking.id === b.id ? speaking : null;
     const st = state.get(b.id);
     const addressee = (turn && (turn.to || (turn.origin && turn.origin.id))) || (st && st.with) || null;
-    note(b.id, b.name, m.text, turret ? 'turret' : 'room', turret ? null : earsOf(b.id), addressee);
+    /* A reply arrives a sentence at a time (it is voiced as it is written):
+       the pieces of one turn are one line in the transcript. */
+    const piece = String(m.text || '').replace(/\s+/g, ' ').trim();
+    if (turn && turn.line && lines.indexOf(turn.line) >= 0 && piece) {
+      turn.line.text = (turn.line.text + ' ' + piece).slice(0, 400);
+      const ears = turret ? null : earsOf(b.id);
+      if (!turret) readStances(b.id, piece, ears, addressee);
+      if (ears && ears.length <= 2) for (const id of ears) remember(id, b.id, piece);   // as note() does
+    } else {
+      note(b.id, b.name, m.text, turret ? 'turret' : 'room', turret ? null : earsOf(b.id), addressee);
+      if (turn && noted && noted.who === b.id) turn.line = noted;
+    }
     if (turn?.origin) turn.answer = ((turn.answer || '') + ' ' + m.text).trim().slice(-500);
     if (thread?.from === b.id) thread.text = (thread.text + ' ' + m.text).trim().slice(-400);
     spokeTo(b, m.text, s);
@@ -2456,25 +2473,64 @@ const AIDirector = (() => {
     const among = !soloBot && !partner && !h.named.length && humansTalkingTogether(h.id);
     if (quiet < turnGap(h, among)) return;
     heardLast = null;
-    // nobody named, nobody mid-conversation with them: the judge says who answers, if anybody
-    if (judgeable(h, audience, partner, soloBot, among)) return judge(h, s, audience, among);
+    /* Nobody named: the judge says who answers, if anybody. Its answer is
+       usually in already — it was asked the moment the sentence ended. */
+    if (judgeable(h, audience, partner, soloBot, among)) {
+      if (judging && judging.h === h) return claimJudgement(judging);
+      return claimJudgement(judge(h, s, audience, among));
+    }
+    if (judging && !judging.claimed) judging = null;      // asked early, and not needed after all
     answerHeard(h, s, replier(h, audience, partner), audience, partner, soloBot, among, false);
   }
 
+  /* The sentence has ended (the recogniser's end of turn): ask the judge
+     now, while the room's short pause runs, rather than after it. */
+  function judgeEarly() {
+    const h = heardLast, s = Session.state;
+    if (!active || !h || !h.final || !s || (judging && judging.h === h)) return;
+    if (s.phase === 'night' || botSpeechBlocked(s) || tableNotOpen(s)) return;
+    const soloBot = oneOnOneBot(h.id, s);
+    const audience = audienceNow(h, s);
+    const partner = partnerFor(h, audience);
+    const among = !soloBot && !partner && !h.named.length && humansTalkingTogether(h.id);
+    if (judgeable(h, audience, partner, soloBot, among)) judge(h, s, audience, among);
+  }
+
   /* ---------------- the judge ----------------
-     A small, fast model on the server reads the last few lines and the
+     A small, fast model on OpenRouter reads the last few lines and the
      sentence that has just ended, and says which AI in earshot would
      naturally speak next — or nobody, when people are talking to each
-     other or it needs no answer. The rules below decide whenever it
-     cannot (no key, too slow, unclear), so it only ever adds judgement. */
-  let judging = null;                // { h, at } — a judgement on its way
+     other or it needs no answer. It decides after every finished sentence
+     that does not name somebody: with several AIs about, one AI alone
+     with you, or in the middle of a conversation with one. A sentence
+     that names somebody is theirs to answer (the judge would only say the
+     same, a second later), and an order — "follow me" — is the order's.
+     The rules decide whenever it cannot (no key, too slow, unclear). */
+  let judging = null;                // { h, at, done, r, claimed } — a judgement on its way
   const JUDGE_MS = 2600;
   function judgeable(h, audience, partner, soloBot, among) {
-    return typeof AI.decide === 'function' && AI.ready && !h.named.length && !partner && !soloBot && !h.intent && !h.away
-      && (audience.length > 1 || among);
+    return typeof AI.decide === 'function' && AI.ready && !h.named.length && !h.intent && !h.away
+      && (audience.length > 0 || among);
+  }
+  // the pause is over: act on the judgement as soon as it is in
+  function claimJudgement(j) {
+    j.claimed = true;
+    if (j.done) applyJudgement(j);
+  }
+  function applyJudgement(j) {
+    if (judging !== j) return;
+    judging = null;
+    const h = j.h, r = j.r, now = Session.state;
+    // the room has moved on: somebody else has the floor, or they kept talking
+    if (!active || !now || speaking || heardLast || Date.now() - h.at > 20000 || botSpeechBlocked(now)) return;
+    const living = audienceNow(h, now);
+    if (r && r.id === null) { leaveRoomUntil = Date.now() + ROOM_TURN_GAP; return; }
+    const picked = r && living.find(b => b.id === r.id);
+    const partner = partnerFor(h, living), soloBot = oneOnOneBot(h.id, now);
+    answerHeard(h, now, picked || replier(h, living, partner), living, picked ? null : partner, soloBot, j.among, !!picked);
   }
   function judge(h, s, audience, among) {
-    const mine = judging = { h, at: Date.now() };
+    const mine = judging = { h, at: Date.now(), done: false, r: null, claimed: false, among };
     const t = Date.now();
     const room = lines.filter(l => !l.chat && l.scope !== 'turret' && t - l.t < 180000
       && (!l.ears || l.ears.indexOf(h.id) >= 0 || l.who === h.id)).slice(-12)
@@ -2485,23 +2541,20 @@ const AIDirector = (() => {
       const bits = [ago === null ? 'has not spoken yet' : 'last spoke ' + ago + ' s ago'];
       if (h.subjects.includes(b.id)) bits.push('was just mentioned');
       if (st.with === h.id) bits.push('was last talking with ' + h.name);
+      if (audience.length === 1 && !among) bits.push('the only AI who can hear ' + h.name + ' right now');
       return { id: b.id, name: b.name, note: bits.join(', ') };
     });
     const others = s.players.filter(p => p.alive && !p.bot && p.id !== h.id && inEarshot(h.id, p.id)).map(p => p.name).join(', ');
     AI.decide({ speaker: h.name, text: h.text, room, candidates, others, where: phaseWords(s) }, JUDGE_MS).then((r) => {
       if (judging !== mine) return;
-      judging = null;
-      const now = Session.state;
-      // the room has moved on: somebody else has the floor, or they kept talking
-      if (!active || !now || speaking || heardLast || Date.now() - h.at > 20000 || botSpeechBlocked(now)) return;
-      const living = audienceNow(h, now);
-      if (r && r.id === null) { leaveRoomUntil = Date.now() + ROOM_TURN_GAP; return; }
-      const picked = r && living.find(b => b.id === r.id);
-      answerHeard(h, now, picked || replier(h, living, partnerFor(h, living)), living, null, null, among, !!picked);
+      mine.done = true;
+      mine.r = r;
+      if (mine.claimed) applyJudgement(mine);
     });
+    return mine;
   }
-  // a judgement still on its way holds the room for a moment
-  const judgingNow = () => !!judging && Date.now() - judging.at < JUDGE_MS + 1500;
+  // a judgement the room is waiting on holds it for a moment
+  const judgingNow = () => !!judging && judging.claimed && Date.now() - judging.at < JUDGE_MS + 1500;
 
   function answerHeard(h, s, b, audience, partner, soloBot, among, judged) {
     if (!b) {
@@ -3077,7 +3130,8 @@ const AIDirector = (() => {
         }
         const wise = s.phase === 'table' && !!(Session.privateView(b.id) || {}).wiseOne && !(s.wise && s.wise.used);
         askOnce(b.id, key, 'Time to vote. Call vote_banish right now with exactly one of these names: '
-          + shown.map(p => p.name).join(', ') + '. Do not speak or say it out loud. ' + voteAdvice(b.id, options)
+          + shown.map(p => p.name).join(', ') + '. Do not speak or say it out loud. This is your own decision: think it through as '
+          + b.name + ' — everything you have heard and seen, your notes, and what wins the game for your side — then write one name. ' + voteAdvice(b.id, options)
           + (wise ? ' You are the Wise One: add overrule true only if you are sure enough to spend your one overrule now.' : ''),
           () => {
             const t = fallbackVote(b.id, options);
@@ -3085,7 +3139,8 @@ const AIDirector = (() => {
           }, { silent: true, delay: (slot++) * 700 });
       }
       if (f.stage === 'decide' && !f.votes[b.id]) {
-        askOnce(b.id, key, 'The Fire of Truth: do you believe every Traitor is gone? Call fire_decision right now with end or banish. Do not speak.',
+        askOnce(b.id, key, 'The Fire of Truth: end the game now, or banish once more? Call fire_decision right now with end or banish. Do not speak. '
+          + decideAdvice(b.id),
           () => Net.send({ type: 'decide', playerId: b.id, choice: fallbackDecide(b.id) }),
           { silent: true, delay: (slot++) * 700 });
       }
@@ -3185,12 +3240,15 @@ const AIDirector = (() => {
     const best = ranked[0];
     const second = ranked[1];
     const out = [];
-    if (best && best.sc >= 1.5) {
-      const why = (best.r ? best.r.why.slice(0, 2) : []).concat(best.n ? [best.n + (best.n === 1 ? ' person has' : ' people have') + ' been pointing at them'] : []);
-      out.push('On the record your strongest choice is ' + best.p.name + (why.length ? ' (' + why.join('; ') + ')' : '') + '.');
-      if (second && second.sc >= 1.5 && second.sc >= best.sc - 1) {
-        out.push(second.p.name + ' is close behind on the record.');
-      }
+    /* Evidence to weigh, not an answer: the AI's own mind makes the call.
+       (The tally only decides when the AI does not answer in time.) */
+    const whyOf = (x) => (x.r ? x.r.why.slice(0, 2) : []).concat(x.n ? [x.n + (x.n === 1 ? ' person has' : ' people have') + ' been pointing at them'] : []);
+    const strong = ranked.filter(x => x.sc >= 1.5).slice(0, 3);
+    if (strong.length) {
+      out.push('What the record holds against people (weigh it — it is a tally of the talk, not a verdict): '
+        + strong.map(x => { const w = whyOf(x); return x.p.name + (w.length ? ' (' + w.join('; ') + ')' : ''); }).join('; ') + '.');
+      if (v.role === 'traitor') out.push('Think like a Traitor: vote where it keeps you looking Faithful and costs the Faithfuls a player — with the room when it is heading for a Faithful anyway, against the sharpest Faithful when you can make it stick.');
+      else out.push('Think like a Faithful: who has the thinnest story, the oddest votes, or keeps steering the room away from somebody? A wasted vote on a Faithful is a gift to the Traitors.');
     } else {
       out.push('Nobody stands out strongly on the record yet — judge every player on the ballot equally from what was said and done, and do not spare whoever has been talking most or leading the room.');
     }
@@ -3233,6 +3291,35 @@ const AIDirector = (() => {
     const top = list[0], next = list[1];
     if (!top || top.id !== targetId) return false;
     return Session.finaleNext() || (top.score >= 6 && (!next || top.score - next.score >= 3));
+  }
+
+  /* What an AI weighs at the fire: how many Traitors there can be, who has
+     gone and as what, who is left, its own read of them — and what its
+     side needs. Its own mind decides. */
+  function decideAdvice(botId) {
+    const s = Session.state;
+    const v = Session.privateView(botId) || {};
+    const me = Session.playerById(botId);
+    const left = Session.alive().filter(p => p.id !== botId);
+    const gone = goneList(s);
+    const caught = (s.banished || []).filter(b => b.role === 'traitor').length;
+    const veiled = (s.banished || []).filter(b => b.role === 'veiled').length;
+    const out = [dealtWords(s) + ' Traitors caught so far: ' + caught + (veiled ? ' (and ' + veiled + ' banished with their role hidden)' : '')
+      + '. A Faithful who was recruited became a Traitor too.'];
+    if (gone.length) out.push('Gone: ' + gone.map(g => g.name + ' (' + g.how + ')').join('; ') + '.');
+    out.push('Still at the fire with you: ' + left.map(p => p.name).join(', ') + '.');
+    out.push('Every vote must say end for the game to end; if anybody says banish, there is another banishment.');
+    if (v.role === 'traitor') {
+      out.push('You are a Traitor' + (me ? ', ' + me.name : '') + ': if it ends now with you still here, the Traitors win everything. Saying end is how you win;'
+        + ' saying banish only gives the Faithfuls another chance to find you.');
+    } else {
+      const read = suspicion(botId, false).filter(x => left.some(p => p.id === x.id) && x.score > 0).slice(0, 3);
+      out.push(read.length ? 'Your own suspicions of who is left: ' + read.map(x => x.name + (x.why.length ? ' (' + x.why.slice(0, 2).join('; ') + ')' : '')).join('; ') + '.'
+                           : 'Nobody left has much against them on the record.');
+      out.push('You are Faithful: end it only if you are confident no Traitor is left here — one Traitor at the fire takes everything from the Faithfuls.'
+        + ' If the count says one could still be among you, or somebody here still feels wrong, say banish.');
+    }
+    return out.join(' ');
   }
 
   function fallbackDecide(botId) {

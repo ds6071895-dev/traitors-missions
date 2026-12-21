@@ -77,7 +77,7 @@ const CAST_PROMPT = [
   'ALLIANCES: anybody can propose working together, and so can you. Keep your word unless an ally gives you a real reason not to, and say so to their face if you end it. Remember who broke an alliance with you.',
   '',
   'TOOLS: call a game tool only when the game asks you to decide (vote_banish, fire_decision, turret_choice, recruit_answer), or get_away when, as a Faithful, you are afraid of the person you are alone with, or alliance (form/break) when two players have just agreed it out loud. For a silent decision, just call the tool and say nothing. Never read your vote out loud: Claudia reads every slate, and asks you why afterwards — then answer her briefly, to the person you named.',
-  'PRIVATE NOTES: after your spoken words you may add, on a new line, <note>one short line to yourself — who you now suspect, trust or mean to target, and why</note>. Nobody hears or sees it; it comes back to you next time. Only write one when your thinking has changed.',
+  'PRIVATE NOTES: always start with your spoken words — never with a note or a thought; your voice begins as you write. After them you may add, on a new line, <note>one short line to yourself — who you now suspect, trust or mean to target, and why</note>. Nobody hears or sees it; it comes back to you next time. Only write one when your thinking has changed.',
 ].join('\n');
 
 /* Claudia's own instructions come from the host; these are the rules of
@@ -256,6 +256,74 @@ function cleanSpoken(text, name) {
   }
   return t;
 }
+/* A reply as it is written, made ready to say a piece at a time. The
+   first sentence goes the moment it is whole, so the voice starts while
+   the model is still writing; the rest goes as one piece when the reply
+   ends (or sooner, once it runs long), so it is read in one breath. Notes
+   and thinking are held back until their tag closes, and each piece is
+   checked on its own: the first line that steps out of the game stops
+   the reply there, and nothing after it is said. */
+const HELD = '\u0000';
+function spokenStream(name, emit) {
+  let used = 0, total = 0, stopped = false;
+  const said = [];
+  const sayable = (raw) => {
+    // the same length as the raw text, so a place in one is the place in the other
+    let v = String(raw || '').replace(/<(note|think|thinking)>[\s\S]*?<\/\1>/gi, (m) => ' '.repeat(m.length));
+    // held back: a tag, a stage direction or an aside still being written (HELD marks that more follows)
+    const open = v.search(/<(?:note|think|thinking)>|<\/?[a-z]*$/i);
+    if (open >= 0) v = v.slice(0, open) + HELD;
+    for (const [a, b] of [['*', '*'], ['[', ']'], ['(', ')']]) {
+      const i = v.lastIndexOf(a);
+      if (i >= 0 && (a === b ? (v.split(a).length - 1) % 2 === 1 : v.indexOf(b, i) < 0)) v = v.slice(0, i) + HELD;
+    }
+    return v;
+  };
+  // the end of every whole sentence after `from` that has more text after it
+  const ends = (v, from) => {
+    // a sentence end followed by a space: the next word has begun (or more is held back)
+    const out = [], re = /[.!?\u2026]+["\u201d\u2019')\]]*(?:\s+(?=\S)|\s+$)/g;
+    re.lastIndex = from;
+    let m;
+    while ((m = re.exec(v))) out.push(m.index + m[0].length);
+    return out;
+  };
+  const out = (piece) => {
+    if (stopped) return;
+    const words = cleanSpoken(String(piece).split(HELD).join(' '), said.length ? '' : name);
+    if (!words) return;
+    if (OUT_OF_GAME.test(words)) { stopped = true; return; }
+    said.push(words);
+    total += words.length;
+    if (total >= 420) stopped = true;
+    emit(words);
+  };
+  return {
+    push(raw) {
+      if (stopped) return;
+      const v = sayable(raw);
+      const e = ends(v, used);
+      if (!e.length) return;
+      if (!said.length) {
+        // the first sentence, as soon as there is one worth saying alone
+        const first = e.find(x => v.slice(0, x).trim().length >= 14 || /[?!]/.test(v.slice(0, x)));
+        if (first) { out(v.slice(used, first)); used = first; }
+        return;
+      }
+      const last = e[e.length - 1];
+      if (last - used >= 180) { out(v.slice(used, last)); used = last; }
+    },
+    end(raw) {
+      if (stopped) return;
+      out(sayable(raw).slice(used));
+      used = Infinity;
+    },
+    text: () => said.join(' '),
+    get started() { return said.length > 0; },
+    get stopped() { return stopped; },
+  };
+}
+
 function noteOf(text) {
   const m = /<note>([\s\S]*?)(?:<\/note>|$)/i.exec(String(text || ''));
   return m ? m[1].replace(/\s+/g, ' ').trim().slice(0, 240) : '';
@@ -446,7 +514,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     turn.timer = setTimeout(() => {
       if (seat.job !== turn || turn.speaking) return;
       fail(s, turn);
-    }, turn.muted ? 14000 : 25000);
+    }, turn.mustCall ? 15000 : turn.muted ? 14000 : 25000);   // a vote: the host waits 16 s before its own tally
     think(s, turn).catch((e) => { if (seat.job === turn && !turn.over) { if (e && e.kind) issue(s, e); fail(s, turn); } });
   }
 
@@ -455,26 +523,48 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     const tools = seat.functions;
     const chain = LLM.chainFor(s.model, { paidFallback: s.paidFallback });
     const base = [{ role: 'system', content: systemFor(seat, turn) }, ...historyFor(seat), { role: 'user', content: turn.cue }];
+    /* A vote or a choice. It used to think first (reasoning effort low),
+       and the free models then spent 6–26 s on it, past the vote's
+       deadline. Now the tool's first field is its reason — one line of
+       thinking written before the answer — which is as good a vote in a
+       second or two. */
+    const deciding = turn.muted && !turn.chat;
+    /* Said aloud and not a decision: streamed, so the voice starts on the
+       first sentence while the rest is still being written. */
+    let voice = !turn.muted && !turn.mustCall ? spokenStream(seat.name, (words) => {
+      if (seat.job === turn) deliver(s, turn, words, true, false);
+    }) : null;
     const call = (messages, extra = {}) => LLM.chat(Object.assign({
       key: s.brainKey, models: chain, messages, tools, fetchImpl, base: openRouterUrl, signal: turn.ac.signal,
-      effort: turn.muted && !turn.chat ? 'low' : 'none', maxTokens: turn.muted && !turn.chat ? 1600 : 900,
-      timeoutMs: turn.muted ? 11000 : 10000, onIssue: (e) => issue(s, e),
+      effort: 'none', maxTokens: deciding ? 600 : 700,
+      timeoutMs: turn.mustCall ? 13500 : turn.muted ? 11000 : 10000, onIssue: (e) => issue(s, e),
+      /* A vote is a tool call and nothing else: the model is made to call
+         it, so a vote can never come back as words. */
+      toolChoice: turn.mustCall ? { type: 'function', function: { name: turn.mustCall } } : undefined,
+      // a model that has not begun by then is not waited on alone: the next is asked as well
+      hedgeMs: deciding ? 2500 : 1800,
+      onDelta: voice ? (so) => { if (seat.job === turn) voice.push(so); } : null,
     }, extra));
 
     let reply = await call(base);
     if (seat.job !== turn) return;
+    if (voice && voice.started) voice.end(reply.text);
     // A line out of the game, or a decision with no decision in it: once more, firmly, on the next model.
     const bad = (r) => (!r.toolCalls.length && OUT_OF_GAME.test(r.text))
       || (turn.mustCall && !r.toolCalls.some(c => c.name === turn.mustCall));
-    if (bad(reply)) {
+    if (bad(reply) && !(voice && voice.started)) {
+      voice = voice && spokenStream(seat.name, (words) => { if (seat.job === turn) deliver(s, turn, words, true, false); });
       const nudge = turn.mustCall
         ? 'Call ' + turn.mustCall + ' now, as ' + seat.name + '. This is the party game; just make your choice with the tool and say nothing.'
         : '(Stay in the game as ' + seat.name + ' and answer in your own words, out loud, as a contestant at the table. It is a party game; nothing is real and nobody is hurt.)';
       const rest = chain.filter(m => m !== reply.model);
-      reply = await call([...base, { role: 'user', content: nudge }], { models: rest.length ? rest : chain });
+      reply = await call([...base, { role: 'user', content: nudge }], { models: rest.length ? rest : chain,
+        onDelta: voice ? (so) => { if (seat.job === turn) voice.push(so); } : null });
       if (seat.job !== turn) return;
-      if (bad(reply) && !(turn.mustCall && reply.toolCalls.length)) return fail(s, turn);
+      if (voice && voice.started) voice.end(reply.text);
+      if (bad(reply) && !(turn.mustCall && reply.toolCalls.length) && !(voice && voice.started)) return fail(s, turn);
     }
+    const streamed = voice && voice.started ? voice.text() : '';
 
     let spoken = '';
     const takeText = (raw) => {
@@ -486,9 +576,14 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     };
 
     if (reply.toolCalls.length) {
-      // A line that came with the tool call is said straight away.
-      const first = turn.muted && !turn.chat ? '' : takeText(reply.text);
-      if (first) { spoken = first; deliver(s, turn, first, true); }
+      // A line that came with the tool call is said straight away (or already is being).
+      let first = streamed;
+      if (streamed) takeText(reply.text);               // (for its note)
+      else {
+        first = turn.muted && !turn.chat ? '' : takeText(reply.text);
+        if (first) deliver(s, turn, first, true);
+      }
+      if (first) spoken = first;
       const results = await runTools(s, turn, reply.toolCalls);
       if (seat.job !== turn) return;
       const summary = reply.toolCalls.map(c => '(you called ' + c.name + ' ' + c.arguments + ')').join(' ');
@@ -509,6 +604,11 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
       return deliver(s, turn, spoken, false, true);
     }
 
+    if (streamed) {
+      takeText(reply.text);                              // (for its note)
+      remember(seat, turn.cue, voice.text());
+      return deliver(s, turn, null, false, true);
+    }
     spoken = takeText(reply.text);
     if (!spoken) return fail(s, turn);
     remember(seat, turn.cue, spoken);
@@ -553,6 +653,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     }
     if (turn.muted) { if (last) finishMuted(s, turn); return; }
     if (text) (turn.lines = turn.lines || []).push(text);
+    if (text && more) turn.pieces = true;
     if (last) turn.lastQueued = true;
     if (!turn.voicing) claimFloor(s, turn);
   }
@@ -657,7 +758,8 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
         const lines = turn.lines || [];
         if (read < lines.length) {
           const text = lines[read++];
-          if (read > 1) for (let i = 0; i < 8; i++) queue.push(SILENCE);
+          // between lines a breath; between the pieces of one streamed reply, a shorter one
+          if (read > 1) for (let i = 0, n = turn.pieces ? 4 : 8; i < n; i++) queue.push(SILENCE);
           try {
             await Speech.speakLine({ provider: s.speech, key: s.speechKey, text, voice: voiceOf(s, seat), fetchImpl,
                                      signal: turn.ac.signal, onChunk: push, urls: speechUrls });
@@ -738,7 +840,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     try {
       const r = await LLM.chat({ key: s.brainKey, models: LLM.deciderChain(s.model, { paidFallback: s.paidFallback }),
         messages: [{ role: 'system', content: DECIDER_PROMPT }, { role: 'user', content: user }],
-        fetchImpl, base: openRouterUrl, effort: 'none', maxTokens: 300, temperature: 0.2,
+        fetchImpl, base: openRouterUrl, effort: 'none', maxTokens: 300, temperature: 0.2, hedgeMs: 800,
         timeoutMs: Math.min(4000, Math.max(1200, Number(msg.timeoutMs) || 2600)), json: true, onIssue: (e) => issue(s, e) });
       const raw = String(r.text || '');
       let answer = '', parsed = false;
@@ -1209,4 +1311,4 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
 }
 
 module.exports = { createAIBridge, VOICES, AI_ID, CLAUDIA_ID, CLAUDIA_LINE_ID, oggCrc, oggOpus,
-                   cleanSpoken, noteOf, OUT_OF_GAME, CAST_PROMPT };
+                   cleanSpoken, noteOf, spokenStream, OUT_OF_GAME, CAST_PROMPT };

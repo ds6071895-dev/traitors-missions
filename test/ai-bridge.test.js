@@ -12,7 +12,7 @@
 const http = require('node:http');
 const { WebSocketServer, WebSocket } = require('ws');
 const { createServer } = require('../server');
-const { CLAUDIA_ID, CLAUDIA_LINE_ID, cleanSpoken, OUT_OF_GAME } = require('../server/ai-bridge');
+const { CLAUDIA_ID, CLAUDIA_LINE_ID, cleanSpoken, OUT_OF_GAME, spokenStream } = require('../server/ai-bridge');
 const LLM = require('../server/llm');
 const H = require('./harness');
 const { atest, test, eq, ok, report } = H;
@@ -53,9 +53,33 @@ function fakes() {
         seen.chats.push(b);
         const users = b.messages.filter(m => m.role === 'user');
         const last = users[users.length - 1].content;
-        const reply = (content, tools) => json(res, 200, { model: b.model, choices: [{ message: { role: 'assistant', content,
-          ...(tools ? { tool_calls: tools.map((t, n) => ({ id: 'call-' + seen.chats.length + '-' + n, type: 'function',
-            function: { name: t[0], arguments: JSON.stringify(t[1]) } })) } : {}) } }] });
+        const callId = (n) => 'call-' + seen.chats.length + '-' + n;
+        // asked to stream: server-sent events, each sentence in two halves, a pause after the first if `gap`
+        const reply = async (content, tools, gap = 0) => {
+          if (!b.stream) return json(res, 200, { model: b.model, choices: [{ message: { role: 'assistant', content,
+            ...(tools ? { tool_calls: tools.map((t, n) => ({ id: callId(n), type: 'function',
+              function: { name: t[0], arguments: JSON.stringify(t[1]) } })) } : {}) } }] });
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          const send = (o) => { if (!res.destroyed && !res.writableEnded) res.write('data: ' + JSON.stringify(Object.assign({ model: b.model }, o)) + '\n\n'); };
+          res.write(': OPENROUTER PROCESSING\n\n');
+          const parts = content ? (content.match(/[^.!?]+[.!?]*\s*/g) || [content]) : [];
+          for (let n = 0; n < parts.length; n++) {
+            const p = parts[n], h = Math.ceil(p.length / 2);
+            send({ choices: [{ delta: { content: p.slice(0, h) } }] });
+            send({ choices: [{ delta: { content: p.slice(h) } }] });
+            if (gap && n === 0) { seen.paused = Date.now(); await delay(gap); }
+          }
+          (tools || []).forEach((tl, n) => {
+            const args = JSON.stringify(tl[1]);
+            send({ choices: [{ delta: { tool_calls: [{ index: n, id: callId(n), type: 'function', function: { name: tl[0], arguments: args.slice(0, 3) } }] } }] });
+            send({ choices: [{ delta: { tool_calls: [{ index: n, function: { arguments: args.slice(3) } }] } }] });
+          });
+          send({ choices: [{ delta: {}, finish_reason: 'stop' }] });
+          if (!res.destroyed && !res.writableEnded) { res.write('data: [DONE]\n\n'); res.end(); }
+          seen.streamEnded = Date.now();
+        };
+        if (/HANG/.test(last) && b.model === 'anthropic/claude-haiku-5.5') { await delay(4000); if (res.destroyed) return; }
+        if (/STREAM/.test(last)) return reply('Honestly, I saw Bo in the kitchen. And I think he was carrying something small and folded, which worries me.', null, 700);
         if (/judge turn-taking/.test(b.messages[0].content)) return reply(/chit-chat/.test(last) ? '{"answer":"nobody"}' : '{"answer": "Fergus"}');
         if (b.messages.some(m => m.role === 'tool')) return reply('Nobody tonight, then.');
         if (/ALWAYS-REFUSE/.test(JSON.stringify(b.messages))) return reply(REFUSAL);
@@ -139,6 +163,24 @@ test('a written line is cleaned into words a voice can say', () => {
   eq(cleanSpoken('Right. <note>Bo is lying</note>', 'Isla'), 'Right.');
   eq(cleanSpoken('<think>plan: blame Bo</think>It was Bo.', 'Isla'), 'It was Bo.');
   ok(cleanSpoken('word '.repeat(200), 'Isla').length <= 421, 'a ramble is cut short');
+});
+
+test('a reply being written is said a sentence at a time, notes and all held back', () => {
+  const said = [];
+  const v = spokenStream('Fergus', (w) => said.push(w));
+  const full = 'Fergus: Honestly, I was only in the kitchen for tea. <note>Ana is onto me</note> And Bo was there too, you know. Ask him.';
+  for (let n = 1; n <= full.length; n++) v.push(full.slice(0, n));
+  eq(said, ['Honestly, I was only in the kitchen for tea.'], 'the first sentence goes as soon as it is whole');
+  v.end(full);
+  eq(said, ['Honestly, I was only in the kitchen for tea.', 'And Bo was there too, you know. Ask him.'], 'the rest at the end, the note never');
+  const cut = [], w = spokenStream('Isla', (x) => cut.push(x));
+  const bad = 'I saw him hand her something. As an AI, I cannot play this game. Anyway.';
+  for (let n = 1; n <= bad.length; n++) w.push(bad.slice(0, n));
+  w.end(bad);
+  eq(cut, ['I saw him hand her something.'], 'a line out of the game stops it there');
+  const q = [], x = spokenStream('Bo', (y) => q.push(y));
+  x.push('Me? *leans back. Thinks.');
+  eq(q, ['Me?'], 'a short question can go alone, and a stage direction still open is held');
 });
 
 test('lines that step out of the game are recognised', () => {
@@ -280,7 +322,8 @@ test('thinking is off where a model allows it, and as little as it allows where 
       await until(() => ops('tool', f).length === 1);
       const call = ops('tool', f)[0].calls[0];
       eq([call.name, JSON.parse(call.arguments).name], ['vote_banish', 'Bo']);
-      ok(fx.seen.chats.at(-1).reasoning && fx.seen.chats.at(-1).reasoning.effort === 'low', 'a decision may think a little');
+      eq(fx.seen.chats.at(-1).tool_choice, { type: 'function', function: { name: 'vote_banish' } }, 'the vote is made to be a tool call');
+      ok(fx.seen.chats.at(-1).reasoning && fx.seen.chats.at(-1).reasoning.effort === 'none', 'and it is quick: its reason is a field of the vote, not minutes of thinking');
       A.Party.ai({ op: 'tool', id: f, callId: call.callId, name: call.name, content: '{"ok":true}' });
       await until(() => ops('done', f).length === done + 1);
       eq(ops('done', f).at(-1).audio, false);
@@ -349,6 +392,35 @@ test('thinking is off where a model allows it, and as little as it allows where 
       eq(ops('decided').find(m => m.reqId === 'q2').id, null);
       const judge = fx.seen.chats.filter(c => /judge turn-taking/.test(c.messages[0].content)).at(-1);
       ok(!/claude-haiku/.test(judge.model), 'a small quick model judges: ' + judge.model);
+    });
+
+    await atest('a reply is voiced from its first sentence while the rest is still being written', async () => {
+      await until(() => !app.ai.rooms.get(A.Party.code).seats.get(f).job, 6000);
+      const texts = ops('text', f).length, sp = fx.seen.speech.length, mark = fromHost.length;
+      A.Party.ai({ op: 'ask', id: f, text: 'STREAM what did you see?' });
+      await until(() => fx.seen.speech.slice(sp).some(x => x.text === 'Honestly, I saw Bo in the kitchen.'), 6000);
+      ok(!fx.seen.streamEnded || fx.seen.streamEnded < fx.seen.paused || Date.now() < fx.seen.paused + 700,
+        'the voice was asked for the first sentence before the model finished writing');
+      // (the done of the turn before can still be on its way: wait for the one after these words)
+      await until(() => { const after = fromHost.slice(mark), n = after.findIndex(m => m.op === 'text' && m.id === f && /folded/.test(m.text));
+                          return n >= 0 && after.slice(n).some(m => m.op === 'done' && m.id === f); }, 8000);
+      eq(ops('text', f).slice(texts).map(m => m.text), ['Honestly, I saw Bo in the kitchen.',
+        'And I think he was carrying something small and folded, which worries me.'], 'two pieces, in order');
+      eq(ops('done', f).at(-1).audio, true);
+      await until(() => !app.ai.rooms.get(A.Party.code).seats.get(f).job, 6000);
+      A.Party.ai({ op: 'ask', id: f, text: 'And then?' });
+      await until(() => fx.seen.chats.at(-1).messages.some(m => m.role === 'assistant' && /^Honestly, I saw Bo in the kitchen\. And I think/.test(m.content || '')), 6000);
+      ok(true, 'and it remembers the whole reply as one');
+    });
+
+    await atest('a model that hangs is not waited on alone: the next is asked as well', async () => {
+      await until(() => !app.ai.rooms.get(A.Party.code).seats.get(f).job, 6000);
+      const before = fx.seen.chats.length, texts = ops('text', f).length, t0 = Date.now();
+      A.Party.ai({ op: 'ask', id: f, text: 'HANG on, who is it?' });
+      await until(() => ops('text', f).length > texts, 6000);
+      const took = Date.now() - t0;
+      ok(took < 3200, 'answered in ' + took + ' ms, not after the four-second hang');
+      eq(fx.seen.chats.slice(before).map(c => c.model).slice(0, 2), ['anthropic/claude-haiku-5.5', 'openai/gpt-6-luna']);
     });
 
     await atest('each person is heard by AssemblyAI, and the host is told who said it', async () => {

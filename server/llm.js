@@ -28,9 +28,12 @@ const MODELS_TTL_MS = 60 * 60 * 1000;
    (price, speed, the Artificial Analysis intelligence index where it has
    one, tool support). Anything OpenRouter no longer lists is hidden. */
 /* Free models, as they behaved live on 2026-12-21 with thinking off: the
-   Nemotrons and OpenRouter's own free router answered in about a second;
-   Gemma and GLM were often busy upstream (429); Nemotron 3 Ultra's
-   provider was missing (404). Every pick falls back through the others. */
+   Nemotrons answered in about a second (Super played best: right votes,
+   reasons a person would give; Lightning is quickest, as the judge);
+   OpenRouter's own free router sometimes handed a request to a model
+   that took a minute; Gemma and GLM were often busy upstream (429);
+   Nemotron 3 Ultra's provider was missing (404). Every pick falls back
+   through the others. */
 const CATALOG = {
   paid: [
     { id: 'anthropic/claude-haiku-5.5', label: 'Claude Haiku 5.5', note: 'Recommended — quick, sharp, stays in character' },
@@ -40,10 +43,11 @@ const CATALOG = {
     { id: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5', note: 'Cleverest, slower, about 20× the price' },
   ],
   free: [
-    { id: FREE_ROUTER_ID, label: 'Best free model available', note: 'OpenRouter picks a free model that is up right now — recommended free' },
-    { id: 'nvidia/nemotron-3.5-lightning:free', label: 'Nemotron 3.5 Lightning', note: 'Fastest free' },
-    { id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B', note: 'Good, but often busy' },
+    { id: 'nvidia/nemotron-3.5-super-vl:free', label: 'Nemotron 3.5 Super', note: 'Recommended free — the sharpest free player, about a second or two' },
+    { id: 'nvidia/nemotron-3.5-lightning:free', label: 'Nemotron 3.5 Lightning', note: 'Fastest free, a simpler player' },
     { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', label: 'Nemotron 3 Nano Omni', note: 'Quick' },
+    { id: FREE_ROUTER_ID, label: 'OpenRouter\'s free router', note: 'Whatever free model is up — sometimes very slow' },
+    { id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B', note: 'Good, but often busy' },
     { id: 'z-ai/glm-5.3:free', label: 'GLM 5.3', note: 'Clever, but thinks first: slow, often busy' },
   ],
 };
@@ -53,7 +57,7 @@ const DEFAULT_FREE = CATALOG.free[0].id;
 /* The quick judge of who answers: small, fast, no thinking. */
 const DECIDERS = {
   paid: ['openai/gpt-6-luna', 'deepseek/deepseek-v4.1-flash', 'anthropic/claude-haiku-5.5'],
-  free: ['nvidia/nemotron-3.5-lightning:free', FREE_ROUTER_ID, 'google/gemma-4-26b-a4b-it:free'],
+  free: ['nvidia/nemotron-3.5-lightning:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-super-vl:free', FREE_ROUTER_ID],
 };
 const FREE_ROUTER = FREE_ROUTER_ID;
 
@@ -192,32 +196,57 @@ function blocked(key, model) {
   return f.paidUntil > t;
 }
 function coolModel(model, ms) { modelCool.set(model, Date.now() + ms); }
+// blocked for the key itself (the day's free allowance, the free per-minute limit, no credit) — not just resting
+function keyBlocked(key, model) {
+  const f = freeState(key), t = Date.now();
+  if (isFree(model)) return f.spentDay === utcDay() || f.freeUntil > t;
+  return f.paidUntil > t;
+}
 
 /* Ask for one reply. `models` in order; every model gets a share of the
    time left, and the last one gets all of it. Resolves with
-   { text, toolCalls, message, model } or rejects with the last LLMError. */
+   { text, toolCalls, message, model } or rejects with the last LLMError.
+
+   Two things make it quick:
+   - `hedgeMs`: a model that has not begun to answer by then is not
+     waited on alone — the next model is asked as well, and whichever
+     begins first is kept (the other is dropped). A free model that hangs
+     for ten seconds now costs a second, not the turn.
+   - `onDelta(textSoFar)`: the reply is streamed, and the words are handed
+     over as they are written, so a voice can start on the first sentence
+     while the rest is still coming. */
 async function chat({ key, models, messages, tools, toolChoice, maxTokens = 900, temperature = 0.85,
                       effort = 'none', timeoutMs = 10000, signal, fetchImpl, base = OPENROUTER_URL,
-                      onIssue = () => {}, referer, json = false }) {
+                      onIssue = () => {}, referer, json = false, hedgeMs = 0, onDelta = null }) {
   if (!key) throw new LLMError('No OpenRouter key.', 'auth', 0);
+  if (signal && signal.aborted) throw new LLMError('Cancelled.', 'abort', 0);
   const live = await liveModels(fetchImpl, base);
   const deadline = Date.now() + timeoutMs;
-  let last = null;
   const list = models.filter((m, i) => models.indexOf(m) === i);
-  for (let i = 0; i < list.length; i++) {
-    const model = list[i];
-    if (signal && signal.aborted) throw new LLMError('Cancelled.', 'abort', 0);
-    const left = deadline - Date.now();
-    if (left < 700) break;
-    const info = live && live.get(model);
-    if (live && model !== FREE_ROUTER && !info) continue;           // gone from OpenRouter
-    if (tools && tools.length && info && !usesTools(info)) continue;
-    if (blocked(key, model)) { last = last || new LLMError(isFree(model) ? 'The free models are unavailable right now.' : 'Paid models are unavailable on this key.', 'rate', 429); continue; }
-    const share = i === list.length - 1 ? left : Math.max(2500, Math.round(left * 0.6));
-    const ac = new AbortController();
-    const kill = () => ac.abort();
-    if (signal) signal.addEventListener('abort', kill, { once: true });
-    const timer = setTimeout(kill, Math.min(left, share));
+  let qi = 0, last = null;
+
+  /* The next model worth asking, or null. One resting after being busy
+     is skipped while there are others — and tried after all, rather than
+     nothing, when there are not. */
+  const resting = [];
+  const nextModel = () => {
+    while (qi < list.length) {
+      const model = list[qi++];
+      const info = live && live.get(model);
+      if (live && model !== FREE_ROUTER && !info) continue;           // gone from OpenRouter
+      if (tools && tools.length && info && !usesTools(info)) continue;
+      if (blocked(key, model)) {
+        last = last || new LLMError(isFree(model) ? 'The free models are unavailable right now.' : 'Paid models are unavailable on this key.', 'rate', 429);
+        if ((modelCool.get(model) || 0) > Date.now() && !keyBlocked(key, model)) resting.push({ model, info });
+        continue;
+      }
+      return { model, info, lastOne: qi >= list.length && !resting.length };
+    }
+    const r = resting.shift();
+    return r ? { model: r.model, info: r.info, lastOne: !resting.length } : null;
+  };
+
+  const bodyFor = (model, info) => {
     const body = { model, messages, max_tokens: maxTokens };
     const reasoning = reasoningFor(info, effort);
     if (reasoning) body.reasoning = reasoning;
@@ -226,58 +255,179 @@ async function chat({ key, models, messages, tools, toolChoice, maxTokens = 900,
     if (tools && tools.length) {
       body.tools = tools.map(f => ({ type: 'function', function: f }));
       body.tool_choice = toolChoice || 'auto';
+      // Claude cannot be made to call a tool while it thinks: it is asked, and the vote's cue says to
+      if (thinking && /^anthropic\//.test(model) && typeof body.tool_choice === 'object') body.tool_choice = 'auto';
     }
     if (json && info && (info.supported_parameters || []).includes('response_format')) body.response_format = { type: 'json_object' };
     body.provider = { sort: 'latency', allow_fallbacks: true };
-    try {
+    if (onDelta) body.stream = true;
+    return body;
+  };
+
+  const failed = (model, status, j) => {
+    const e = classify(status, j);
+    const f = freeState(key);
+    if (e.kind === 'daily') { f.spentDay = utcDay(); onIssue(e); }
+    else if (e.kind === 'rate' && isFree(model)) f.freeUntil = Date.now() + 20000;
+    else if (e.kind === 'credit') { f.paidUntil = Date.now() + 5 * 60000; onIssue(e); }
+    else if (e.kind === 'busy') coolModel(model, 45000);
+    else if (e.kind === 'missing') coolModel(model, 10 * 60000);
+    else if (e.kind === 'auth') onIssue(e);
+    return e;
+  };
+
+  /* One request to one model. `begun()` is called on its first word (or
+     its whole answer, unstreamed); `got` is what it has said so far. */
+  function attempt(pick, ms, begun) {
+    const { model, info } = pick;
+    const ac = new AbortController();
+    const a = { model, ac, got: { text: '', calls: [] }, started: false, timer: null };
+    a.timer = setTimeout(() => ac.abort(), ms);
+    a.promise = (async () => {
       const res = await fetchImpl(base + '/chat/completions', {
         method: 'POST', signal: ac.signal,
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json',
                    'X-Title': 'The Traitors (game)', ...(referer ? { 'HTTP-Referer': referer } : {}) },
-        body: JSON.stringify(body),
+        body: JSON.stringify(bodyFor(model, info)),
       });
-      let j = null;
-      try { j = await res.json(); } catch (e) { j = null; }
-      if (!res.ok || (j && j.error && !j.choices)) {
-        last = classify(res.status === 200 ? 502 : res.status, j);
-        const f = freeState(key);
-        if (last.kind === 'daily') { f.spentDay = utcDay(); onIssue(last); }
-        else if (last.kind === 'rate' && isFree(model)) f.freeUntil = Date.now() + 20000;
-        else if (last.kind === 'credit') { f.paidUntil = Date.now() + 5 * 60000; onIssue(last); }
-        else if (last.kind === 'busy') coolModel(model, 45000);
-        else if (last.kind === 'missing') coolModel(model, 10 * 60000);
-        else if (last.kind === 'auth') onIssue(last);
-        if (last.kind === 'auth') throw last;
-        continue;
+      const type = String((res.headers && typeof res.headers.get === 'function' && res.headers.get('content-type')) || '');
+      let j = null, message = null, servedBy = model;
+      if (res.ok && onDelta && /event-stream/.test(type) && res.body && typeof res.body.getReader === 'function') {
+        // Server-sent events: content and tool calls a piece at a time.
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '', calls = [];
+        const take = (data) => {
+          if (data === '[DONE]') return;
+          let c = null;
+          try { c = JSON.parse(data); } catch (e) { return; }
+          if (c.error && !c.choices) throw failed(model, 502, c);
+          if (c.model) servedBy = c.model;
+          const ch = c.choices && c.choices[0];
+          if (!ch) return;
+          if (ch.error) throw classify(502, { error: ch.error });
+          const d = ch.delta || {};
+          let grew = false;
+          if (typeof d.content === 'string' && d.content) { a.got.text += d.content; grew = true; }
+          for (const tc of d.tool_calls || []) {
+            const n = Number.isInteger(tc.index) ? tc.index : calls.length;
+            const slot = calls[n] = calls[n] || { id: '', name: '', arguments: '' };
+            if (tc.id) slot.id = tc.id;
+            if (tc.function && tc.function.name) slot.name += tc.function.name;
+            if (tc.function && typeof tc.function.arguments === 'string') slot.arguments += tc.function.arguments;
+            grew = true;
+          }
+          a.got.calls = calls;
+          if (grew) {
+            if (!a.started) { a.started = true; begun(a); }
+            if (a.won && a.got.text) onDelta(a.got.text);
+          }
+        };
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (line.startsWith('data:')) take(line.slice(5).trim());
+          }
+        }
+        if (buf.trim().startsWith('data:')) take(buf.trim().slice(5).trim());
+        message = { content: a.got.text, tool_calls: calls.filter(Boolean).map(c => ({ id: c.id, function: { name: c.name, arguments: c.arguments } })) };
+      } else {
+        try { j = await res.json(); } catch (e) { j = null; }
+        if (!res.ok || (j && j.error && !j.choices)) throw failed(model, res.status === 200 ? 502 : res.status, j);
+        const choice = j && j.choices && j.choices[0];
+        if (choice && choice.error) throw classify(502, { error: choice.error });
+        message = (choice && choice.message) || {};
+        if (j && j.model) servedBy = j.model;
       }
-      const choice = j && j.choices && j.choices[0];
-      if (choice && choice.error) { last = classify(502, { error: choice.error }); continue; }
-      const message = (choice && choice.message) || {};
       const text = typeof message.content === 'string' ? message.content
         : Array.isArray(message.content) ? message.content.map(p => (p && p.text) || '').join('') : '';
       const toolCalls = (message.tool_calls || []).slice(0, 4).map((c, n) => ({
         id: String((c && c.id) || ('call_' + Date.now().toString(36) + n)).slice(0, 80),
         name: String((c && c.function && c.function.name) || '').slice(0, 64),
-        arguments: String((c && c.function && c.function.arguments) || '{}').slice(0, 2000),
+        arguments: String((c && c.function && c.function.arguments) || '{}').slice(0, 2000) || '{}',
       })).filter(c => c.name);
-      if (!text.trim() && !toolCalls.length) {
-        last = new LLMError('The model said nothing.', 'empty', 200);
-        coolModel(model, 20000);
-        continue;
-      }
-      return { text, toolCalls, model: (j && j.model) || model,
+      if (!text.trim() && !toolCalls.length) throw new LLMError('The model said nothing.', 'empty', 200);
+      if (!a.started) { a.started = true; begun(a); }
+      return { text, toolCalls, model: servedBy,
                message: { role: 'assistant', content: text || null,
                           ...(toolCalls.length ? { tool_calls: toolCalls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) } : {}) } };
-    } catch (e) {
-      if (e instanceof LLMError && e.kind === 'auth') throw e;
-      if (signal && signal.aborted) throw new LLMError('Cancelled.', 'abort', 0);
-      last = e instanceof LLMError ? e : new LLMError(ac.signal.aborted ? 'The model was too slow.' : String(e && e.message || e), ac.signal.aborted ? 'slow' : 'down', 0);
-    } finally {
-      clearTimeout(timer);
-      if (signal) signal.removeEventListener('abort', kill);
-    }
+    })();
+    return a;
   }
-  throw last || new LLMError('No model answered in time.', 'slow', 0);
+
+  return new Promise((resolve, reject) => {
+    const running = new Set();
+    let winner = null, over = false, hedge = null;
+    const end = (err, val) => {
+      if (over) return;
+      over = true;
+      clearTimeout(hedge);
+      clearTimeout(stopAll);
+      for (const a of running) { clearTimeout(a.timer); if (a !== winner || err) a.ac.abort(); }
+      if (signal) signal.removeEventListener('abort', cancelled);
+      if (err) reject(err); else resolve(val);
+    };
+    const cancelled = () => end(new LLMError('Cancelled.', 'abort', 0));
+    if (signal) signal.addEventListener('abort', cancelled, { once: true });
+    // the whole call's deadline: whoever is still going is stopped
+    const stopAll = setTimeout(() => { for (const a of running) a.ac.abort(); }, Math.max(0, deadline - Date.now()));
+
+    const begun = (a) => {
+      if (winner || over) return;
+      winner = a;
+      a.won = true;
+      clearTimeout(hedge);
+      clearTimeout(a.timer);                    // it has begun: only the deadline can stop it now
+      for (const o of running) if (o !== a) o.ac.abort();
+      if (onDelta && a.got.text) onDelta(a.got.text);
+    };
+    const armHedge = () => {
+      clearTimeout(hedge);
+      if (hedgeMs > 0) hedge = setTimeout(() => { if (!over && !winner && running.size < 2) launch(); }, hedgeMs);
+    };
+    function launch() {
+      if (over) return false;
+      const left = deadline - Date.now();
+      if (left < 700) return false;
+      const pick = nextModel();
+      if (!pick) return false;
+      const share = pick.lastOne ? left : Math.max(2500, Math.round(left * 0.6));
+      const a = attempt(pick, Math.min(left, share), begun);
+      running.add(a);
+      a.promise.then((val) => {
+        running.delete(a);
+        clearTimeout(a.timer);
+        if (over) return;
+        if (!winner) { winner = a; a.won = true; }
+        if (winner === a) end(null, val);
+      }, (err) => {
+        running.delete(a);
+        clearTimeout(a.timer);
+        if (over) return;
+        if (err instanceof LLMError && err.kind === 'auth') return end(err);
+        const e = err instanceof LLMError ? err
+          : new LLMError(a.ac.signal.aborted ? 'The model was too slow.' : String(err && err.message || err), a.ac.signal.aborted ? 'slow' : 'down', 0);
+        // an abort we caused because another model won says nothing about this one
+        if (!(winner && winner !== a)) last = (last && e.kind === 'slow' && last.kind !== 'slow') ? last : e;
+        if (winner === a) {
+          // it had begun and then broke off: what it said stands
+          if (a.got.text.trim()) return end(null, { text: a.got.text, toolCalls: [], model: a.model, message: { role: 'assistant', content: a.got.text } });
+          winner = null;
+        }
+        if (winner) return;
+        if (!running.size) { if (!launch()) end(last || new LLMError('No model answered in time.', 'slow', 0)); }
+        else armHedge();
+      });
+      armHedge();
+      return true;
+    }
+    if (!launch()) end(last || new LLMError('No model answered in time.', 'slow', 0));
+  });
 }
 
 /* What OpenRouter says about a key: whether it works, and whether the

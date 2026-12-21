@@ -83,7 +83,8 @@ In the lobby:
 2. **Sign in to OpenRouter** (or paste an OpenRouter key) — every AI contestant thinks
    with its own model there.
 3. Pick the **model**: paid ones (Claude Haiku 5.5 is the default) cost a few pence a
-   night; free ones cost nothing but have strict limits — see below.
+   night; free ones cost nothing but have strict limits — see below. Nemotron 3.5 Super is
+   the recommended free one: it played and voted best in live tests.
 4. Fill the empty chairs and optionally enable **AI Claudia**.
 
 A Deepgram key still works for the ears and voices instead of AssemblyAI. The server can
@@ -91,7 +92,7 @@ also read `ASSEMBLYAI_API_KEY`, `OPENROUTER_API_KEY` and `DEEPGRAM_API_KEY`.
 
 **Free OpenRouter models** share one allowance per OpenRouter account: 20 requests a
 minute and **50 a day** — 1,000 a day once the account has ever bought $10 of credit. A
-game uses roughly 150–300 requests, so on 50 a day the AIs fall silent in the first round
+game uses roughly 200–400 requests, so on 50 a day the AIs fall silent in the first round
 table. The lobby shows what is left today, warns when it runs out, and can fall back to a
 cheap paid model if you allow it.
 
@@ -103,14 +104,28 @@ cheap paid model if you allow it.
   what was recognised or warns you when recognition fails. During the day,
   only contestants **within earshot** can reply.
 - **Taking turns.** When you finish a sentence that names nobody, a small fast
-  *judge* model reads the last few lines and decides which AI in earshot would
-  naturally answer — or nobody, when you were talking to another person. A direct
+  *judge* model on OpenRouter reads the last few lines and decides which AI in earshot
+  would naturally answer — or nobody, when you were talking to another person or it
+  needs no reply. It decides with several AIs about, with one AI alone with you, and in
+  the middle of a conversation with one; it is asked the moment the sentence ends, so its
+  answer (about half a second) is usually in by the time the short pause is over. A
+  sentence that names somebody is theirs to answer, and an order ("follow me") is the
+  order's; if the judge cannot say, the rules decide. A direct
   question gets one answer. A remark to the room can get a second voice. Only one AI
   voice has the room at a time. Speaking again cuts off side conversations. If a direct
   reply stalls, the game retries it once.
 - **Playing the game.** AI players do their jobs, deliver letters, vote and
   meet in the turret. A Traitor carrying poison looks for a moment alone with
   a target. The game validates their decisions using the same rules as yours.
+- **Votes are their own.** At the round table and the Fire of Truth, each AI's own
+  mind decides — its banish vote, and end or banish at the fire — with its whole
+  private briefing behind it. The ballot gives it the evidence to weigh (what the record
+  holds against people, its allies' plans, its partner) rather than an answer; at the
+  fire it is told how many Traitors there can be, who has gone and as what, who is left,
+  its own suspicions, and what its side needs. The vote is a tool call it must make, and
+  its first field is a line of reasoning written before the name, so it thinks and votes
+  in a second or two. Only if it does not answer in 16 seconds does the game's own tally
+  vote for it.
 - **Company by day.** Say *"Morag, follow me"* (or just *"come with me"* to whoever is
   nearest) and the AI decides for itself: if it agrees it says so and walks behind you,
   through doors and into the room, clear of the doorway so you can shut the door on the
@@ -148,8 +163,11 @@ cheap paid model if you allow it.
   AssemblyAI streaming text-to-speech. Every model pick has fallbacks: a slow, busy or
   missing model is replaced by the next. A line that steps out of the game ("is this a
   real person?", "give me the brief") is thrown away and asked again of another model;
-  if that fails too, the seat stays quiet rather than say it. Spoken replies run with
-  thinking switched off for speed; votes may think a little.
+  if that fails too, the seat stays quiet rather than say it. Replies are streamed: the
+  voice starts on the first sentence while the model is still writing the rest. A model
+  that has not begun to answer in a moment or two is not waited on alone — the next one
+  is asked as well, and whichever begins first is kept. Thinking is switched off for
+  speed everywhere; a vote's reasoning is its reason field.
 - **Cost.** A 45-minute night is roughly $0.50–1 of AssemblyAI credit (transcription per
   person plus the AIs' and Claudia's speech) and, on a paid model, about $0.20 of
   OpenRouter credit (the lobby estimates both).

@@ -2024,6 +2024,49 @@ test('a judge that cannot say falls back to the rules', () => {
   eq(W.asked.length, 1, 'somebody still answers a question');
 });
 
+test('the judge is asked the moment a sentence ends, and its answer is used once the pause is over', () => {
+  const calls = [];
+  let answer = null;
+  const decide = (q) => { calls.push(q); return { then(fn) { answer = fn; } }; };
+  const W = world({ decide, random: [0.99] });
+  W.say('p1', 'So who was up in the kitchen last night?');
+  eq(calls.length, 1, 'asked as the sentence ended, not after the pause');
+  answer({ id: 'i' });
+  eq(W.asked.length, 0, 'nobody talks before the pause is over');
+  W.step(1.5);
+  eq(W.asked.at(-1).id, 'i', 'then the one it picked answers');
+  eq(calls.length, 1, 'and it was asked only once');
+});
+
+test('more words while the judge thinks: the sentence is judged again, whole', () => {
+  const calls = [], answers = [];
+  const decide = (q) => { calls.push(q); return { then(fn) { answers.push(fn); } }; };
+  const W = world({ decide, random: [0.99] });
+  W.say('p1', 'So who was up');
+  W.say('p1', 'in the kitchen last night?');
+  eq(calls.length, 2);
+  ok(/So who was up in the kitchen/.test(calls[1].text), 'the second ask has the whole sentence: ' + calls[1].text);
+  answers[0]({ id: 'm' });        // the stale answer is ignored
+  answers[1]({ id: 's' });
+  W.step(1.5);
+  eq(W.asked.map(a => a.id), ['s']);
+});
+
+test('one AI alone with a person: the judge decides whether it answers at all', () => {
+  const J = judged({ id: null });
+  const W = world({ decide: J.decide, random: [0.99], n: 3 });
+  W.say('p1', 'Hmm, lovely morning for it.');
+  W.step(3);
+  eq(J.calls.length, 1, 'asked, with one AI about');
+  ok(/only AI who can hear/.test(J.calls[0].candidates[0].note), 'told it is the only one listening');
+  eq(W.asked.length, 0, 'and it said nobody, so nobody does');
+  const K = judged({ id: 'm' });
+  const V = world({ decide: K.decide, random: [0.99], n: 3 });
+  V.say('p1', 'So what do you make of all this?');
+  V.step(3);
+  eq(V.asked.at(-1).id, 'm', 'or that it answers');
+});
+
 test('a person named is answered without asking the judge', () => {
   const J = judged({ id: 's' });
   const W = world({ decide: J.decide, random: [0.99] });
@@ -2031,6 +2074,36 @@ test('a person named is answered without asking the judge', () => {
   W.step(2.5);
   eq(J.calls.length, 0, 'no judgement needed');
   eq(W.asked.at(-1).id, 'm');
+});
+
+section('ai — every AI makes its own vote');
+
+test('a round-table ballot asks the AI to decide for itself, with the evidence to weigh', () => {
+  const W = world({ phase: 'table' });
+  const s = W.ctx.Session.state;
+  s.finale = { stage: 'name', names: {}, votes: {}, round: 0, nameRound: 0 };
+  W.step(8);
+  const cues = W.asked.filter(a => /Time to vote/.test(a.text));
+  eq(cues.length, 4, 'every AI is asked');
+  ok(cues.every(a => a.muted && /This is your own decision/.test(a.text) && /Call vote_banish right now/.test(a.text)), 'its own call, silently');
+  ok(cues.every(a => !/your strongest choice is/.test(a.text)), 'the tally is not handed over as the answer');
+  ok(cues.every(a => a.brief && a.brief.length > 200), 'with its whole private briefing behind it');
+});
+
+test('at the fire each AI weighs end or banish with the count, the gone, and its own side\'s goal', () => {
+  const W = world({ phase: 'finale' });
+  const s = W.ctx.Session.state;
+  s.finale = { stage: 'decide', names: {}, votes: {}, round: 0, nameRound: 0 };
+  W.step(8);
+  const cues = W.asked.filter(a => /Fire of Truth/.test(a.text));
+  eq(cues.length, 4, 'every AI is asked');
+  for (const c of cues) {
+    const role = W.ctx.Session.privateView(c.id).role;
+    ok(/Call fire_decision right now with end or banish/.test(c.text) && /Traitors caught so far: \d/.test(c.text) && /Still at the fire with you/.test(c.text),
+      c.id + ' is told the count and who is left');
+    ok(role === 'traitor' ? /Saying end is how you win/.test(c.text) : /end it only if you are confident no Traitor is left/.test(c.text),
+      c.id + ' (' + role + ') is told what its side needs');
+  }
 });
 
 H.report();

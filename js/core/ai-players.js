@@ -18,15 +18,15 @@ const AIPlayers = (() => {
   const EARS_PER_MIN = 0.45 / 60;    // AssemblyAI realtime (agent) speech-to-text, per person
   const TTS_PER_CHAR = 15 / 1e6;     // AssemblyAI text-to-speech
   const NIGHT_MINUTES = 45;
-  const CALLS_PER_NIGHT = 260;       // AI turns plus "who answers?" judgements, a busy night
+  const CALLS_PER_NIGHT = 320;       // AI turns plus "who answers?" judgements, a busy night
   const TOKENS_IN = 6500, TOKENS_OUT = 120;
   /* Offered before OpenRouter's live list arrives (server/llm.js has the same). */
   const FALLBACK_MODELS = {
     paid: [{ id: 'anthropic/claude-haiku-5.5', label: 'Claude Haiku 5.5', note: 'Recommended — quick, sharp, stays in character', input: 0.1, output: 0.5 },
            { id: 'mistralai/mistral-5-flash', label: 'Mistral 5 Flash', note: 'Smartest per penny; thinks a moment first', input: 0.08, output: 0.24 },
            { id: 'openai/gpt-6-luna', label: 'GPT-6 Luna', note: 'Quick', input: 0.1, output: 0.5 }],
-    free: [{ id: 'openrouter/free', label: 'Best free model available', note: 'OpenRouter picks a free model that is up right now — recommended free', input: 0, output: 0 },
-           { id: 'nvidia/nemotron-3.5-lightning:free', label: 'Nemotron 3.5 Lightning', note: 'Fastest free', input: 0, output: 0 }],
+    free: [{ id: 'nvidia/nemotron-3.5-super-vl:free', label: 'Nemotron 3.5 Super', note: 'Recommended free — the sharpest free player, about a second or two', input: 0, output: 0 },
+           { id: 'nvidia/nemotron-3.5-lightning:free', label: 'Nemotron 3.5 Lightning', note: 'Fastest free, a simpler player', input: 0, output: 0 }],
   };
   const DEFAULT_MODEL = 'anthropic/claude-haiku-5.5';
 
@@ -178,7 +178,7 @@ const AIPlayers = (() => {
       : info.freeTier === true ? ' Your account has never bought credit, so it gets 50 a day.' : '';
     el('ai-free-note').style.display = free ? '' : 'none';
     el('ai-free-note').textContent = 'Free models on OpenRouter: 20 requests a minute and 50 a day per account — '
-      + '1,000 a day once the account has ever bought $10 of credit. One game uses roughly 150–300 requests, so 50 a day '
+      + '1,000 a day once the account has ever bought $10 of credit. One game uses roughly 200–400 requests, so 50 a day '
       + 'runs out in the first round table. Free models can also be slow or busy at peak times, and are switched for the next '
       + 'free one when they are.' + left;
   }
