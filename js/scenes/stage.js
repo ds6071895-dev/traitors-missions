@@ -58,15 +58,7 @@ const Stage = (() => {
       // it down again after Water.build
       const cond = { time: hour.time, sea: 'glass', wind: rng() * 6.283 };
       const applied = Conditions.apply(cond);
-      Estate.atmosphere(o.hour === 'night');
-      scene.fog = Estate.fog(hour.time, o.weather);
-      scene.add(Conditions.lights(cond));
-      const castFill=new THREE.DirectionalLight(o.hour==='night'?'#c6d4ff':'#fff4e0',o.hour==='night'?.62:1.0);castFill.position.set(8,16,20);scene.add(castFill);
-      /* By day, a sky-blue from above and a grass-green bounce from
-         below: the difference between a lit glen and a grey one. */
-      if(o.hour!=='night')scene.add(new THREE.HemisphereLight('#fff9e6','#8fc25e',.75));
-
-      Sky.build(scene, U.makeRng(o.seed + 17), { birds: o.hour !== 'night' });
+      Estate.light(scene, hour.time, o.weather, o.seed);
 
       land = Estate.build(scene, {
         seed: o.seed, location: o.location || (o.dress === 'fire' ? 'fire' : 'welcome'),
@@ -109,7 +101,7 @@ const Stage = (() => {
        so the camera looking at her also looks out over the glen behind
        her. Every framing in every scene depends on that. */
     const claudia = Figure.build({ palette: 'claudia', height: 1.74, hair: 'long' });
-    const cPos = V(0, 0, -3.4);
+    const cPos = o.ceremony ? Ceremony.centre() : V(0, 0, -3.4);
     cPos.y = land.heightAt(cPos.x, cPos.z);
     claudia.position.copy(cPos);
     claudia.rotation.y = 0;
@@ -919,7 +911,7 @@ const Stage = (() => {
     const offEliminated = typeof Net !== 'undefined' ? Net.on(removeEliminated) : null;
 
     return {
-      view: { scene, camera }, scene, camera,
+      view: { scene, camera, exterior: land.exterior }, scene, camera,
       land, claudia, figures, seats, props, fire, table, parkedCar, ceremony,
       summitY, claudiaPos: cPos, indoors,
       mySeat,

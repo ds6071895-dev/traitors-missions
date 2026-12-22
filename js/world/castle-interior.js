@@ -198,6 +198,7 @@ const CastleInterior = (() => {
   }
 
   function build(scene, opts = {}) {
+    const shell = !!opts.shell;
     const L = CastleLayout;
     const focus = L.FOCUS[opts.room] || L.FOCUS.hall;
     const plan = EstateHouse.interiorPlan(L);
@@ -211,8 +212,9 @@ const CastleInterior = (() => {
     /* The castle is built in its own coordinates and moved so the room
        being used is centred on the world origin. */
     const group = new THREE.Group();
-    group.name = 'castle-interior';
-    group.position.set(-focus.x, 0, -focus.z);
+    group.name = shell ? 'castle-shell' : 'castle-interior';
+    if (shell) group.position.set(0, plan.floorY, plan.zOffset);
+    else group.position.set(-focus.x, 0, -focus.z);
     scene.add(group);
     const toWorld = (x, z) => V(x - focus.x, 0, z - focus.z);
     const toLocal = (x, z) => ({ x: x + focus.x, z: z + focus.z });
@@ -266,7 +268,7 @@ const CastleInterior = (() => {
       const spec = MATS[id] || (id === 'rain' ? RAIN_SPEC : {});
       if (!spec.keepUV) EstateMaterials.uv(g, spec.uv || 2);
       else if (!g.attributes.uv) EstateMaterials.uv(g, 1);
-      const key = id + '@' + wingOf(g);
+      const key = shell ? id : id + '@' + wingOf(g);
       if (!batches.has(key)) batches.set(key, []);
       batches.get(key).push(g.index ? g.toNonIndexed() : g);
     }
@@ -433,6 +435,10 @@ const CastleInterior = (() => {
           for (const [y0, y1] of free) W.band('sandstone', s0, s1, y0, y1, -T - .012, -T);
         }
       }
+      if (shell) {
+        for (const o of ops) if (o.kind === 'window') windowIn(W, o);
+        return;
+      }
       // what is laid on it, on the room side only
       const wains = f.wains;
       const painted = ['hall', 'great', 'gallery'].includes(r.id);
@@ -583,6 +589,7 @@ const CastleInterior = (() => {
       onWall(W, c, new THREE.TorusGeometry(Math.min(hw, rise - .04) + .09, .095, 6, 22, Math.PI)
         .translate(0, spring, outer), 'limestone');
       onWall(W, c, lbox(wo + .58, .16, .38, 0, y0 - .08, outer), 'limestone');
+      if (shell) return;
       // the surround on the room side
       const jw = 0.17;
       for (const sx of [-1, 1]) {
@@ -653,7 +660,7 @@ const CastleInterior = (() => {
        dry). Lights, windows, materials and doors are still the
        scene's own. */
     const kitKey = (low ? 'low' : 'full') + (wetOut ? ':wet' : ':dry');
-    const kit = KIT.get(kitKey) || null;
+    const kit = shell ? null : KIT.get(kitKey);
     const solid = kit ? kit.solid.map(b => Object.assign({}, b)) : [];
     if (!kit) {
     for (const r of L.ROOMS) {
@@ -662,7 +669,7 @@ const CastleInterior = (() => {
         : r.id === 'hall' ? 'boards' : FLOOR[r.floor] || 'flags';
       if (r.shape === 'rect') {
         const w = r.x1 - r.x0, d = r.z1 - r.z0, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
-        box(floorId, w, 0.2, d, cx, fy - 0.1, cz);
+        if (!shell) box(floorId, w, 0.2, d, cx, fy - 0.1, cz);
         box('masonry', w + T + .06, 1.55, d + T + .06, cx, fy - .78, cz);
         box('dressed', w + T + .24, .16, d + T + .24, cx, fy - .09, cz);
         const ceilId = f.ceil === 'beams' ? 'beam' : 'plaster';
@@ -675,7 +682,7 @@ const CastleInterior = (() => {
         const sx0 = r.x0 - op('w'), sx1 = r.x1 + op('e'), sz0 = r.z0 - op('n'), sz1 = r.z1 + op('s');
         if (f.ceil === 'glass') glassRoof(r, fy);
         else box(ceilId, sx1 - sx0, 0.3, sz1 - sz0, (sx0 + sx1) / 2, fy + r.h + 0.15, (sz0 + sz1) / 2);
-        if (f.ceil === 'coffered' || f.ceil === 'beams') {
+        if (!shell && (f.ceil === 'coffered' || f.ceil === 'beams')) {
           const across = w < d, span = across ? d : w, other = across ? w : d;
           const n = Math.max(1, Math.round(span / 2.6));
           for (let i = 1; i < n; i++) {
@@ -692,7 +699,7 @@ const CastleInterior = (() => {
             }
           }
         }
-        if (r.ramp) buildStair(r);
+        if (!shell && r.ramp) buildStair(r);
         walls[r.id] = {};
         for (const side of ['n', 's', 'e', 'w']) {
           if ((r.open || []).indexOf(side) >= 0) continue;
@@ -708,9 +715,26 @@ const CastleInterior = (() => {
         // through neighbouring windows. Carry the walls below the lawn.
         W.band('masonry', W.a0, W.a1, -fy - 1.5, 0, -T, 0);
         buildWall(W);
-        if (f.ceil === 'vault') vault(r, fy);
-        else cone(r, fy);
+        const vaulted = f.ceil === 'vault', rise = vaulted ? 5.5 : 4.6;
+        add(new THREE.ConeGeometry(r.r + T / 2 + (vaulted ? .35 : .4), rise, vaulted ? 40 : 32, 1, true),
+            'slate', r.cx, fy + r.h + rise / 2, r.cz);
+        if (!shell) {
+          if (vaulted) vault(r, fy);
+          else cone(r, fy);
+        }
       }
+    }
+
+    // Outdoors, render the actual window openings and stonework without
+    // building room props, door controls, indoor lights or another estate.
+    if (shell) {
+      for (const [id, parts] of batches) {
+        const mesh = new THREE.Mesh(EstateMaterials.merge(parts), mat(id));
+        mesh.name = id;
+        group.add(mesh);
+        parts.forEach(g => g.dispose());
+      }
+      return group;
     }
 
     /* The round chamber's ceiling: a shallow plaster dome on twelve oak
@@ -732,7 +756,6 @@ const CastleInterior = (() => {
       sph('gold', 0.32, r.cx, top + rise - 0.12, r.cz, 1, 0.6, 1, 16);
       add(new THREE.CylinderGeometry(0.75, 0.75, 0.06, 32), 'plaster', r.cx, top + rise - 0.06, r.cz);
       r._crown = top + rise - 0.2;
-      add(new THREE.ConeGeometry(R + 0.35, 5.5, 40, 1, true), 'slate', r.cx, top + 2.75, r.cz);
     }
 
     /* The conservatory's: glass on white-painted iron, a ridge down the
@@ -770,7 +793,6 @@ const CastleInterior = (() => {
       }
       add(new THREE.TorusGeometry(r.r - T / 2 - 0.1, 0.1, 6, 40).rotateX(Math.PI / 2), 'darkoak', r.cx, top + 0.02, r.cz);
       r._crown = top + rise - 0.2;
-      add(new THREE.ConeGeometry(R + 0.4, 4.6, 32, 1, true), 'slate', r.cx, top + 2.3, r.cz);
     }
 
     function buildStair(r) {
@@ -2019,7 +2041,10 @@ const CastleInterior = (() => {
 
     /* ---------------- merge ---------------- */
 
-    const meshes = [];
+    const exterior = new THREE.Scene();
+    const groundsFrame = new THREE.Group();
+    groundsFrame.position.copy(group.position);
+    exterior.add(groundsFrame);
     /* The batches merged once, then kept: the kit's geometry is marked
        so a scene's dispose leaves it on the GPU for the next one. */
     const built = kit || { solid: solid.map(b => Object.assign({}, b)), batches: [], glow: [] };
@@ -2046,7 +2071,8 @@ const CastleInterior = (() => {
       m.matrixAutoUpdate = false;
       if (id === 'glass') m.renderOrder = 2;
       if (id === 'rain') m.renderOrder = 1;
-      group.add(m); meshes.push(m);
+      const outside = id === 'sandstone' || id === 'limestone' || id === 'slate';
+      (outside ? groundsFrame : group).add(m);
     }
     for (const [colour, merged] of built.glow) {
       const m = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide, fog: false }));
@@ -2059,17 +2085,16 @@ const CastleInterior = (() => {
     const seed = opts.seed || 4242;
     const key = GameState.data.settings.quality + ':' + seed;
     if (grounds && grounds.key !== key) { grounds.dispose(); grounds = null; }
-    const estate = grounds || Estate.build(group, { seed, night, lightweight: true, interior: plan });
+    const estate = grounds || Estate.build(groundsFrame, { seed, night, rooms: true });
     if (grounds) {
-      group.add(estate.group);
+      groundsFrame.add(estate.group);
       estate.setNight(night);
       grounds = null;
     }
     estate.key = key;
     estate.group.position.set(0, -plan.floorY, -plan.zOffset);
-    Estate.atmosphere(night);
-    Sky.build(scene, U.makeRng(seed + 17), { birds: false, indoors: true });
-    scene.fog = Estate.fog(night ? 'night' : 'noon', opts.weather);
+    Estate.light(exterior, night ? 'night' : 'noon', opts.weather, seed);
+    groundsFrame.updateMatrixWorld(true);
     // the day's weather on the view: cloud, mist, rain (castle-props.js)
     const wxView = opts.weather && opts.weather !== 'clear' && CastleProps.weatherView
       ? CastleProps.weatherView(opts.weather, hour, 2, -3.5) : null;
@@ -2141,9 +2166,6 @@ const CastleInterior = (() => {
       pool.forEach(l => { if (wanted.has(l.userData.at)) l.userData.w = 1; });
       stepLights(0, t);
     }
-
-    scene.background = new THREE.Color(SKY.top);
-    scene.fog = null;
 
     /* ---------------- walking ---------------- */
 
@@ -2233,7 +2255,8 @@ const CastleInterior = (() => {
 
     function dispose() {
       scene.remove(group, hemi, sun, sun.target);
-      group.remove(estate.group);
+      groundsFrame.remove(estate.group);
+      Engine.disposeObject(exterior);
       if (grounds && grounds !== estate) grounds.dispose();
       grounds = estate;
       pool.forEach(l => scene.remove(l));
@@ -2251,7 +2274,7 @@ const CastleInterior = (() => {
     placeLights(V(0, 1.6, 0), 0);
 
     return {
-      group, interior: true, room: opts.room || 'hall', solid,
+      group, exterior, interior: true, room: opts.room || 'hall', solid,
       heightAt, walkable, constrain, update, dispose,
       toWorld, toLocal, roomAnchor, setDoor,
       doorAt: (id) => { const e = doors.get(id); return e ? toWorld(e.d.x, e.d.z) : null; },

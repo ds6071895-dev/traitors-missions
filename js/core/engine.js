@@ -93,7 +93,8 @@ const Engine = (() => {
     if (!v || !v.scene || !v.camera || !renderer || typeof renderer.compileAsync !== 'function') return;
     const w = { view: v, textures: [], ready: false, until: performance.now() + 4000 };
     const seen = new Set();
-    v.scene.traverse(o => {
+    const scenes = v.exterior ? [v.exterior, v.scene] : [v.scene];
+    for (const scene of scenes) scene.traverse(o => {
       const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
       for (const m of ms) {
         for (const k in m) {
@@ -103,7 +104,8 @@ const Engine = (() => {
       }
     });
     try {
-      renderer.compileAsync(v.scene, v.camera).then(() => { w.ready = true; }, () => { w.ready = true; });
+      Promise.allSettled(scenes.map(scene => renderer.compileAsync(scene, v.camera)))
+        .then(() => { w.ready = true; });
     } catch (e) { w.ready = true; }
     warmUp = w;
   }
@@ -153,11 +155,25 @@ const Engine = (() => {
       if (onFrame) onFrame(d, elapsed, paused ? 0 : wallDt / steps);
     }
     if (view && !warming()) {
-      renderer.render(view.scene, view.camera);
-      // a second pass a scene may draw over its own frame
-      if (view.after) view.after(renderer);
+      renderView(view);
       if (drawnWaiters.length) drawnWaiters.splice(0).forEach(fn => fn());
     }
+  }
+
+  // Keep outdoor and indoor lights separate, but use the same camera
+  // and depth buffer. Opaque walls cover the estate and glass blends
+  // over it. Ordinary scenes still draw in one pass.
+  function renderView(v) {
+    if (v.exterior) {
+      // The camera belongs to the room scene, which updates second.
+      v.camera.updateWorldMatrix(true, false);
+      renderer.render(v.exterior, v.camera);
+      const clear = renderer.autoClear;
+      renderer.autoClear = false;
+      try { renderer.render(v.scene, v.camera); }
+      finally { renderer.autoClear = clear; }
+    } else renderer.render(v.scene, v.camera);
+    if (v.after) v.after(renderer);
   }
 
   /* Resolves once the current view has really been drawn, warm-up and
@@ -211,7 +227,7 @@ const Engine = (() => {
   }
 
   return {
-    init, start, setView, clearView, addUpdater, onResize, resize,
+    init, start, setView, clearView, renderView, addUpdater, onResize, resize,
     setPaused, isPaused, disposeObject, retire, drawn,
     get renderer() { return renderer; },
     get hasView() { return !!view; },

@@ -22,8 +22,12 @@ const Estate = (() => {
       const shape=new THREE.Shape();shape.moveTo(-d/2,0);shape.lineTo(0,h);shape.lineTo(d/2,0);shape.closePath();
       const g=new THREE.ExtrudeGeometry(shape,{depth:w,bevelEnabled:false,steps:1});g.rotateY(Math.PI/2);g.translate(-w/2,0,0);mesh(g,'slate',x,y,z);
     }
-    const interior=opts.interior;
-    const lightHouse=EstateHouse.build(group,low,interior);
+    // The same building platform, wings and garden from either side of
+    // the glass. A furnished stage already supplies the ground floor.
+    const plan=EstateHouse.interiorPlan(CastleLayout);
+    const lightHouse=EstateHouse.build(group,low,plan);
+    const court=opts.rooms?Ceremony.build(group,Ceremony.centre()):null;
+    if(!opts.rooms)CastleInterior.build(group,{shell:true,hour:opts.night?'night':'golden'});
     function arch(z){
       for(let i=0;i<13;i++){
         const a=i/13*Math.PI,b=(i+1)/13*Math.PI,shape=new THREE.Shape();
@@ -180,9 +184,9 @@ const Estate = (() => {
     for(const a of [[-4,22,42],[4,22,42],[-8,22,-19],[8,22,-19],...pathLanterns])lantern(...a);
     // The enclosed garden between the gallery and bedroom windows.
     // Gravel walks divide four beds around a stone sundial.
-    if(interior) {
-      const room=interior.layout.byId;
-      const z=interior.zOffset+(room('gallery').z1+room('bed0').z0)/2;
+    {
+      const room=plan.layout.byId;
+      const z=plan.zOffset+(room('gallery').z1+room('bed0').z0)/2;
       const x=(room('gallery').x0+room('bed3').x1)/2;
       box('gravel',22,.14,9.65,x,22,z);
       for(const side of [-1,1]) {
@@ -224,7 +228,7 @@ const Estate = (() => {
       const bed=F.nearest(x,z,2.45).distance<2.45||pad?.38:.08,h=EstateLayout.heightAt(x,z);
       // The playable wings reach beyond the arrival facade. Keep a level
       // building platform under them and ease back into the hillside.
-      const level=interior?U.lerp(22,h,U.smoothstep(4,h>22?36:15,interior.distance(x,z))):h;
+      const level=U.lerp(22,h,U.smoothstep(4,h>22?36:15,plan.distance(x,z)));
       positions.push(x,(pad?Math.min(level,T.y):level)-bed,z);uvs.push(x/7,z/7);
       /* A lit summer glen: bright grass, with drifts of green bracken and
          golden gorse where two slow waves agree. */
@@ -257,7 +261,7 @@ const Estate = (() => {
       forest.push([x,y,z,h,true,Math.hypot(x,z)>95]);
     }
     const haze=Highlands.ridges(group,low);
-    Highlands.gardens(group,U.makeRng(714),low,ground,forest,wind,g,xs,zs,interior);
+    Highlands.gardens(group,U.makeRng(714),low,ground,forest,wind,g,xs,zs,plan);
     // Exposed schist outcrops and rough ridgelines interrupt the soft glen.
     const crags=[];
     for(let i=0;i<(low?35:90);i++){
@@ -284,7 +288,7 @@ const Estate = (() => {
       road:{length:EstateLayout.route.length,sample(distance){const s=EstateLayout.route.sample(distance);s.position=local([s.position.x,s.position.y,s.position.z]);s.tangent=toLocal(V(s.tangent.x,s.tangent.y,s.tangent.z));s.normal=toLocal(V(s.normal.x,s.normal.y,s.normal.z));return s;}},
       colliders:[],
       setGates(open,dt){gates.forEach(g=>{g.rotation.y=U.damp(g.rotation.y,-g.userData.sign*(open?Math.PI/2:0),2,dt);});},
-      setWind(){},update(dt,cam,t){wind.value=t||0;},
+      setWind(){},update(dt,cam,t){wind.value=t||0;if(court)court.update(dt,wind.value);},
       dispose(){Engine.disposeObject(group);}
     };
   }
@@ -303,5 +307,17 @@ const Estate = (() => {
     else if(weather==='rain'||weather==='storm'){mist.near*=.6;mist.far*=.65;}
     return mist;
   }
-  return {build,atmosphere,fog};
+  // The ceremony and the view through a window share this light rig.
+  function light(scene,time,weather,seed) {
+    const night=time==='night';
+    atmosphere(night);
+    scene.fog=fog(time,weather);
+    scene.add(Conditions.lights({time}));
+    const fill=new THREE.DirectionalLight(night ? '#c6d4ff' : '#fff4e0',night ? .62 : 1);
+    fill.position.set(8,16,20);
+    scene.add(fill);
+    if(!night)scene.add(new THREE.HemisphereLight('#fff9e6','#8fc25e',.75));
+    Sky.build(scene,U.makeRng(seed+17),{birds:!night});
+  }
+  return {build,atmosphere,fog,light};
 })();

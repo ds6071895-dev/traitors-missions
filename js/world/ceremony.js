@@ -39,6 +39,10 @@ const Ceremony = (() => {
     return new THREE.MeshStandardMaterial({map, side:THREE.DoubleSide, roughness: .95});
   }
 
+  // The compass is just above the stone paving. Both the welcome and
+  // the view from the house use this point in estate coordinates.
+  const centre = () => new THREE.Vector3(0, EstateLayout.anchors.welcome[1] + .13, -3.4);
+
   function build(parent, centre, seats) {
     const g = new THREE.Group();
     g.name = 'Welcome court';
@@ -65,8 +69,8 @@ const Ceremony = (() => {
       const y = Math.hypot(x,z-1.23) <= 2.33 ? .008 : z < -.6 ? -.017 : -.035;
       mesh(new THREE.PlaneGeometry(w,w*.73),shade,x,y,z).rotation.x = -Math.PI/2;
     }
-    shadow(0,0,1.2);
-    for (const seat of seats) if (!seat.local) shadow(seat.home.x,seat.home.z-centre.z,1.08);
+    if (seats) shadow(0,0,1.2);
+    for (const seat of seats || []) if (!seat.local) shadow(seat.home.x,seat.home.z-centre.z,1.08);
     const turned = (x,z,profile,mat) => mesh(CastleProps.lathe(profile,24),mat,x,0,z);
     const block = (x,z,r) => blockers.push({pos:new THREE.Vector3(x,0,z).add(centre),r});
     // A carpet from the stairs, ending in a compass at the gathering.
@@ -129,5 +133,5 @@ const Ceremony = (() => {
       },
     };
   }
-  return { build };
+  return { build, centre };
 })();

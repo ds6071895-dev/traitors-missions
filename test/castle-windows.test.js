@@ -25,11 +25,22 @@ const { createServer } = require('../server');
       await page.evaluate(async q => {
         GameState.data.settings.quality = q;
         await EstateMaterials.preload();
-        // Take the outdoor approach as the reference for this quality level.
-        const approach = Stage.build({ seed: 42, hour: 'golden' });
-        Engine.renderer.render(approach.scene, approach.camera);
-        const road = approach.land.group.getObjectByName('estate-road');
-        window.approachRoad = road.geometry.attributes.position.array.slice();
+        // Sample the actual ceremony, including props and seeded scenery.
+        const approach = Stage.build({ seed: 42, hour: 'golden', ceremony: true });
+        approach.ceremony.update(.016, 1);
+        Engine.renderView(approach.view);
+        window.compareMeshes = ['estate-road', 'estate-terrain', 'glen-ridge-2',
+          'tree-limbs', 'tree-canopy', 'ardross-stone', 'ardross-slate', 'ardross-trim'];
+        window.geometryOf = group => compareMeshes.map(name => {
+          const m = group.getObjectByName(name);
+          return m.instanceMatrix ? m.instanceMatrix.array : m.geometry.attributes.position.array;
+        });
+        window.reference = geometryOf(approach.land.group).map(a => a.slice());
+        window.courtGeometry = court => court.children.filter(m => m.isMesh && !m.material.transparent)
+          .flatMap(m => [...m.position.toArray(), ...m.geometry.attributes.position.array]);
+        const court = approach.scene.getObjectByName('Welcome court');
+        window.courtReference = courtGeometry(court);
+        window.courtPosition = court.getWorldPosition(new THREE.Vector3());
         approach.dispose(); Engine.clearView();
       }, quality);
       for (const [room, hour, eye, target] of [
@@ -39,21 +50,25 @@ const { createServer } = require('../server');
       ]) {
         const image = await page.evaluate(({room, hour, eye, target}) => {
           const stage = Stage.build({ seed: 42, room, hour, weather: hour === 'night' ? 'rain' : 'clear' });
-          const { land, camera, scene } = stage;
+          const { land, camera } = stage;
           stage.claudia.visible = false;
           const point = ([x,y,z]) => land.toWorld(x,z).setY(y);
           camera.position.copy(point(eye));
           camera.lookAt(point(target));
           camera.fov = 69; camera.aspect = 1.5; camera.updateProjectionMatrix();
           land.update(.016, camera.position, 1);
-          Engine.renderer.render(scene, camera);
-          const estate = land.group.getObjectByName('highland-estate');
-          for (const name of ['estate-road', 'estate-terrain', 'glen-ridge-2', 'ardross-stone', 'ardross-slate']) {
-            if (!estate?.getObjectByName(name)) throw Error('Missing ' + name);
+          Engine.renderView(stage.view);
+          if (stage.scene.background !== null) throw Error('Room background would clear the window view');
+          if (!Engine.renderer.autoClear) throw Error('Window pass left clearing disabled');
+          const estate = land.exterior.getObjectByName('highland-estate');
+          function same(a, b, name) {
+            if (a.length !== b.length || !a.every((v, i) => v === b[i]))
+              throw Error(name + ' differs from the ceremony');
           }
-          const road = estate.getObjectByName('estate-road').geometry.attributes.position.array;
-          if (road.length !== approachRoad.length || !road.every((v,i) => v === approachRoad[i]))
-            throw Error('The drive seen through the windows differs from the arrival');
+          geometryOf(estate).forEach((a,i) => same(a, reference[i], compareMeshes[i]));
+          const court = estate.getObjectByName('Welcome court');
+          same(courtGeometry(court), courtReference, 'Welcome court');
+          if (court.position.distanceTo(courtPosition) > .001) throw Error('Misplaced ceremony');
           // Changing the stage origin must never move the porch relative to the hall.
           const hall = CastleLayout.byId('hall');
           if (estate.localToWorld(new THREE.Vector3(0,23.1,-31.4)).distanceTo(land.toWorld(0,hall.z1)) > .001)
@@ -72,6 +87,18 @@ const { createServer } = require('../server');
               }
             }
             const ray = new THREE.Raycaster();
+            // The corners of a roof can all be outside the room while its
+            // underside is exactly coplanar with the visible ceiling.
+            const house = estate.children.filter(m => m.name.startsWith('ardross-'));
+            for (const r of CastleLayout.ROOMS) {
+              if (r.shape !== 'rect' || r.id === 'conservatory') continue;
+              for (const u of [.2, .5, .8]) {
+                const x = U.lerp(r.x0,r.x1,u), z = U.lerp(r.z0,r.z1,u);
+                ray.set(land.toWorld(x,z).setY(1.6), new THREE.Vector3(0,1,0));
+                const hit = ray.intersectObjects(house)[0];
+                if (hit && hit.point.y <= r.h + .02) throw Error('Overlapping ceiling in ' + r.id);
+              }
+            }
             for (const r of CastleLayout.ROOMS) for (const w of CastleInterior.windowsFor(r)) {
               const s = w.span && (w.span[0]+w.span[1])/2;
               const [x,z,dx,dz] = w.side ? {
@@ -83,6 +110,24 @@ const { createServer } = require('../server');
             }
           }
           const image = Engine.renderer.domElement.toDataURL();
+          if (room === 'great') {
+            // The estate should affect the view through the glass, but
+            // never a single pixel of the ceiling as the camera moves.
+            const render = visible => {
+              land.exterior.visible = visible;
+              Engine.renderView(stage.view);
+              return Engine.renderer.domElement.toDataURL();
+            };
+            if (render(false) === image) throw Error('No estate visible through the great hall window');
+            camera.rotation.set(Math.PI/2, 0, 0);
+            camera.fov = 32;
+            camera.updateProjectionMatrix();
+            for (const x of [-16.7, -16, -15.5]) {
+              camera.position.copy(land.toWorld(x, 9).setY(1.66));
+              land.update(.016, camera.position, 1);
+              if (render(true) !== render(false)) throw Error('Roof visible through plaster at x=' + x);
+            }
+          }
           stage.dispose(); Engine.clearView();
           return image;
         }, {room, hour, eye, target});
