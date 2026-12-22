@@ -349,7 +349,7 @@ const Sky = (() => {
 
     sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTexture(look.sunInner, look.sunOuter),
-      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false,
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: !!opts.indoors, fog: false,
       transparent: true,
     }));
     sunSprite.scale.setScalar(look.sunScale);

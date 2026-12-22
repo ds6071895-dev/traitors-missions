@@ -44,13 +44,12 @@ const Stage = (() => {
 
     let land;
     if (indoors) {
-      /* Inside, there is no sky and no loch to set up: the house brings
-         its own light, and its windows say what hour it is. */
-      land = CastleInterior.build(scene, { seed: o.seed, room: o.room, hour: o.hour,
+      // The house positions the estate and sky relative to the selected room.
+      // Scene seeds change each day, while the trees and grounds stay put.
+      land = CastleInterior.build(scene, { seed: Session.state?.seed || o.seed, room: o.room, hour: o.hour,
                                            weather: o.weather, late: o.late });
-      // a house, not a glen: a short far plane keeps the depth buffer
-      // fine enough that nothing laid on anything else can shimmer
-      camera.near = 0.1; camera.far = 400; camera.updateProjectionMatrix();
+      // Keep the windowsills close and the ridges and stars in range.
+      camera.near = 0.1; camera.far = 12000; camera.updateProjectionMatrix();
     } else {
       // weather before sky, always: the haze on the far peaks is baked
       // into vertex colours against the fog colour of the hour
@@ -60,11 +59,7 @@ const Stage = (() => {
       const cond = { time: hour.time, sea: 'glass', wind: rng() * 6.283 };
       const applied = Conditions.apply(cond);
       Estate.atmosphere(o.hour === 'night');
-      const fog = applied.time.fog;
-      scene.fog = new THREE.Fog(Sky.PALETTE.fog, fog.near * 1.4, fog.far * 1.5);
-      // the night's weather outside: rain closes the glen in, fog more so
-      if (o.weather === 'fog') { scene.fog.near *= 0.25; scene.fog.far *= 0.3; }
-      else if (o.weather === 'rain' || o.weather === 'storm') { scene.fog.near *= 0.6; scene.fog.far *= 0.65; }
+      scene.fog = Estate.fog(hour.time, o.weather);
       scene.add(Conditions.lights(cond));
       const castFill=new THREE.DirectionalLight(o.hour==='night'?'#c6d4ff':'#fff4e0',o.hour==='night'?.62:1.0);castFill.position.set(8,16,20);scene.add(castFill);
       /* By day, a sky-blue from above and a grass-green bounce from

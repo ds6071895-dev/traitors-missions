@@ -60,8 +60,7 @@ const Weather = (() => {
   const WORDS = { clear: 'Clear skies', overcast: 'Grey skies', rain: 'Rain', fog: 'Fog on the loch', storm: 'A storm coming' };
   const word = (k) => WORDS[k] || '';
 
-  /* How much a day's weather dims the house, for the interior lights and
-     the window panoramas: 1 is a clear day. */
+  /* How much a day's weather dims the house, with 1 for a clear day. */
   const LIGHT = { clear: 1, overcast: 0.88, rain: 0.8, fog: 0.85, storm: 0.7 };
   const light = (k) => LIGHT[k] || 1;
 

@@ -4,11 +4,10 @@
    Builds `CastleLayout` into a Scottish baronial house: stone walls with
    real openings, oak panelling to the dado with damask or bare stone
    above, plaster cornices, coffered ceilings, a ribbed vault over the
-   round table, tall leaded windows looking out over the loch to the
-   hills, carved fireplaces, stag heads, portraits in gilt, tartan, and
-   candles everywhere. Everything static is merged per material, as
-   `estate.js` batches the outside — and per wing, so a wing behind you
-   is not drawn — which makes the whole house a few dozen draw calls.
+   round table, tall leaded windows looking out over the estate, carved
+   fireplaces, stag heads, portraits in gilt, tartan and candles everywhere.
+   Static geometry is merged per material and wing so a wing behind
+   the camera can be culled.
 
    Two rules keep it from flickering. Walls are centred on the room
    lines in the layout, so two rooms that share a wall share one wall,
@@ -23,8 +22,7 @@
    Light: daylight (or moonlight) from the windows as a hemisphere and
    one directional; warm pools from a list of places (`CastleLayout.
    LIGHTS`), with a handful of real point lights following the camera
-   to the nearest of them. Flames and the view are unlit and cost
-   nothing.
+   to the nearest of them.
 ------------------------------------------------------------------ */
 const CastleInterior = (() => {
 
@@ -121,6 +119,8 @@ const CastleInterior = (() => {
     amberVelvet: { surf: 'velvet', flat: '#df842f', uv: .55 },
     marble:   { surf: 'plaster', flat: '#fff6ea', rough: .29, uv: 1.8 },
     tiles:    { tex: () => CastleProps.tiles(), uv: 1.25 },
+    sandstone: { fam: 'masonry', uv: 2.25 },
+    limestone: { fam: 'paving', uv: 1.6, opts: { color: '#ffebc7' } },
     masonry:  { fam: 'masonry', uv: 2.6, opts: { color: '#f4e8d6' } },
     dressed:  { fam: 'masonry', uv: 1.4, opts: { color: '#fff3df' } },
     flags:    { fam: 'paving', uv: 2.4, opts: { color: '#efe4d2' } },
@@ -186,14 +186,21 @@ const CastleInterior = (() => {
   /* The house's geometry, by quality and weather: see `build`. At most
      four, and the wet ones only on a rainy day. */
   const KIT = new Map();
+  // Keep one detached estate between scenes. Its materials carry shader
+  // hooks for stone, trees and water that a Three.js clone would lose.
+  let grounds;
+
   function forgetKits() {
     KIT.forEach(k => { k.batches.forEach(b => b[1].dispose()); k.glow.forEach(b => b[1].dispose()); });
     KIT.clear();
+    if (grounds) grounds.dispose();
+    grounds = null;
   }
 
   function build(scene, opts = {}) {
     const L = CastleLayout;
     const focus = L.FOCUS[opts.room] || L.FOCUS.hall;
+    const plan = EstateHouse.interiorPlan(L);
     const hour = opts.hour === 'night' ? 'night' : opts.hour === 'morning' ? 'morning' : 'golden';
     const night = hour === 'night';
     const low = GameState.data.settings.quality === 'low';
@@ -226,6 +233,7 @@ const CastleInterior = (() => {
     const mat = (id) => mats[id] || (mats[id] = makeMaterial(id));
     function makeMaterial(id) {
       const m = MATS[id];
+      if (id === 'sandstone') return EstateHouse.sandstone(plan);
       if (id === 'rain') {
         // streaks 1.6 m to a tile; the UVs below are in metres over that
         const map = CastleProps.rainMap(1, 1);
@@ -418,6 +426,12 @@ const CastleInterior = (() => {
       // the stone
       for (const [s0, s1, free] of stretches) {
         for (const [y0, y1] of free) W.band('masonry', s0, s1, y0, y1, -T, 0);
+        // Face only exposed stone. Shared walls have another room's
+        // panelling here, and the same opening cuts both sides.
+        const p = wallPoint(W, (s0 + s1) / 2, 0, -T - .1);
+        if (!L.roomAt(p.x, p.z)) {
+          for (const [y0, y1] of free) W.band('sandstone', s0, s1, y0, y1, -T - .012, -T);
+        }
       }
       // what is laid on it, on the room side only
       const wains = f.wains;
@@ -561,6 +575,14 @@ const CastleInterior = (() => {
       for (let i = 1; i < nv; i++) bars.push(lbox(0.014, h, 0.014, -wo / 2 + i * wo / nv, y0 + h / 2, -T / 2 + 0.05));
       for (let y = y0 + 0.34; y < y1 - 0.05; y += 0.34) bars.push(lbox(wo, 0.014, 0.014, 0, y, -T / 2 + 0.05));
       for (const b of bars) onWall(W, c, b, 'lead');
+      // Dressed reveals and projecting sills on the courtyard side.
+      const outer = -T - .09;
+      for (const sx of [-1, 1]) {
+        onWall(W, c, lbox(.18, spring - y0, .2, sx * (wo / 2 + .09), (spring + y0) / 2, outer), 'limestone');
+      }
+      onWall(W, c, new THREE.TorusGeometry(Math.min(hw, rise - .04) + .09, .095, 6, 22, Math.PI)
+        .translate(0, spring, outer), 'limestone');
+      onWall(W, c, lbox(wo + .58, .16, .38, 0, y0 - .08, outer), 'limestone');
       // the surround on the room side
       const jw = 0.17;
       for (const sx of [-1, 1]) {
@@ -641,6 +663,8 @@ const CastleInterior = (() => {
       if (r.shape === 'rect') {
         const w = r.x1 - r.x0, d = r.z1 - r.z0, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
         box(floorId, w, 0.2, d, cx, fy - 0.1, cz);
+        box('masonry', w + T + .06, 1.55, d + T + .06, cx, fy - .78, cz);
+        box('dressed', w + T + .24, .16, d + T + .24, cx, fy - .09, cz);
         const ceilId = f.ceil === 'beams' ? 'beam' : 'plaster';
         // over the walls, except on an open side, where it stops on the
         // line inside the next room's wall instead of poking through it.
@@ -682,7 +706,7 @@ const CastleInterior = (() => {
         walls[r.id] = { circle: W };
         // Raised towers need stone below the floor too: this is visible
         // through neighbouring windows. Carry the walls below the lawn.
-        if (fy > 0) W.band('masonry', W.a0, W.a1, -fy - 0.5, -0.01, -T, 0);
+        W.band('masonry', W.a0, W.a1, -fy - 1.5, 0, -T, 0);
         buildWall(W);
         if (f.ceil === 'vault') vault(r, fy);
         else cone(r, fy);
@@ -2030,13 +2054,26 @@ const CastleInterior = (() => {
       group.add(m);
     }
 
-    /* The view out: the loch and the hills, round the whole house. */
-    const outside = CastleProps.view(hour, 2, -3.5);
-    group.add(outside);
+    // Align the approach with the playable rooms in castle coordinates,
+    // before recentering on the room being used.
+    const seed = opts.seed || 4242;
+    const key = GameState.data.settings.quality + ':' + seed;
+    if (grounds && grounds.key !== key) { grounds.dispose(); grounds = null; }
+    const estate = grounds || Estate.build(group, { seed, night, lightweight: true, interior: plan });
+    if (grounds) {
+      group.add(estate.group);
+      estate.setNight(night);
+      grounds = null;
+    }
+    estate.key = key;
+    estate.group.position.set(0, -plan.floorY, -plan.zOffset);
+    Estate.atmosphere(night);
+    Sky.build(scene, U.makeRng(seed + 17), { birds: false, indoors: true });
+    scene.fog = Estate.fog(night ? 'night' : 'noon', opts.weather);
     // the day's weather on the view: cloud, mist, rain (castle-props.js)
     const wxView = opts.weather && opts.weather !== 'clear' && CastleProps.weatherView
       ? CastleProps.weatherView(opts.weather, hour, 2, -3.5) : null;
-    if (wxView) outside.add(wxView.group);
+    if (wxView) group.add(wxView.group);
     group.updateMatrixWorld(true);
 
     /* The day's weather (weather.js) and how late in the game it is
@@ -2046,14 +2083,6 @@ const CastleInterior = (() => {
     const weather = opts.weather || 'clear';
     const late = U.clamp(+opts.late || 0, 0, 1);
     const daylight = typeof Weather !== 'undefined' ? Weather.light(weather) : 1;
-    if (daylight < 1) {
-      const grey = new THREE.Color('#8a949e');
-      // only the two painted backdrops: their materials are this build's own
-      outside.traverse(o => {
-        const m = (o.name === 'panorama' || o.name === 'sky') && o.material;
-        if (m && m.color) { m.color.lerp(grey, (1 - daylight) * 1.4); m.color.multiplyScalar(0.55 + 0.45 * daylight); }
-      });
-    }
     // `level` is the outro's (lights down); `flash` is the storm's
     let level = 1, flash = 0;
 
@@ -2066,7 +2095,7 @@ const CastleInterior = (() => {
     const sunI = SKY.lightI * ambient * daylight * daylight * (1 - 0.25 * late);
     const hemi = new THREE.HemisphereLight('#fff1de', '#7c5e45', hemiI);
     const sun = new THREE.DirectionalLight(SKY.light, sunI);
-    sun.position.copy(outside.userData.sun).multiplyScalar(60);
+    sun.position.copy(Sky.SUN_DIR).multiplyScalar(60);
     scene.add(hemi, sun, sun.target);
     /* The pool follows you round, but never jumps: a light whose place
        is no longer among the nearest fades out before it moves, and
@@ -2189,6 +2218,8 @@ const CastleInterior = (() => {
     const rainFall = (kind) => (kind === 'storm' ? 1.35 : 1) * 7 / 1.6;
     function update(dt, camPos, t) {
       stepDoors(dt);
+      Sky.update(dt, camPos, t);
+      estate.update(dt, camPos, t);
       if (wxView) wxView.step(dt);
       if (mats.rain && mats.rain.map) {
         const o = mats.rain.map.offset;
@@ -2202,6 +2233,9 @@ const CastleInterior = (() => {
 
     function dispose() {
       scene.remove(group, hemi, sun, sun.target);
+      group.remove(estate.group);
+      if (grounds && grounds !== estate) grounds.dispose();
+      grounds = estate;
       pool.forEach(l => scene.remove(l));
       Engine.disposeObject(group);
       Object.values(mats).forEach(m => (Engine.retire ? Engine.retire(m) : m.dispose()));

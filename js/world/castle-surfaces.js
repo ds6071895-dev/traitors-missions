@@ -13,9 +13,9 @@
 
    Then the living things — palm fronds, ferns, broad leaves, ivy and
    geraniums for the conservatory, painted with their outlines in the
-   alpha so a single quad is a whole leaf — and the outdoors: the lawn,
+   alpha so a single quad is a whole leaf — and the outdoors,
    tufts of long grass, the leaf and needle cards trees are built from,
-   bark, gravel and the dome of the sky.
+   and bark.
 
    Like the props, every texture is cached for the page and marked
    shared, so `Engine.disposeObject` leaves it alone.
@@ -583,52 +583,6 @@ const CastleSurfaces = (() => {
 
   /* ---------------- the outdoors ---------------- */
 
-  // a close-mown lawn, a tile about two and a half metres across
-  function lawn() {
-    return once('lawn', () => {
-      const S = size(512);
-      const n = field(S, S, 241, [[4, 4, 1], [11, 11, 0.6], [32, 32, 0.4], [128, 128, 0.3]]);
-      const p = paint(S, (o, x, y, i) => {
-        const v = 0.62 + 0.3 * n[i];
-        o[0] = v * 0.94; o[1] = v; o[2] = v * 0.84; o[3] = n[i];
-      });
-      const rng = U.makeRng(242), g = p.gm;
-      for (let k = 0; k < (low() ? 3000 : 9000); k++) {
-        const x = rng() * S, y = rng() * S, a = -Math.PI / 2 + (rng() - 0.5) * 1.2, l = 3 + rng() * 6;
-        const l2 = rng();
-        g.strokeStyle = l2 < 0.45 ? 'rgba(255,255,210,0.22)' : l2 < 0.9 ? 'rgba(10,30,0,0.22)' : 'rgba(255,240,150,0.3)';
-        g.lineWidth = 0.8 + rng() * 0.8;
-        wrapped(S, x, y, l, (dx, dy) => { g.beginPath(); g.moveTo(x + dx, y + dy); g.lineTo(x + dx + Math.cos(a) * l, y + dy + Math.sin(a) * l); g.stroke(); });
-      }
-      // a few clover leaves and daisies in it
-      for (let k = 0; k < 140; k++) {
-        const x = rng() * S, y = rng() * S, daisy = rng() < 0.3;
-        g.fillStyle = daisy ? 'rgba(250,250,240,0.85)' : 'rgba(40,80,20,0.4)';
-        wrapped(S, x, y, 4, (dx, dy) => {
-          for (let q = 0; q < (daisy ? 5 : 3); q++) {
-            const a = q / (daisy ? 5 : 3) * TAU;
-            g.beginPath(); g.arc(x + dx + Math.cos(a) * 2, y + dy + Math.sin(a) * 2, daisy ? 1.4 : 2.2, 0, TAU); g.fill();
-          }
-        });
-      }
-      return texture(p.map);
-    });
-  }
-
-  function gravel() {
-    return once('gravel', () => {
-      const S = size(256), c = cells(S, 40, 251), n = field(S, S, 252, [[8, 8, 1], [32, 32, 0.5]]);
-      const p = paint(S, (o, x, y, i) => {
-        // round pebbles: lit on top, dark in the gaps between them
-        const gap = sm(0.32, 0.62, c.f1[i]), top = 1 - sm(0, 0.35, c.f1[i]);
-        const v = (0.58 + 0.34 * c.id[i] + 0.08 * n[i]) * (1 - 0.65 * gap) + 0.08 * top;
-        const warm = c.id[i] > 0.7 ? 0.9 : 1;
-        o[0] = v; o[1] = v * 0.96 * (2 - warm); o[2] = v * 0.86 * warm; o[3] = 1 - gap;
-      });
-      return texture(p.map);
-    });
-  }
-
   function bark() {
     return once('bark', () => {
       const S = size(256);
@@ -639,39 +593,6 @@ const CastleSurfaces = (() => {
         o[0] = v; o[1] = v * 0.85; o[2] = v * 0.7; o[3] = 1 - fis;
       });
       return texture(p.map);
-    });
-  }
-
-  /* The dome of the sky over the view: `top` at the horizon (where the
-     panorama's own sky ends) deepening to the zenith, a few high wisps,
-     and stars at night. v = 0 is the horizon. */
-  function sky(key, P) {
-    return once('sky-' + key, () => {
-      const W = size(1024), H = size(256);
-      const c = canvas(W, H), g = c.getContext('2d');
-      const grd = g.createLinearGradient(0, H, 0, 0);
-      const zen = '#' + new THREE.Color(P.top).multiplyScalar(P.stars ? 0.55 : 0.78).getHexString();
-      grd.addColorStop(0, P.top); grd.addColorStop(1, zen);
-      g.fillStyle = grd; g.fillRect(0, 0, W, H);
-      const rng = U.makeRng(key.length * 31 + 7);
-      if (P.stars) {
-        for (let i = 0; i < 700; i++) {
-          g.fillStyle = 'rgba(255,255,255,' + (0.3 + rng() * 0.6) + ')';
-          g.fillRect(rng() * W, rng() * H * 0.9, 1, 1);
-        }
-      } else {
-        for (let i = 0; i < 36; i++) {
-          const x = rng() * W, y = H * (0.55 + rng() * 0.42), w = W * (0.04 + rng() * 0.09), h = H * (0.02 + rng() * 0.04);
-          for (const dx of [0, -W, W]) {
-            const r = g.createRadialGradient(x + dx, y, 0, x + dx, y, w);
-            r.addColorStop(0, 'rgba(255,255,255,' + (0.12 + rng() * 0.16) + ')'); r.addColorStop(1, 'rgba(255,255,255,0)');
-            g.fillStyle = r;
-            g.save(); g.translate(x + dx, y); g.scale(1, h / w); g.translate(-(x + dx), -y);
-            g.beginPath(); g.arc(x + dx, y, w, 0, TAU); g.fill(); g.restore();
-          }
-        }
-      }
-      return texture(c, { clampT: true });
     });
   }
 
@@ -728,7 +649,7 @@ const CastleSurfaces = (() => {
       ...Object.keys(RECIPES).map(k => () => surface(k)),
       ...Object.keys(BOOK).map(k => () => binding(k)),
       ...Object.keys(PLANTS).map(k => () => plant(k)),
-      lawn, gravel, bark,
+      bark,
     ];
     const idle = typeof requestIdleCallback === 'function'
       ? (fn) => requestIdleCallback(fn, { timeout: 3000 }) : (fn) => setTimeout(fn, 60);
@@ -742,7 +663,7 @@ const CastleSurfaces = (() => {
   }
 
   return {
-    surface, material, binding, bookMaterial, BOOK, plant, lawn, gravel, bark, sky,
+    surface, material, binding, bookMaterial, BOOK, plant, bark,
     frond, card, cross, strand, field, cells, warm,
   };
 })();

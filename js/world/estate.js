@@ -11,17 +11,19 @@ const Estate = (() => {
     const mats={}, batches=new Map(),lights=[],gates=[];
     const mat=id=>mats[id]||(mats[id]=EstateMaterials.material(id));
     function mesh(g,id,x=0,y=0,z=0,ry=0,staticMesh=true){
-      EstateMaterials.uv(g,EstateMaterials.families[id][1]);
+      EstateMaterials.uv(g,id==='lamp'?1:EstateMaterials.families[id][1]);
       g.rotateY(ry);g.translate(x,y,z);
       if(staticMesh){if(!batches.has(id))batches.set(id,[]);batches.get(id).push(g.toNonIndexed());g.dispose();return;}
       const m=new THREE.Mesh(g,mat(id));group.add(m);return m;
     }
+    mats.lamp=new THREE.MeshBasicMaterial({color:'#ffd497'});
     const box=(id,w,h,d,x,y,z,ry=0)=>mesh(new THREE.BoxGeometry(w,h,d),id,x,y,z,ry);
     function roof(x,z,w,d,y,h){
       const shape=new THREE.Shape();shape.moveTo(-d/2,0);shape.lineTo(0,h);shape.lineTo(d/2,0);shape.closePath();
       const g=new THREE.ExtrudeGeometry(shape,{depth:w,bevelEnabled:false,steps:1});g.rotateY(Math.PI/2);g.translate(-w/2,0,0);mesh(g,'slate',x,y,z);
     }
-    const lightHouse=EstateHouse.build(group,low);
+    const interior=opts.interior;
+    const lightHouse=EstateHouse.build(group,low,interior);
     function arch(z){
       for(let i=0;i<13;i++){
         const a=i/13*Math.PI,b=(i+1)/13*Math.PI,shape=new THREE.Shape();
@@ -172,10 +174,36 @@ const Estate = (() => {
     for(const x of [-16,18]){box('timber',3,.15,.6,x,22.55,4);for(const sx of [-1,1])box('iron',.14,.6,.5,x+sx*1.2,22.25,4);}
     function lantern(x,y,z){
       box('iron',.12,2,.12,x,y+1,z);box('iron',.5,.1,.5,x,y+2.4,z);
-      const glow=new THREE.Mesh(new THREE.BoxGeometry(.28,.42,.28),new THREE.MeshBasicMaterial({color:'#ffd497'}));glow.position.set(x,y+2.12,z);group.add(glow);
+      box('lamp',.28,.42,.28,x,y+2.12,z);
       if(!low&&lights.length<(medium?3:5)){const l=new THREE.PointLight('#ffbd73',1.4,16,2);l.position.set(x,y+2.2,z);group.add(l);lights.push(l);}
     }
     for(const a of [[-4,22,42],[4,22,42],[-8,22,-19],[8,22,-19],...pathLanterns])lantern(...a);
+    // The enclosed garden between the gallery and bedroom windows.
+    // Gravel walks divide four beds around a stone sundial.
+    if(interior) {
+      const room=interior.layout.byId;
+      const z=interior.zOffset+(room('gallery').z1+room('bed0').z0)/2;
+      const x=(room('gallery').x0+room('bed3').x1)/2;
+      box('gravel',22,.14,9.65,x,22,z);
+      for(const side of [-1,1]) {
+        lantern(x+side*9.5,22.07,z);
+        for(const end of [-1,1]) {
+          const bx=x+side*5.7, bz=z+end*2.4;
+          box('paving',8.4,.22,2.45,bx,22.15,bz);
+          box('foliage',8.18,.45,2.26,bx,22.47,bz);
+          for(let j=-7;j<=7;j++)pathTufts.push([bx+j*.52,22.68,bz+.32*Math.sin(j*5),true]);
+          for(const dx of [-3.5,3.5])
+            mesh(new THREE.SphereGeometry(.56,10,7),'foliage',bx+dx,22.84,bz);
+        }
+      }
+      for(const [y,r,b,h] of [[.07,1,1.1,.22],[.29,.64,.77,.19],[.48,.29,.49,.22],
+        [.7,.24,.29,1.03],[1.73,.52,.24,.23],[1.96,.56,.56,.12]])
+        mesh(new THREE.CylinderGeometry(r,b,h,12),'masonry',x,22+y+h/2,z);
+      mesh(new THREE.CylinderGeometry(.46,.46,.04,24),'iron',x,24.1,z);
+      const dial=new THREE.Shape();
+      dial.moveTo(-.32,0);dial.lineTo(.23,.47);dial.lineTo(.23,0);dial.closePath();
+      mesh(new THREE.ExtrudeGeometry(dial,{depth:.04,bevelEnabled:false}),'iron',x,24.12,z,1);
+    }
     // Basin-shaped terrain with authored flat areas and graded shoulders.
     // One graded surface: adaptive grid lines stay shared at detail boundaries.
     // Overlapping coarse and fine patches exposed cliffs at the road shoulders.
@@ -194,7 +222,10 @@ const Estate = (() => {
     for(let j=0;j<zs.length;j++)for(let i=0;i<xs.length;i++){
       const x=xs[i],z=zs[j],tr=Math.hypot(x-T.x,z-T.z),pad=tr<12.4+reach*EstateLayout.terraceWall(Math.atan2(z-T.z,x-T.x));
       const bed=F.nearest(x,z,2.45).distance<2.45||pad?.38:.08,h=EstateLayout.heightAt(x,z);
-      positions.push(x,(pad?Math.min(h,T.y):h)-bed,z);uvs.push(x/7,z/7);
+      // The playable wings reach beyond the arrival facade. Keep a level
+      // building platform under them and ease back into the hillside.
+      const level=interior?U.lerp(22,h,U.smoothstep(4,h>22?36:15,interior.distance(x,z))):h;
+      positions.push(x,(pad?Math.min(level,T.y):level)-bed,z);uvs.push(x/7,z/7);
       /* A lit summer glen: bright grass, with drifts of green bracken and
          golden gorse where two slow waves agree. */
       const heath=Math.sin(x*.031+z*.012)*Math.sin(z*.027-x*.009),gorse=Math.sin(x*.019-z*.024)*Math.cos(z*.015+x*.02);
@@ -226,7 +257,7 @@ const Estate = (() => {
       forest.push([x,y,z,h,true,Math.hypot(x,z)>95]);
     }
     const haze=Highlands.ridges(group,low);
-    Highlands.gardens(group,U.makeRng(714),low,ground,forest,wind,g,xs,zs);
+    Highlands.gardens(group,U.makeRng(714),low,ground,forest,wind,g,xs,zs,interior);
     // Exposed schist outcrops and rough ridgelines interrupt the soft glen.
     const crags=[];
     for(let i=0;i<(low?35:90);i++){
@@ -265,5 +296,12 @@ const Estate = (() => {
       sunInner:'rgba(255,251,236,.95)',sunOuter:'rgba(255,238,196,.24)',cloud:'#ffffff',cloudEmissive:'#e4edf6',cloudIntensity:.42,
       peakRock:'#8f9ead',peakGrass:'#5f9c66',nearRock:'#86928f',nearGrass:'#5fa05c'});
   }
-  return {build,atmosphere};
+  function fog(time,weather){
+    const range=Conditions.resolve({time}).time.fog;
+    const mist=new THREE.Fog(Sky.PALETTE.fog,range.near*1.4,range.far*1.5);
+    if(weather==='fog'){mist.near*=.25;mist.far*=.3;}
+    else if(weather==='rain'||weather==='storm'){mist.near*=.6;mist.far*=.65;}
+    return mist;
+  }
+  return {build,atmosphere,fog};
 })();

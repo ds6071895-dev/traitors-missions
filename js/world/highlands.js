@@ -206,7 +206,7 @@ const Highlands = (() => {
     }
   }
 
-  function gardens(group,rng,low,ground,forest,wind,terrain,xs,zs) {
+  function gardens(group,rng,low,ground,forest,wind,terrain,xs,zs,interior) {
     const plant=(x,z,h,pine)=>{
       const y=ground(x,z),r=h*.29;
       // Leave a visible trunk on the uphill side of each tree.
@@ -229,6 +229,12 @@ const Highlands = (() => {
            (side>0&&z>-8&&Math.abs(x-z-56)<32))continue;
         plant(x,z,rng.range(7,18),rng()<.43);
       }
+    }
+    // Keep both distant woodland and garden trees out of the extended
+    // wings. Filter after placement to leave the other trees in place.
+    if(interior)for(let i=forest.length-1;i>=0;i--) {
+      const [x,,z,h]=forest[i];
+      if(interior.distance(x,z)<h*.36)forest.splice(i,1);
     }
     // Bake soft patches of shade directly into the terrain underneath
     // the tree crowns. Ground geometry stays continuous on steep banks.
