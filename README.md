@@ -346,26 +346,30 @@ smoke test after deployment.
 - **`Voice`** reads Claudia's lines — through the room server's AI voice when there
   is a key, through the browser otherwise — on one text-derived clock, so subtitles,
   cameras and every browser stay together.
-- **`Music`** (`js/core/music.js` and `js/core/music/`) is the score. There are no audio
-  files: every note is synthesised and booked against the Web Audio clock.
-  - **What plays where.** Each scene plays a cue in a key of its own (`Music.sceneMusic`):
-    the night is a third down from the day, the round table a fourth up, and the fire home in D.
-    A section's `energy` (0 still … 4 everything) decides how much is going on in it, so the
-    quiet scenes stay quiet and the big ones sound big.
-  - **Builds and hits.** Reveals go through `score.build()` (`music/build.js`): a crescendo
-    that climbs and holds until it is released. Release cuts everything to a breath of true
-    silence, then the stinger and the next section land on the same instant.
-    `Scenes.Drama.build`/`peak` and `Reveal.strike` stage it.
-  - **The castle.** In the castle, `music/mood.js` turns the clock, a sealed room with one
-    other person, being followed and — on your own screen only — the poison in your pocket
-    into a tension and some flags. Private layers stop whenever your microphone is open.
-  - **Variety.** It is seeded: pattern pools, fills, the tune passing between instruments,
-    variants of every motif (`music/themes.js`), five day arrangements, three night textures,
-    and three title overtures. Two hits of the same kind never play back to back
-    (`music/stingers.js`).
-  - **Listening to it.** `jukebox.html` plays every cue, instrument and stinger with the
-    real engine, plus "Play the whole show", which runs a night from the front door to the
-    credits in about six minutes.
+- **`Music`** (`js/core/music.js` and `js/core/music/`) is the film score: about ninety
+  orchestral pieces written for this castle, plus a hundred short links between them, in
+  `assets/music` with a manifest of their beats, loops and hits.
+  - **What plays where.** `music/track-map.js` says which pool of pieces each scene, reveal
+    and build draws from. The run's seed and the day pick one, and a scene that comes round
+    again gets the next, so two games (or two nights) do not sound the same.
+  - **Nothing cuts.** `music/tracks.js` never fades one song straight into another. The old
+    one darkens and sinks into the hall, a link starts on its chord, turns to the next key and
+    lands on the new song's first bar. There is a link for every pair of keys (C D E G A, all
+    minor) in four manners: quick, grand, dark and bright.
+  - **Builds and hits.** Reveals go through `score.build()`: a crescendo that holds until it
+    is released. Release cuts everything to a breath of silence, then the hit lands.
+  - **Between the rooms.** `scenes/vista.js` is a short film outside: drone shots of the
+    estate, and Claudia walking and talking. `Music.vista` scores it, and as it ends it is
+    already playing the link into the next room's piece.
+  - **Private things stay private.** Both role cards share one sound, and nothing only you
+    know changes what your speaker plays.
+  - **Writing more.** The pieces are code: see `scripts/score/README.md`. A name in the map
+    with no file borrows a neighbour, and with no manifest at all the old synthesiser plays.
+  - **Listening to it.** `jukebox.html` plays every piece, cue and hit with the real engine,
+    plus "Play the whole show", a night from the front door to the credits in minutes.
+  - **Credits.** Orchestra samples: [VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/)
+    (CC0) and FluidR3 GM by Frank Wen, as rendered by
+    [midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts) (CC BY 3.0).
 
 ### Rehearsing a game on your own
 

@@ -8,3 +8,14 @@ node_modules/
 scripts/music-gen/.venv/
 scripts/music-gen/out/
 __pycache__/
+
+# the score's workshop (scripts/score): samples, renders and tools it fetches or builds
+scripts/score/samples/
+scripts/score/pub/
+scripts/score/meta/
+scripts/score/render
+scripts/score/record/out/
+scripts/score/record/voices/
+scripts/score/record/kit/
+scripts/score/record/rec/
+scripts/score/record/*.onnx*

@@ -279,7 +279,7 @@ const Estate = (() => {
     const local=p=>toLocal(V(p[0]-origin[0],p[1],p[2]-origin[2]));
     const anchors=Object.fromEntries(Object.entries(EstateLayout.anchors).map(([k,p])=>[k,local(p)]));
     const heightAt=(x,z)=>{const p=toWorld(x,z);return EstateLayout.heightAt(p.x,p.z);};
-    return {group,anchors,origin,landmark:anchors.castle.clone().add(V(0,27,0)),heightAt,setNight,
+    return {group,water,anchors,origin,landmark:anchors.castle.clone().add(V(0,27,0)),heightAt,setNight,
       walkable:(x,z)=>{const p=toWorld(x,z);return EstateLayout.walkable(p.x,p.z);},
       constrain(pos,prev){
         const bad=(q)=>!EstateLayout.walkable(q.x,q.z);

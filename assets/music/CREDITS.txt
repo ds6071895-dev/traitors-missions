@@ -1,0 +1,6 @@
+The score was written for this game (scripts/score) and is played with:
+- VSCO 2 Community Edition, Versilian Studios — CC0 — https://versilian-studios.com/vsco-community/
+- FluidR3 GM by Frank Wen, as rendered in midi-js-soundfonts by Benjamin Gleitzman — CC BY 3.0
+  https://github.com/gleitz/midi-js-soundfonts — https://creativecommons.org/licenses/by/3.0/
+  (choir, voices, celesta, music box, church organ, harpsichord, dulcimer, tubular bells, English horn, pan flute, shakuhachi,
+  bagpipe, fiddle, tremolo strings and taiko; re-pitched, filtered and mixed)

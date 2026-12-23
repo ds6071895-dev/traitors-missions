@@ -1212,6 +1212,7 @@ const Session = (() => {
        banished and how many are left), so the extra time tells nobody
        whether a seat was offered, or to whom. */
     const t0 = Date.now();
+    nightHeld = false;
     state.night = { day: state.day, done: false, startedAt: t0,
                     endsAt: t0 + nightSeconds(recruit) * 1000,
                     canRecruit: recruit, choose };
@@ -1599,6 +1600,24 @@ const Session = (() => {
     emit('phase', next, prev);
   }
 
+  /* There is a film on the way into the night (vista.js), and it is
+     longer than a night. The clock is put back out of its reach until
+     the room begins and `startClocks` sets it right. If the room never
+     does begin the night still ends, that much later. */
+  let nightHeld = false;
+  function holdNight(ms) {
+    if (mode !== 'host' || !state || state.phase !== 'night' || !state.night || state.night.done || nightHeld
+        || (state.scene && state.scene.started)) return false;
+    nightHeld = true;
+    state.night.startedAt += ms;
+    state.night.endsAt += ms;
+    secret.pickBy += ms;
+    if (secret.offer && secret.offer.answer === null) secret.offer.endsAt += ms;
+    armNight();
+    emit('change', state);
+    return true;
+  }
+
   /* The clocks of a room start when the room has begun everywhere —
      the day's and the night's alike. */
   function startClocks() {
@@ -1616,7 +1635,9 @@ const Session = (() => {
        Everything moves by the same amount, so the night is still
        exactly as long as every other night. */
     if (state.phase === 'night' && state.night && !state.night.done) {
-      const shift = Math.max(0, Date.now() - state.night.startedAt);
+      // a night held for the film (see `holdNight`) may have to come back a little
+      const late = Date.now() - state.night.startedAt, shift = nightHeld ? late : Math.max(0, late);
+      nightHeld = false;
       state.night.startedAt += shift;
       state.night.endsAt += shift;
       secret.pickBy += shift;
@@ -2222,7 +2243,7 @@ const Session = (() => {
       if (!state) return null;
       return JSON.parse(JSON.stringify(state));
     },
-    finaleNext, beganAlone, pacedSeconds, stakes, changedVote,
+    finaleNext, beganAlone, holdNight, pacedSeconds, stakes, changedVote,
     SEATS, MIN_PLAYERS, FINALE_AT, NIGHT_SECONDS, RECRUIT_NIGHT_EXTRA, nightSeconds, PICK_SECONDS, TASK_SECONDS, TASK_MIN, BELL_AT,
     RECRUIT_SECONDS, LAST_WORDS_SECONDS, FLOOR_SECONDS, WISE_SECONDS,
     tableSeconds, TABLE_MIN, TABLE_MAX, traitorCount, castChances, cleanCast,

@@ -1,0 +1,9 @@
+// The whole company across the moor: a fiddle at a run, and the drums that chase it. Twelve-eight.
+const K=require('../fire/_kit');const j=s=>K.scale(s,1/3);
+module.exports={id:'vista-tasks-1',kind:'vista',to:'tasks',key:'Dm',bpm:132,bars:12,title:'Across the Moor',write(p){K.mix(p,{_bd:.52,fiddle:1.3,hn:1.25,_tamb:2.4,vcsp:1.15,tbn:.8});
+ p.harmony(0,[['Dm',2],['C',1],['Dm',1],['Bb',1],['C',1],['Am',1],['Dm',1],['Bb',1],['C',1],['D5',2]]);p.boom(p.at(0),.8,{m:38,sub:26});p.bass(0,12,[.42,.5],{lo:26});
+ const a='D5:2 E5:1 F5:2 D5:1 A4:2 D5:1 F5:1 E5:1 D5:1 | A5:2 F5:1 D5:2 F5:1 A5:1 G5:1 F5:1 E5:1 D5:1 F5:1 | E5:2 C5:1 G4:2 C5:1 E5:1 F5:1 G5:1 E5:2 C5:1 | D5:1 E5:1 F5:1 A5:2 F5:1 D5:3 -:3';
+ p.tune(0,j(a),[['fiddle',0,.64,{rel:.12}],['vlnsp',0,.36]],1);p.tune(4,j('F5:2 G5:1 F5:1 D5:1 Bb4:1 D5:2 F5:1 Bb5:3 | G5:2 E5:1 C5:2 E5:1 G5:2 E5:1 G5:1 A5:1 Bb5:1 | A5:2 E5:1 C5:2 E5:1 A5:2 B5:1 C6:3 | A5:1 F5:1 D5:1 A5:1 F5:1 D5:1 A4:3 -:3'),[['fiddle',0,.6,{rel:.12}],['vlnsp',0,.6],['vln',0,.36,{atk:.02,rel:.12}]],1.05);p.tune(8,j('D6:2 Bb5:1 F5:2 Bb5:1 D6:2 C6:1 Bb5:2 F5:1 | E6:2 C6:1 G5:2 C6:1 E6:1 D6:1 C6:1 G5:2 E5:1 | D6:2 A5:1 D5:2 A5:1 D6:6 | D5:12'),[['fiddle',0,.5,{rel:.12}],['vlnsp',0,.66],['vln',0,.5,{atk:.02,rel:.14}]],[1.1,.9]);
+ p.tune(3,'-:2 A3:1 C4:1 | D4:3 F4:1 | E4:2 G4:2 | A4:3 G4:1 | F4:2 D4:2 | F4:3 D4:1 | G4:3 E4:1 | D4:8',[['hn',0,.76],['tbn',-1,.3],['choir',0,.3]],[.8,1.1]);
+ K.pulse(p,'vcsp',0,11,'0.0 5.. 0.5 8..',[.5,.6],{div:3,lo:'D2'});p.ost('vlasp',2,9,'0.1 2.1 0.1 2.1',[.36,.54],{div:3,lo:'D4',accent:[1]});p.drum('_tumba',0,11,'X.x x.x X.x xxx',[.4,.5],{div:3,spread:.4});p.drum('_tamb',2,9,'..x ..x ..x ..x',.18,{div:3});p.drum('_bd',2,9,'X.. ..x X.. x..',[.44,.64],{div:3,m:56});p.roll(p.at(7),p.at(8)-.05,45,[.08,.4]);p.crash(p.at(8),.34);p.boom(p.at(10),.95,{m:38,sub:26});p.crash(p.at(10),.3);p.pad('choir',8,4,[.36,.4],{lo:'D4',hi:'A5',n:3});
+}};

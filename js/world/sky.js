@@ -30,6 +30,7 @@ const Sky = (() => {
     nearRock: '#59697f', nearGrass: '#31a06c', nearHaze: 0.24,
     ridgeA: '#5f7fc4', ridgeB: '#b39ae0', ridgeHaze: 0.9,
     starCount: 0,
+    cloudLight: null,          // the estate's cloud cover: 1 is a bright day, .14 the night
   };
   const look = Object.assign({}, DEFAULT_LOOK);
 
@@ -333,7 +334,7 @@ const Sky = (() => {
     group = new THREE.Group();
 
     const estate = look.id.startsWith('estate-');
-    skyUniforms.uCloudLight.value = look.id === 'estate-night' ? .14 : 1;
+    skyUniforms.uCloudLight.value = look.cloudLight != null ? look.cloudLight : look.id === 'estate-night' ? .14 : 1;
     const sky = estate ? 'uniform float uTime, uCloudLight;\n' + Highlands.noise +
       SKY_FRAG.replace('gl_FragColor =', Highlands.clouds + 'gl_FragColor =') : SKY_FRAG;
     dome = new THREE.Mesh(

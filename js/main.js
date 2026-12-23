@@ -89,7 +89,7 @@ const Game = (() => {
     overture = null;
   }
 
-  let overtureVisits = 0;
+  let overtureVisits = Math.floor(Math.random() * 3);
   function startOverture() {
     // `Show.end` stops every live score; if ours went with it, let go
     if (overture && !Music.live.has(overture)) overture = null;
@@ -125,7 +125,7 @@ const Game = (() => {
     renderVoices();
   }
 
-  const MUSIC_LEVELS = { normal: 0.36, quiet: 0.16, off: 0 };
+  const MUSIC_LEVELS = { normal: 0.5, quiet: 0.2, off: 0 };
   const MUSIC_ORDER = ['normal', 'quiet', 'off'];
   function setMusic(level) {
     const m = MUSIC_LEVELS[level] != null ? level : 'normal';
@@ -391,6 +391,8 @@ const Game = (() => {
     const motion=document.getElementById('estate-motion'),quality=document.getElementById('estate-quality');
     if(GameState.settings.reducedMotion===undefined)GameState.settings.reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     motion.checked=!!GameState.settings.reducedMotion;quality.value=GameState.settings.quality||'medium';
+    const films=document.getElementById('estate-films');
+    if(films){films.checked=GameState.settings.films!==false;films.onchange=()=>{GameState.settings.films=films.checked;GameState.save();};}
     motion.onchange=()=>{GameState.settings.reducedMotion=motion.checked;GameState.save();};
     quality.onchange=()=>{GameState.settings.quality=quality.value;GameState.save();Engine.resize();disposeAttract();showAttract();};
     document.getElementById('play-mute').onclick = () => {

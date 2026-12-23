@@ -197,6 +197,22 @@ const CastleInterior = (() => {
     grounds = null;
   }
 
+  /* The film between two rooms (vista.js) plays on these same grounds:
+     it borrows them while no room is standing, and hands them back — or
+     hands over the ones it had to make — before the next room is built. */
+  const groundsKey = (seed) => GameState.data.settings.quality + ':' + seed;
+  function takeGrounds(seed) {
+    if (!grounds || grounds.key !== groundsKey(seed)) return null;
+    const g = grounds;
+    grounds = null;
+    return g;
+  }
+  function giveGrounds(estate, seed) {
+    if (grounds && grounds !== estate) grounds.dispose();
+    estate.key = groundsKey(seed);
+    grounds = estate;
+  }
+
   function build(scene, opts = {}) {
     const shell = !!opts.shell;
     const L = CastleLayout;
@@ -2299,5 +2315,5 @@ const CastleInterior = (() => {
     };
   }
 
-  return { build, forgetKits, FINISH, windowsFor, MATS, get kits() { return KIT.size; } };
+  return { build, forgetKits, takeGrounds, giveGrounds, FINISH, windowsFor, MATS, get kits() { return KIT.size; } };
 })();

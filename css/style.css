@@ -4019,3 +4019,12 @@ body:not(.touch) #mute-btn[data-kbd]::after{
 #history-replay .hr-skip{position:absolute; right:max(16px,env(safe-area-inset-right)); bottom:max(16px,env(safe-area-inset-bottom))}
 @keyframes hr-fade{from{opacity:0} to{opacity:1}}
 @media (prefers-reduced-motion: reduce){ #history-replay .hr-card.in{animation:none; opacity:1} #history-replay.on{animation:none} }
+
+/* ===== vista.js: the films between rooms ===== */
+#vista{position:fixed; inset:0; z-index:12; pointer-events:none; opacity:0; visibility:hidden}
+#vista.on{opacity:1; visibility:visible}
+#vista > *{position:absolute; inset:0; width:100%; height:100%}
+#vista .vs-still{opacity:0}
+#vista .vs-lens{background:radial-gradient(ellipse at 50% 48%, transparent 58%, rgba(4,8,16,.34) 100%)}
+#vista .vs-black{background:#04070c; opacity:0}
+/* ===== end of vista.js ===== */

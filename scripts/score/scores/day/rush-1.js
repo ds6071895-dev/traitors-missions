@@ -1,0 +1,22 @@
+// Thirty Seconds: the bell has gone and the corridors have got longer. Taiko in three-three-two, an alarm of two notes in the
+// brass, a bass that climbs down the wall while everything else runs up it.
+module.exports={id:'rush-1',kind:'bed',key:'Dm',bpm:160,bars:44,loop:[0,44],title:'Thirty Seconds',write(p){
+ const M=[['Dm',2],['Bb',2],['Gm',2],['A',2]];p.harmony(0,M);p.harmony(8,M);p.harmony(16,[['Dm',1],['Dm/C#',1],['Dm/C',1],['G/B',1],['Bb',1],['Gm/Bb',1],['A7sus4',1],['A7',1]]);p.harmony(24,[['Dm',2],['Bb',2],['F',2],['C/E',2],['Gm',2],['Ebmaj7',2],['Em7b5',2],['A7',2]]);p.harmony(40,[['Dm',1],['Bb',1],['Eb',1],['A7',1]]);
+ const T='X..x..x.X..x..xx',run=(b,n,g)=>{p.ost('vcsp',b,n,'0001 0012 0001 0021',Array.isArray(g)?g.map(x=>x*.8):g*.8,{div:4,lo:38,accent:[1.25,.75,.85,1]});};
+ const alarm=(b,g,lo=[57,64],hi=[58,65])=>{for(const[x,n]of[[0,hi],[.75,lo],[1.5,hi],[2.25,lo]])for(const m of n){p.note('hnst',p.at(b,x),0,m,.75*g);p.note('tbnst',p.at(b,x),0,m-12,.6*g)}};
+ // running
+ p.boom(p.at(0),.8,{m:38,sub:26});p.crash(p.at(0),.26);run(0,16,[.72,.8]);p.ost('vlasp',0,16,'2.12 .121 2.12 .123',[.55,.62],{div:4,lo:57});p.drum('taiko',0,16,T,.55,{div:4,m:41,spread:.6});p.drum('_bd',0,16,'X.....x.X.....x.',.19,{div:4,m:56});p.bass(0,8,.4,{lo:26,sub:.5,note:{atk:.06}});p.drum('_claves',0,16,'x.x.',.34,{div:1});
+ p.tune(0,'A4:1.5 Bb4:1.5 A4:1 | F4:1.5 G4:1.5 A4:1 | Bb4:1.5 A4:1.5 F4:1 | D4:4 | G4:1.5 A4:1.5 Bb4:1 | D5:1.5 C5:1.5 Bb4:1 | A4:1.5 Bb4:1.5 A4:1 | C#5:4',[['hn',0,.85],['vc',-1,.6]],[.9,1.05]);
+ // running, and the violins have seen the clock
+ p.boom(p.at(8),.5,{m:38,sub:26});p.tune(8,'D6:1.5 C6:1.5 A5:1 | F5:1.5 E5:1.5 D5:1 | F5:1.5 G5:1.5 A5:1 | Bb5:4 | Bb5:1.5 A5:1.5 G5:1 | D5:1.5 G5:1.5 Bb5:1 | A5:1.5 G5:1.5 E5:1 | C#5:2 E5:1 A5:1',[['vln',0,1],['tpt',-1,.55],['vlnsp',0,.7]],[.9,1.1]);p.bass(8,8,.48,{lo:26,sub:.5,inst:['cb','tuba'],note:{atk:.06}});p.drum('_snare',8,8,'..x...x...x..xxx',.42,{div:4});alarm(11,.8);alarm(15,1);p.roll(p.at(14),p.at(16)-.04,45,[.05,.45]);
+ // a stair, downwards; the light under a door
+ p.boom(p.at(16),.6,{m:38,sub:26,gong:.3});p.ost('vcsp',16,8,'0.00 .00. 0.00 .000',[.42,.8],{div:4,lo:38});p.ost('piano',16,8,'0..0..0.',[.5,.75],{div:2,lo:33});p.pad('vlntr',16,8,[.18,.7],{lo:69,hi:86,n:3});p.ost('xylo',18,6,'2.1.2.1.',[.2,.5],{div:4,lo:74});p.drum('_claves',16,8,'x.x.x.x.',.4,{div:2});p.drum('_logH',16,8,'.x.x.x.x',.36,{div:4});p.drum('taiko',16,4,'X.......x..x....',.45,{div:4,m:38});p.drum('taiko',20,4,'X..x..x.X.xxx.xx',[.45,.7],{div:4,m:39});p.bass(16,8,[.42,.62],{lo:26,note:{atk:.08}});
+ p.tune(20,'D4:2 F4:2 | G4:2 Bb4:2 | A4:2 D5:2 | C#5:4',[['hn',0,.8],['tbn',-1,.6]],[.7,1.1]);p.roll(p.at(22),p.at(24)-.04,45,[.06,.55]);p.swell(p.at(24),.34,'M');
+ // the great door is in sight and it is moving
+ p.level=.74;p.boom(p.at(24),1,{m:38,sub:26});p.crash(p.at(24),.4);p.boom(p.at(32),.7,{m:43,sub:31});p.crash(p.at(32),.28);
+ const cry='A5:1.5 Bb5:1.5 A5:1 | D6:1.5 C6:1.5 A5:1 | Bb5:1.5 A5:1.5 F5:1 | D5:4 | C6:1.5 Bb5:1.5 A5:1 | F5:1.5 G5:1.5 A5:1 | G5:1.5 E5:1.5 C5:1 | G5:4 | Bb5:1.5 A5:1.5 G5:1 | D6:1.5 Bb5:1.5 G5:1 | G5:1.5 Bb5:1.5 D6:1 | Eb6:4 | D6:1.5 Bb5:1.5 G5:1 | E5:1.5 G5:1.5 Bb5:1 | A5:1.5 G5:1.5 E5:1 | C#5:1 E5:1 G5:1 A5:1';p.tune(24,cry.replace('Eb6:4','Bb5:4'),[['hn',-1,1]],[1,1.12]);p.tune(24,cry,[['vln',0,1.1],['tpt',-1,.75]],[1,1.12]);
+ run(24,16,.88);p.ost('vlasp',24,16,'2.12 .121 2.12 .123',.75,{div:4,lo:57});p.ost('vlnsp',24,16,'0121 2321 0121 2343',.55,{div:4,lo:69});p.pad('choir',24,16,[.36,.52],{lo:57,hi:76,n:4,note:{atk:.1}});p.bass(24,16,[.54,.62],{lo:26,sub:.6,inst:['cb','tuba'],note:{atk:.05}});p.ost('tbn',24,16,'0..0..1.',.6,{div:2,lo:41,hi:62,len:.22});
+ p.drum('taiko',24,20,'X..x.xx.X.xx.xxx',.62,{div:4,m:41,spread:.7});p.drum('_bd',24,16,'X.....x.X..x..x.',.25,{div:4,m:55});p.drum('_snare',24,20,'..x...x...x..xxx',.52,{div:4});p.drum('_anvil',32,8,'....X.......X...',.32,{div:4});p.drum('_tamb',24,16,'x.xxx.xx',.3,{div:4});p.level=1;
+ // nobody left in the corridor but the drums
+ p.level=.86;p.boom(p.at(40),.7,{m:38,sub:26,gong:.3});run(40,4,.8);alarm(40,1,[57,62]);alarm(41,1,[57,62]);alarm(42,1.05,[58,63],[58,67]);alarm(43,1.05);p.drum('_bd',40,4,'X..x..x.X..x..xx',.22,{div:4,m:56});p.tune(40,'D5:4 | D5:4 | Eb5:4 | C#5:4',[['choir',0,.6],['vlntr',1,.6]],[.8,1]);p.bass(40,4,.5,{lo:26,sub:.5,inst:['cb','tuba'],note:{atk:.05}});p.drum('_claves',40,4,'x.x.',.4,{div:1});
+}};

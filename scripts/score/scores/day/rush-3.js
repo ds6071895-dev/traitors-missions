@@ -1,0 +1,22 @@
+// Every Door at Once: no tune to speak of, a machine of skins, wood and low piano in 3+3+3+3+2+2, a two-note shout from the
+// choir, and the key going up by minor thirds because nobody is where they said they would be.
+const{stab}=require('./_kit');
+module.exports={id:'rush-3',kind:'bed',key:'Em',bpm:148,bars:40,loop:[0,40],title:'Every Door at Once',write(p){
+ p.harmony(0,[['Em',4],['Em',2],['F/E',2],['Gm',4],['Bbm',2],['A7',2],['Em',2],['C',2],['Gm',2],['Eb',2],['Bbm',2],['Gb',2],['C#m',2],['B7',2],['Em',2],['F/E',2],['Em',2],['B7',2]]);
+ const G='X..x..x..x..x.x.',Gx='x..x..x..x..x.xx';const pn=(b,n,g)=>{p.ost('piano',b,n,'0..0..1..0..1.2.',g,{div:4,lo:28});p.ost('piano',b,n,'0..0..1..0..1.2.',Array.isArray(g)?g.map(x=>x*.8):g*.8,{div:4,lo:40});p.ost('vcsp',b,n,'0..0..1..0..1.2.',g,{div:4,lo:38});p.ost('cbsp',b,n,'0..0..1..0..1.2.',g,{div:4,lo:28})};
+ const shout=(b,ns,g)=>{stab(p,p.at(b,1.5),.16,[['choir',ns,.8,{atk:.02}],['tbnst',ns.map(x=>x>66?x-24:x-12),.6],['hnst',ns.map(x=>x>70?x-12:x),.7]],g);stab(p,p.at(b,2.25),.5,[['choir',ns.map(x=>x-1),.85,{atk:.02}],['tbnst',ns.map(x=>x>66?x-25:x-13),.6],['hnst',ns.map(x=>x>70?x-13:x-1),.7]],g)};
+ // skins and wood
+ p.level=.82;p.boom(p.at(0),.85,{m:40,sub:28});pn(0,8,[.7,.85]);p.drum('taiko',0,8,G,.6,{div:4,m:40,spread:.5});p.drum('_tumba',0,8,'x.xx.xx.xx.xx.xx',.5,{div:4,m:62,spread:.6});p.drum('_logL',0,8,'..x..x..x..x..x.',.44,{div:4,m:60});p.drum('_logH',2,6,'.x..x..x..x..x.x',.4,{div:4,m:62});p.drum('_claves',0,8,'x..x..x..x..x.x.',.34,{div:4});p.note('subs',p.at(0),4*p.barLen,28,.4);p.note('subs',p.at(4),4*p.barLen,28,.45);
+ shout(3,[64,67,71],.8);shout(5,[64,67,71],.85);shout(7,[65,69,72],.95);p.ost('marimba',2,6,'0121 0212 0121 0232',[.4,.66],{div:4,lo:64});
+ p.level=.86;
+ // up a third; the strings come through the first door
+ p.boom(p.at(8),.7,{m:43,sub:31});pn(8,8,.88);p.drum('taiko',8,8,G,.62,{div:4,m:42,spread:.5});p.drum('_tumba',8,8,'x.xx.xx.xx.xx.xx',.5,{div:4,m:64,spread:.6});p.drum('_snare',8,8,'..x..x..x..x..xx',.4,{div:4});p.drum('_claves',8,8,'x..x..x..x..x.x.',.34,{div:4});p.ost('vlasp',8,8,'0121 0212 0121 0232',.7,{div:4,lo:62});p.ost('marimba',8,8,'0121 0212 0121 0232',.62,{div:4,lo:67});p.bass(8,8,.48,{lo:29,note:{atk:.05}});
+ p.tune(8,'D5:.75 Eb5:3.25 | D5:.75 Bb4:3.25 | D5:.75 Eb5:3.25 | G5:4 | F5:.75 Gb5:3.25 | F5:.75 Db5:3.25 | E5:.75 F5:.75 E5:2.5 | C#5:2 E5:2',[['vln',0,1],['vla',-1,.7]],[.85,1.05]);shout(9,[62,67,70],.9);shout(11,[62,67,70],.9);shout(13,[65,70,73],1);p.roll(p.at(14),p.at(16)-.04,45,[.06,.5]);p.swell(p.at(16),.32,'M');
+ // every door at once
+ p.level=.7;for(const[b,m,s,g]of[[16,40,28,1],[20,43,31,.6],[24,46,34,.6],[28,49,37,.6]]){p.boom(p.at(b),g,{m,sub:s});p.crash(p.at(b),.1+.26*g)}
+ pn(16,16,.82);p.drum('taiko',16,16,'X..x.xx..x.xx.xx',.64,{div:4,m:41,spread:.7});p.drum('_bd',16,16,'X..x..x..x..x.x.',.3,{div:4,m:56});p.drum('_snare',16,16,'..x..x..x..x..xx',.55,{div:4});p.drum('_brake',16,16,'x.....x.....x...',.3,{div:4});p.drum('_tumba',16,16,'x.xx.xx.xx.xx.xx',.5,{div:4,m:64,spread:.6});
+ p.ost('vlasp',16,16,'0121 0212 0121 0232',.78,{div:4,lo:62});p.ost('vlnsp',16,16,'0121 0212 0121 0232',.62,{div:4,lo:74});p.bass(16,16,.58,{lo:28,inst:['cb','tuba'],note:{atk:.05}});
+ p.tune(16,'B5:.75 C6:2.25 B5:1 | G5:3 E5:1 | E5:.75 G5:2.25 C6:1 | B5:2 G5:2 | D6:.75 Eb6:2.25 D6:1 | Bb5:3 G5:1 | G5:.75 Bb5:2.25 Eb6:1 | D6:2 Bb5:2 | F6:.75 Gb6:2.25 F6:1 | Db6:3 Bb5:1 | Bb5:.75 Db6:2.25 Gb6:1 | F6:2 Db6:2 | E6:.75 G#6:2.25 E6:1 | C#6:3 G#5:1 | A5:.75 F#6:2.25 D#6:1 | B5:4',[['vln',0,1.1],['hn',-2,1],['tpt',-1,.7]],[.95,1.1]);p.pad('choir',16,16,[.4,.56],{lo:58,hi:78,n:4,note:{atk:.08}});p.pad('tbn',16,16,[.4,.52],{lo:45,hi:63,n:3,note:{atk:.05}});p.level=1;
+ // no: the first one again
+ p.level=.76;p.boom(p.at(32),.9,{m:40,sub:28});p.crash(p.at(32),.26);pn(32,8,[.95,.8]);p.drum('taiko',32,8,Gx,.62,{div:4,m:40,spread:.5});p.drum('_logL',32,8,'..x..x..x..x..x.',.44,{div:4});p.drum('_logH',32,8,'.x..x..x..x..x.x',.4,{div:4,m:62});p.drum('_claves',32,8,'x..x..x..x..x.x.',.34,{div:4});p.note('subs',p.at(32),6*p.barLen,28,.45);p.pad('vlntr',32,8,[.34,.6],{lo:71,hi:88,n:3});p.ost('marimba',32,8,'0121 0212 0121 0232',.6,{div:4,lo:64});shout(33,[64,67,71],.95);shout(35,[65,69,72],1);shout(37,[64,67,71],.95);shout(39,[63,69,71],1.05);p.drum('_snare',38,2,'x.xx.xx.xx.xxxxx',[.3,.6],{div:4});p.drum('_tumba',36,4,'x.xx.xx.xx.xx.xx',.5,{div:4,m:62,spread:.6});
+}};

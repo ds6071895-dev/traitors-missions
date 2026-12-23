@@ -1,0 +1,3 @@
+#!/bin/sh
+# the ffmpeg to use: set FFMPEG if it is not on the path
+exec "${FFMPEG:-ffmpeg}" "$@"

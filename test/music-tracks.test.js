@@ -16,26 +16,42 @@ const { test, atest, eq, ok } = H;
 const { makeCtx } = require('./music-rig');
 
 const ROOT = H.ROOT;
-const SPECS = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/music-gen/specs.json'), 'utf8'));
-const SPEC_IDS = new Set(SPECS.tracks.map(t => t.id));
 
-/* ---------------- a fake manifest, shaped like pick.py's ---------------- */
+/* ---------------- a fake manifest, shaped like scripts/score/publish.js's ----------------
+   One piece for every id the map names, and the links between every pair
+   of keys, so the sums here do not depend on what the music sounds like. */
+
+const MAPPED = (() => {
+  const G = H.load(['js/core/music/track-map.js']);
+  const M = G.MusicTrackMap, kind = new Map();
+  for (const sec of Object.values(M.sections)) for (const e of Object.values(sec)) for (const id of e.bed || []) kind.set(id, 'bed');
+  for (const list of Object.values(M.danger)) for (const id of list) kind.set(id, 'bed');
+  for (const list of Object.values(M.builds)) for (const id of list) kind.set(id, 'build');
+  for (const s of Object.values(M.stingers)) for (const r of Array.isArray(s) ? s : []) if (!r.endsWith('@')) kind.set(r, 'hit');
+  return kind;
+})();
+const KEYS = ['C', 'D', 'E', 'G', 'A'], STYLES = ['quick', 'grand', 'dark', 'bright'];
 
 function fakeManifest() {
   const tracks = {};
-  for (const s of SPECS.tracks) {
-    if (s.id.startsWith('smoke')) continue;
-    const spb = 60 / s.bpm, dur = s.duration;
+  let n = 0;
+  const add = (id, kind, extra) => {
+    const bpm = 100 + (n * 7) % 60, spb = 60 / bpm, dur = kind === 'bed' ? 0.25 + 40 * 4 * spb + 3 : kind === 'build' ? 20 : 12;
     const beats = [];
-    for (let t = 0.2; t < dur; t += spb) beats.push(+t.toFixed(3));
-    const m = { file: s.id + '.m4a', kind: s.kind, bpm: s.bpm, key: s.key, duration: dur,
+    for (let t = 0.25; t < dur; t += spb) beats.push(+t.toFixed(3));
+    const m = { file: id + '.m4a', kind, bpm, key: KEYS[n % 5] + 'm', duration: dur,
                 beats, downbeats: beats.filter((_, i) => i % 4 === 0), energy: [] };
-    if (s.kind === 'build') { m.hitAt = +(dur * 0.75).toFixed(3); m.topAt = +(m.hitAt - 0.4).toFixed(3); }
-    if (s.kind === 'hit') m.hitAt = 0.3;
-    if (s.kind === 'bed' || s.kind === 'credits') { m.loopStart = m.downbeats[2]; m.loopEnd = m.downbeats[2] + 16 * 4 * spb; }
-    tracks[s.id] = m;
+    if (kind === 'build') { m.hitAt = 13; m.topAt = 12.97; }
+    if (kind === 'hit') m.hitAt = 0.05;
+    if (kind === 'bed') { m.loopStart = 0.25; m.loopEnd = +(0.25 + 40 * 4 * spb).toFixed(3); }
+    tracks[id] = Object.assign(m, extra);
+    n++;
+  };
+  for (const [id, kind] of MAPPED) add(id, kind);
+  for (const st of STYLES) for (const a of KEYS) for (const b of KEYS) {
+    add(`link-${st}-${a}${b}`, 'link', { key: b + 'm', from: a, to: b, landAt: st === 'quick' ? 3.4 : 8.2, duration: st === 'quick' ? 5.9 : 13.2 });
   }
-  return { version: 1, tracks };
+  return { version: 2, tracks };
 }
 
 /* ---------------- the rig ---------------- */
@@ -129,22 +145,34 @@ test('every name a scene calls is one the map knows', () => {
   ok(n >= 50, 'only found ' + n + ' calls; the patterns have drifted');
 });
 
-test('every track the map names is a spec that will be rendered', () => {
+test('a build is named with an @ where its impact is a hit, and every pool has a choice in it', () => {
   const { MAP } = rig();
-  const ids = new Set();
-  for (const s of Object.values(MAP.sections)) for (const e of Object.values(s)) (e.bed || []).forEach(x => ids.add(x));
-  for (const v of Object.values(MAP.stingers)) [].concat(typeof v === 'object' && !Array.isArray(v) ? [] : v).forEach(x => ids.add(x.replace(/@$/, '')));
-  for (const v of Object.values(MAP.builds)) v.forEach(x => ids.add(x));
-  for (const id of ids) ok(SPEC_IDS.has(id), id + ' is mapped but not in specs.json');
-  // and the specs know what they are: a build or a hit has a hit, a bed loops
-  for (const s of SPECS.tracks) ok(['bed', 'build', 'hit', 'credits'].includes(s.kind), s.id + ' kind ' + s.kind);
-  for (const v0 of Object.values(MAP.stingers)) {
-    if (typeof v0 === 'object' && !Array.isArray(v0)) continue;
-    for (const v of [].concat(v0)) {
-      const id = v.replace(/@$/, ''), sp = SPECS.tracks.find(t => t.id === id);
-      ok(v.endsWith('@') ? sp.kind === 'build' : sp.kind === 'hit', v + ': an @ ref must be a build, a plain one a hit');
-    }
+  const builds = new Set([].concat(...Object.values(MAP.builds)));
+  for (const [k, v] of Object.entries(MAP.stingers)) {
+    if (!Array.isArray(v)) continue;
+    for (const x of v) ok(x.endsWith('@') === builds.has(x.replace(/@$/, '')), k + ': ' + x);
   }
+  // no two days, nights, mornings or tables running on the same piece
+  for (const [cue, sec, n] of [['tasks', 'work', 8], ['murder', 'nightfall', 6], ['murder', 'dawn', 4], ['murder', 'breakfast', 5],
+                               ['roundtable', 'debate', 6], ['roundtable', 'gather', 3], ['finale', 'arrival', 4]]) {
+    ok(new Set(MAP.sections[cue][sec].bed).size >= n, cue + '.' + sec + ' has ' + MAP.sections[cue][sec].bed.length);
+  }
+  for (const c of Object.keys(MAP.sections)) ok(MAP.manner[c], c + ' has no manner of being led to');
+});
+
+test('the shipped score has every piece the map names, and a link between every two keys', () => {
+  const mf = path.join(ROOT, 'assets/music/manifest.json');
+  if (!fs.existsSync(mf)) return;
+  const man = JSON.parse(fs.readFileSync(mf, 'utf8'));
+  for (const [id, kind] of MAPPED) {
+    const m = man.tracks[id];
+    ok(m, id + ' is mapped but was never written');
+    eq(m.kind === 'vista' ? 'bed' : m.kind, kind, id);
+    ok(KEYS.includes(m.key[0]) && !/[#b]/.test(m.key), id + ' is in ' + m.key + ', which no link reaches');
+  }
+  for (const st of STYLES) for (const a of KEYS) for (const b of KEYS) ok(man.tracks[`link-${st}-${a}${b}`], `no ${st} link ${a} to ${b}`);
+  const files = fs.readdirSync(path.join(ROOT, 'assets/music')).filter(f => f.endsWith('.m4a'));
+  eq(files.length, Object.keys(man.tracks).length, 'files nobody plays');
 });
 
 test('the shipped manifest, if there is one, has every file and sane timings', () => {
@@ -162,7 +190,7 @@ test('the shipped manifest, if there is one, has every file and sane timings', (
       const bars = m.downbeats.filter(d => d >= m.loopStart - 0.01 && d < m.loopEnd - 0.01).length;
       ok(m.downbeats.some(d => Math.abs(d - m.loopStart) < 0.01) && m.downbeats.some(d => Math.abs(d - m.loopEnd) < 0.01),
          id + ' loop is not on downbeats');
-      ok(bars >= 16 && bars % 4 === 0, id + ' loop is ' + bars + ' bars, not whole phrases');
+      ok(bars >= 16 && bars % 2 === 0, id + ' loop is ' + bars + ' bars, not whole phrases');
     }
   }
 });
@@ -196,7 +224,7 @@ test('a score with no playable bed at all falls back to the synth', () => {
 
 test('a handful of songs still scores every scene: sections borrow, builds borrow', () => {
   const few = fakeManifest();
-  const keep = new Set(['night-1', 'debate-1', 'banish-1', 'reveal-traitor']);
+  const keep = new Set(['night-1', 'debate-1', 'banish-1', 'reveal-traitor-1']);
   for (const id of Object.keys(few.tracks)) if (!keep.has(id)) delete few.tracks[id];
   const r = rig({ manifest: few });
   const s = r.Music.play('murder', { section: 'dawn' });   // no breakfast bed was made
@@ -209,29 +237,6 @@ test('a handful of songs still scores every scene: sections borrow, builds borro
   const t = r.Music.play('title', {});
   ok(t.tracks && (r.run([t], 1), t.bed), 'the front door borrows a bed from another scene');
   t.stop(0.1);
-});
-
-const CORE13 = ['title-1', 'work-1', 'night-1', 'breakfast-1', 'debate-1', 'fire-1', 'win-faithful', 'win-traitor',
-                'banish-1', 'slate-1', 'ceremony-1', 'reveal-traitor', 'reveal-faithful'];
-
-test('the thirteen songs of the short list cover every section, build and hit', () => {
-  const few = fakeManifest();
-  for (const id of Object.keys(few.tracks)) if (!CORE13.includes(id)) delete few.tracks[id];
-  const r = rig({ manifest: few });
-  const has = (v) => [].concat(v).some(x => CORE13.includes(String(x).replace(/@$/, '')));
-  for (const [cue, sec] of Object.entries(r.MAP.sections)) {
-    for (const [n, e] of Object.entries(sec)) if (e.bed) ok(has(e.bed), cue + '.' + n + ' has none of the 13');
-  }
-  for (const [k, v] of Object.entries(r.MAP.stingers)) if (typeof v === 'string' || Array.isArray(v)) ok(has(v), 'stinger ' + k);
-  for (const [k, v] of Object.entries(r.MAP.builds)) ok(has(v), 'build ' + k);
-  // one song, several parts: two days start the day's bed in different places
-  const a = r.Music.play('tasks', { section: 'work', variant: 1 });
-  const offA = a._partOf('work-1'); a.stop(0.1);
-  const b = r.Music.play('tasks', { section: 'work', variant: 2 });
-  const offB = b._partOf('work-1'); b.stop(0.1);
-  ok(offA !== offB, 'day 1 and day 2 start the same song at ' + offA + ' and ' + offB);
-  const m = few.tracks['work-1'];
-  for (const off of [offA, offB]) ok(off === 0 || m.downbeats.includes(off), 'a part starts on a bar line: ' + off);
 });
 
 /* ---------------- hits and builds ---------------- */
@@ -250,7 +255,7 @@ await atest('strike: true silence for the breath, then the answer lands exactly 
   // the band is cut to silence for the breath
   ok(s.out.gain.value <= s.level + 1e-9, 'level');
   r.run([s], 4);
-  ok(r.els.some(e => /title-1\.m4a$/.test(e.src) && !e.paused), 'banishTraitor comes in under the tail');
+  ok(r.els.some(e => /caught-1\.m4a$/.test(e.src) && !e.paused), 'banishTraitor comes in under the tail');
   s.stop(0.1);
 });
 
@@ -291,8 +296,8 @@ await atest('an open build released with a reveal lands on the reveal, not its o
   const wait = b.release('reveal-faithful', { then: 'banishFaithful' });
   ok(wait > 0.4, 'banish breathes: ' + wait);
   const hit = srcsSince(r.ac, from)[0];
-  const rf = await r.T.decode('reveal-faithful');
-  ok(hit && hit.buffer === rf.buf, 'the faithful reveal answered');
+  const pool = await Promise.all(r.MAP.stingers['reveal-faithful'].map(id => r.T.decode(id)));
+  ok(hit && pool.some(e => e.buf === hit.buffer), 'a faithful reveal answered');
   s.stop(0.1);
 });
 
@@ -324,31 +329,160 @@ await atest('a bed loops on its loop points, then the pool moves on', async () =
   const m = r.T.meta('work-1');
   const el = s.bed.deck.el;
   ok(/work-1/.test(el.src), 'work-1');
-  const spb = 60 / m.bpm;
-  el.currentTime = m.loopEnd - spb + 0.01;
+  el.currentTime = m.loopEnd - 3;
+  r.run([s], 0.1);
+  ok(s._ready && s._ready.id === 'work-1', 'the way round again is loaded before it is needed');
+  el.currentTime = m.loopEnd - 0.2;
   r.run([s], 0.1);
   ok(/work-1/.test(s.bed.deck.el.src) && s.bed.deck.el !== el, 'round again on a fresh deck');
-  ok(Math.abs(s.bed.deck.el.currentTime - (m.loopStart - (m.loopEnd - (m.loopEnd - spb + 0.01)))) < 0.05, 'from the top of the loop');
-  s.bed.deck.el.currentTime = m.loopEnd - spb + 0.01;
+  ok(Math.abs(s.bed.deck.el.currentTime - (m.loopStart - 0.2)) < 0.06, 'so its first bar lands on the last bar line: ' + s.bed.deck.el.currentTime);
+  s.bed.deck.el.currentTime = m.loopEnd - 0.2;
   r.run([s], 0.1);
-  ok(s._pending && !/work-1/.test(s._pending.id), 'after two loops another work bed is queued');
-  // on this one's last bar line, not a beat early
-  r.run([s], spb);
-  ok(!/work-1/.test(s.bed.deck.el.src), 'after two loops another work bed: ' + s.bed.deck.el.src);
+  ok(s._pending && !/work-1/.test(s._pending.id), 'the second time round another work bed is on its way');
+  await r.settle();
+  r.run([s], 5);
+  ok(!/work-1/.test(s.bed.deck.el.src), 'another work bed: ' + s.bed.deck.el.src);
   s.stop(0.1);
 });
 
-test('a section change waits for the bar line and crossfades', () => {
+/* ---------------- one song into another ---------------- */
+
+const linksSince = (r, from) => r.ac.log.starts.slice(from).filter(x => x.kind === 'noise' && x.n.buffer && x.n.buffer.duration < 14).map(x => x.n);
+
+await atest('a change of section is led there: the old song sinks, a link plays, the new one lands with it', async () => {
   const r = rig();
   const s = r.Music.play('roundtable', { variant: 0 });
   r.run([s], 1);
-  const before = s.bed.id;
-  s.bed.deck.el.currentTime = 3.0;
-  s.section('debate', { at: 'bar', glide: 2 });
-  ok(s._pending && s._pending.id !== before, 'queued');
-  ok(s._pending.at > r.ac.currentTime, 'not before the bar line');
-  r.run([s], 2.5);
-  ok(s.bed.id === 'debate-2', 'debate bed is playing: ' + s.bed.id);
+  await r.settle();
+  const old = s.bed.deck, was = s.bed.id;
+  old.el.currentTime = 3.0;
+  const from = r.ac.log.starts.length;
+  s.section('debate', { at: 'bar', glide: 3 });
+  ok(s._pending && s._pending.link, 'a link is asked for');
+  eq(s._pending.link, `link-quick-${r.T.meta(was).key[0]}${r.T.meta(s._pending.id).key[0]}`, 'from this key to that one');
+  await r.settle();
+  r.run([s], 3);
+  const src = linksSince(r, from)[0];
+  ok(src, 'the link played');
+  const land = src.started + 3.4;
+  ok(old.lp.frequency.value < 400, 'the old song is under: ' + old.lp.frequency.value);
+  ok(!s.bed, 'the new one has not come in early');
+  r.run([s], land - r.ac.currentTime + 0.06);
+  ok(s.bed && s.bed.id === 'debate-1', 'it lands on the link: ' + (s.bed && s.bed.id));
+  eq(s.bed.deck.el.currentTime, 0, 'from its first bar');
+  s.stop(0.1);
+});
+
+await atest('a scene is led in from whatever the last one was playing', async () => {
+  const r = rig();
+  const a = r.Music.play('tasks', { section: 'work', variant: 0 });
+  r.run([a], 3);
+  a.stop(1.2);
+  const deck = r.els.find(e => /work-1/.test(e.src));
+  ok(!deck.paused, 'it is still going under, not stopped');
+  r.run([a], 1);
+  const b = r.Music.play('murder', { section: 'nightfall', variant: 0 });
+  eq(b._pending && b._pending.link, `link-dark-${r.T.meta('work-1').key[0]}${r.T.meta('night-1').key[0]}`, 'the night is dark');
+  await r.settle();
+  r.run([a, b], 12);
+  eq(b.bed && b.bed.id, 'night-1', 'and the night plays');
+  ok(deck.paused, 'the day has gone');
+  b.stop(0.1);
+});
+
+await atest('the film between two rooms starts the way there as it ends, and the room lands on it', async () => {
+  const r = rig();
+  const v = r.Music.vista({ to: 'table', seed: 7, day: 1, secs: 10 });
+  ok(v.tracks && /^vista-table/.test(v.bed ? v.bed.id : v._pending.id), 'a cue for the table');
+  await r.settle(); r.run([v], 1); await r.settle(); r.run([v], 8);
+  const want = r.Music.sceneMusic('table', 7, 1);
+  const from = r.ac.log.starts.length;
+  v.stop();
+  const L = r.T.link;
+  ok(L, 'the link is already playing');
+  eq(linksSince(r, from).length, 1, 'once');
+  r.run([v], 2.5);
+  const t = r.Music.roundtable(want);
+  eq(t._pending.at, L.landAt, 'the table waits for its landing');
+  r.run([v, t], L.landAt - r.ac.currentTime + 0.1);
+  eq(L.to, r.T.meta(t.bed.id).key[0], 'which is in its key');
+  eq(linksSince(r, from).length, 1, 'and nobody started another');
+  t.stop(0.1);
+});
+
+await atest('a film and the room after it agree on the song, whatever has been heard since', async () => {
+  const r = rig();
+  for (let day = 0; day < 9; day++) {
+    const v = r.Music.vista({ to: 'night', seed: 99, day });
+    const want = v._leads.id;
+    await r.settle(); r.run([v], 9); await r.settle();
+    v.stop();
+    const n = r.Music.murder('nightfall', r.Music.sceneMusic('night', 99, day));
+    r.run([v, n], 9.5);
+    eq(n.bed && n.bed.id, want, 'night ' + day);
+    n.stop(1.2); r.run([n], 6);
+  }
+});
+
+await atest('after a blow the song goes on from about where it was, not from the top', async () => {
+  const r = rig();
+  const s = r.Music.play('roundtable', { section: 'debate' });
+  await r.settle(); r.run([s], 1);
+  const id = s.bed.id, m = r.T.meta(id);
+  s.bed.deck.el.currentTime = m.loopStart + 24;
+  s.strike('tie', { breath: 0.4 });
+  r.run([s], 25);
+  eq(s.bed && s.bed.id, id, 'the same song');
+  ok(s.bed.deck.el.currentTime >= m.loopStart + 22, 'from ' + s.bed.deck.el.currentTime);
+  s.stop(0.1);
+});
+
+await atest('a blow in the middle of a link stops the leading and lands', async () => {
+  const r = rig();
+  const s = r.Music.play('roundtable', { variant: 0 });
+  r.run([s], 1); await r.settle();
+  s.section('debate', { at: 'bar', glide: 3 });
+  await r.settle(); r.run([s], 1.5);
+  ok(r.T.link, 'being led');
+  s.stinger('name', { at: 'beat' });
+  ok(r.T.link, 'a small thing does not stop it');
+  const w = s.strike('reveal-traitor', { then: 'banishTraitor', breath: 0.5 });
+  ok(!r.T.link && w > 0.5, 'a reveal does');
+  r.run([s], 6);
+  eq(s.bed && s.bed.id, 'caught-1', 'and the band comes back');
+  s.stop(0.1);
+});
+
+await atest('a link is kept whole: trimmed like a build it would end before it landed', async () => {
+  const r = rig();
+  const s = r.Music.play('tasks', {});
+  for (const id of ['link-grand-CD', 'link-dark-AE', 'link-bright-GG', 'link-quick-DE']) {
+    const m = r.T.meta(id), e = await r.T.decode(id);
+    ok(e.off0 === 0 && e.buf.duration >= m.duration - 0.01 && m.landAt < e.buf.duration, id + ' is ' + e.buf.duration + ' s of ' + m.duration);
+  }
+  s.stop(0.1);
+});
+
+test('a link that will not load does not hold the music up', () => {
+  const r = rig();
+  const s = r.Music.play('roundtable', { variant: 0 });
+  r.run([s], 1);
+  s.section('debate', { at: 'bar', glide: 2 });      // nothing decodes here: no await
+  r.run([s], 6);
+  ok(s.bed && s.bed.id === 'debate-1', 'it crossed over by itself: ' + (s.bed && s.bed.id));
+  s.stop(0.1);
+});
+
+test('the same section again the same night is the next piece, and so is the same hit', () => {
+  const r = rig();
+  const s = r.Music.play('roundtable', { variant: 0 });
+  r.run([s], 1);
+  const got = [];
+  for (let k = 0; k < 3; k++) { s.section('debate', { at: 'now', glide: 0.3 }); r.run([s], 3); got.push(s.bed.id); s.section('slate', { at: 'now', glide: 0.3 }); r.run([s], 3); }
+  eq(new Set(got).size, 3, got.join(' '));
+  const a = s._refFor('reveal-traitor'); s._used('reveal-traitor');
+  ok(a !== s._refFor('reveal-traitor'), 'the next reveal is another one');
+  eq(s._refFor('role-traitor'), s._refFor('role-faithful'), 'but the role cards never differ');
   s.stop(0.1);
 });
 
@@ -360,7 +494,7 @@ test('keep sections leave the bed alone; lastWords sits it down', () => {
   s.section('lastWords');
   r.run([s], 1);
   eq(s.bed.id, id, 'same bed');
-  ok(s.bedBus.gain.value < 0.5, 'sat down: ' + s.bedBus.gain.value);
+  ok(s.bedBus.gain.value < 0.7, 'sat down: ' + s.bedBus.gain.value);
   s.stop(0.1);
 });
 

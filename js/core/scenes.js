@@ -484,6 +484,8 @@ const Scenes = (() => {
            get performing() { return performing > 0; },
            get botSpeechBlocked() {
              const s = typeof Session !== 'undefined' && Session.state;
+             // a film between rooms, or a room still waiting for the last browser to arrive
+             if (startOff || (typeof Vista !== 'undefined' && Vista.playing)) return true;
              return performing > 0 || !!(active && active.botIntroPending) || !!(s && s.phase === 'hill');
            } };
 })();

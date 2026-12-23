@@ -1114,9 +1114,9 @@ const Music = (() => {
      visit gets the next of its three arrangements (see `main.js`). */
   const title = (o = {}) => play('title', { section: 'gate', variant: o.variant });
   // Explore: the castle with nothing at stake
-  const explore = () => play('explore', { section: 'roam' });
+  const explore = () => play('explore', { section: 'roam', variant: Math.floor(Math.random() * 60) });
   // the hill: the main title
-  const ceremony = () => play('ceremony');
+  const ceremony = (o = {}) => play('ceremony', { variant: o.variant, seed: o.seed });
   /* the day in the castle: driving, and faster when the bell goes.
      `variant` picks the day's arrangement and `key` moves it, so no two
      days in a run sound the same — see `dayMusic` */
@@ -1129,6 +1129,21 @@ const Music = (() => {
   const roundtable = (o = {}) => play('roundtable', { section: 'gather', variant: o.variant, key: o.key, seed: o.seed });
   const murder = (section = 'nightfall', o = {}) => play('murder', { section, variant: o.variant, key: o.key, seed: o.seed });
 
+  /* The film between two rooms (`scenes/vista.js`): a short cue for the
+     room it leads `to`, and it knows the piece that room opens on, so
+     when it stops the band is already on its way there. There is no
+     synth for it: with no recorded score the castle has only the wind. */
+  function vista(o = {}) {
+    if (!AudioBus.ready || typeof MusicTracks === 'undefined' || !MusicTracks.usable('vista')) return SILENT;
+    const opens = MusicTrackMap.opens[o.to];
+    if (!opens) return SILENT;
+    const next = o.to === 'tasks' || o.to === 'finale' ? dayMusic(o.seed, o.day)
+      : sceneMusic(o.to, o.seed, o.day);
+    const v = dayMusic((o.seed | 0) ^ 0x51f3, o.day);
+    return play('vista', { section: o.talk ? o.to + 'Talk' : o.to, seed: v.seed, variant: v.variant,
+                           leads: MusicTracks.opening(opens[0], opens[1], next) });
+  }
+
   /* The day's arrangement and key, from the run seed and the day: the
      same night for everybody in it, a different one tomorrow. The key
      only ever moves the castle cues, never the fire, whose pouches
@@ -1139,7 +1154,9 @@ const Music = (() => {
     // no two days running get the same arrangement
     const h = Math.imul((seed | 0) ^ 0x6d75, 0x85ebca6b) >>> 0;
     const d = Math.max(0, day | 0);
-    return { variant: (h >>> 7) % 6 + d, key: DAY_KEYS[d % DAY_KEYS.length],
+    // 840 divides evenly by every pool size up to eight, so each scene's choice is as good
+    // as its own: this day song does not always come with that night song
+    return { variant: (h >>> 7) % 840 + d, key: DAY_KEYS[d % DAY_KEYS.length],
              seed: (h ^ Math.imul(d + 1, 0x9e3779b1)) | 0 };
   }
 
@@ -1178,7 +1195,7 @@ const Music = (() => {
   }
 
   return { title, ceremony, tasks, verdict, finale, play, explore,
-           roundtable, murder, dayMusic, sceneMusic, SCENE_KEYS, formAt,
+           roundtable, murder, vista, dayMusic, sceneMusic, SCENE_KEYS, formAt,
            duckAll, stopAll, pauseAll, sectionAll, stingerAll, verdictCue,
            Score, SILENT, PROGRESSIONS, STINGERS, CUES, hash, nextBeat, clock: Clock,
            get budget() { return BUDGET; }, setBudget(n) { BUDGET = Math.max(40, n | 0); Late.base = BUDGET; Late.cut = 0; },

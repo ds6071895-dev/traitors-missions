@@ -1,29 +1,31 @@
 /* ------------------------------------------------------------------
-   music/track-map.js — which recorded track plays where.
+   music/track-map.js — which piece of the film score plays where.
 
-   The score is now recorded (ACE-Step 1.5; see scripts/music-gen), and
-   the scenes still talk to it in the synth's words: a cue, its section
-   names, stinger names and build shapes. This file is the translation,
-   as data. `music/tracks.js` plays it.
+   The score is a library of pieces written for this castle (see
+   scripts/score), and the scenes still talk to it in the synth's words:
+   a cue, its section names, stinger names and build shapes. This file is
+   the translation, as data. `music/tracks.js` plays it.
 
    sections[cue][name]
-     { bed: [ids] }   a pool of beds; the score's variant picks one
+     { bed: [ids] }   a pool of beds; the score's variant picks one, and a
+                      section that comes round again gets the next of them
      { keep: true }   whatever is playing carries on (the build or the
                       next section does the work)
      { keep: true, duck: k }  carries on, sitting at k of its level
-     part: 'intro' | 'calm' | 'drive'   which part of the song suits the
+     after: secs      the song before it is given this long first
+     part: 'intro' | 'calm' | 'drive'   which part of the piece suits the
                       moment: its quiet opening, a low phrase to talk
                       over, or its loudest stretch (ranked from the
                       manifest's energy curve). Left out: any phrase.
    stingers[name]
-     'id'             a hit track, played from its impact
+     [refs]           a pool of hits, walked so no two run alike
      'id@'            the impact of a build track, played as a hit
-     [refs]           the first of these that has a track (a score made
-                      by hand may not have every one)
      { duck: k }      no track: the bed takes a breath (k of its level)
    builds[shape]      a pool of build tracks, see `music/build.js`
    answers            stingers whose own hit answers a build, instead of
                       the build's own impact (`release` in tracks.js)
+   manner[cue]        how the room is led into a scene: the kind of link
+                      that carries it there from the last one's key
 
    Every name a scene can call is in here, mapped or deliberately
    quiet; test/music-tracks.test.js holds the scenes to that.
@@ -32,107 +34,140 @@ const MusicTrackMap = (() => {
   const KEEP = { keep: true };
   const BREATHE = { duck: 0.6 };
   const NONE = { duck: 1 };
+  // 'work', 8 -> work-1 … work-8
+  const N = (name, n) => Array.from({ length: n }, (_, i) => `${name}-${i + 1}`);
 
-  const NIGHT = ['night-2', 'night-1', 'night-3'];
-  const WORK = ['work-1', 'work-2', 'work-3', 'work-4', 'work-5'];
-  // the sad and the quiet: a lament if there is one, else the uneasy morning
-  const LAMENT = ['walkout-1', 'breakfast-1'];
-  const DANGER = ['danger-1', 'danger-2', 'debate-1'];
-  const DEBATE = ['debate-2', 'debate-3', 'debate-1'];
-  const FIRE = ['fire-1', 'fire-2'];
+  const WORK = N('work', 8);
+  const RUSH = N('rush', 3);
+  const DANGER = N('danger', 3);
+  const EXPLORE = N('explore', 3);
+  const NIGHT = N('night', 6);
+  const CONCLAVE = N('conclave', 4);
+  const DEED = N('deed', 3);
+  const DAWN = N('dawn', 4);
+  const BREAKFAST = N('breakfast', 5);
+  const ABSENCE = N('absence', 3);
+  const WALKOUT = N('walkout', 3);
+  const SAVED = N('saved', 2);
+  const GATHER = N('gather', 3);
+  const DEBATE = N('debate', 6);
+  const SLATE = N('slate', 3);
+  const VERDICTWAIT = N('verdictwait', 2);
+  const CAUGHT = N('caught', 2);
+  const TITLE = N('title', 3);
+  const WELCOME = N('welcome', 2);
+  const FIRE = N('fire', 4);
+  const AFTER = N('after', 2);
+  const turn = (pool, k) => pool.slice(k).concat(pool.slice(0, k));
+
+  const work = { bed: WORK };
+  const rush = { bed: RUSH, part: 'drive' };
 
   const sections = {
     title: {
-      gate: { bed: ['title-1', 'title-2', 'title-3'], part: 'intro' },
-      gate2: { bed: ['title-2', 'title-3', 'title-1'], part: 'intro' },
-      gate3: { bed: ['title-3', 'title-1', 'title-2'], part: 'intro' },
+      gate: { bed: TITLE, part: 'intro' },
+      gate2: { bed: TITLE, part: 'intro' },
+      gate3: { bed: TITLE, part: 'intro' },
       anthem: KEEP, anthem2: KEEP, anthem3: KEEP,
     },
     ceremony: {
-      title: { bed: ['title-3', 'title-1'], part: 'drive' },
-      wiseCall: { bed: DANGER, part: 'calm' },
+      title: { bed: WELCOME, part: 'intro' },
+      wiseCall: { bed: ['wise-1'], part: 'intro' },
       wiseClock: KEEP,
       wiseRise: KEEP,
-      wiseReveal: { bed: ['title-3', 'title-1'], part: 'drive' },
+      wiseReveal: { bed: turn(TITLE, 1), part: 'drive' },
     },
     tasks: {
-      work: { bed: WORK }, workHunt: { bed: WORK }, workReel: { bed: WORK },
-      workHeist: { bed: WORK }, workPipes: { bed: WORK },
-      bell: { bed: DANGER, part: 'drive' }, bellHunt: { bed: DANGER, part: 'drive' }, bellHeist: { bed: DANGER, part: 'drive' },
-      bellPipes: { bed: DANGER, part: 'drive' }, bellReel: { bed: DANGER, part: 'drive' },
+      work, workHunt: work, workReel: work, workHeist: work, workPipes: work,
+      bell: rush, bellHunt: rush, bellHeist: rush, bellPipes: rush, bellReel: rush,
       twist: KEEP,
     },
     roundtable: {
-      gather: { bed: ['debate-1', 'breakfast-2'], part: 'intro' },
-      debate: { bed: DEBATE, part: 'calm' }, debateClock: { bed: DEBATE, part: 'calm' },
-      slate: { bed: ['danger-2', 'danger-1', 'debate-1'], part: 'calm' },
-      reveal: { bed: ['danger-1', 'danger-2', 'debate-1'], part: 'calm' },
-      lastWords: { keep: true, duck: 0.45 },
+      gather: { bed: GATHER, part: 'intro' },
+      debate: { bed: DEBATE, part: 'intro' }, debateClock: { bed: turn(DEBATE, 3), part: 'intro' },
+      slate: { bed: SLATE, part: 'intro' },
+      reveal: { bed: VERDICTWAIT, part: 'intro' },
+      lastWords: { keep: true, duck: 0.6 },
       drumroll: KEEP,
-      walkout: { bed: LAMENT, part: 'intro' },
+      walkout: { bed: WALKOUT, part: 'intro' },
       overruleRise: KEEP,
-      overrule: { bed: ['title-3', 'title-1'], part: 'drive' },
-      banishTraitor: { bed: ['title-1', 'title-3'], part: 'drive' },
-      banishFaithful: { bed: LAMENT, part: 'intro' },
+      overrule: { bed: turn(CAUGHT, 1), part: 'drive' },
+      banishTraitor: { bed: CAUGHT, part: 'drive' },
+      banishFaithful: { bed: WALKOUT, part: 'intro' },
     },
     murder: {
-      nightfall: { bed: NIGHT }, nightGlass: { bed: NIGHT }, nightBells: { bed: NIGHT },
-      conclave: { bed: ['night-1', 'night-3', 'night-2'], part: 'calm' },
-      deed: { bed: ['night-3', 'night-1'], part: 'drive' },
-      dawn: { bed: ['breakfast-1', 'breakfast-2'], part: 'intro' },
-      breakfast: { bed: ['breakfast-1', 'breakfast-2'], part: 'calm' },
-      absence: { bed: LAMENT, part: 'intro' },
-      saved: { bed: ['breakfast-2', 'breakfast-1'], part: 'drive' },
+      nightfall: { bed: NIGHT, part: 'intro' }, nightGlass: { bed: turn(NIGHT, 2), part: 'intro' }, nightBells: { bed: turn(NIGHT, 4), part: 'intro' },
+      conclave: { bed: CONCLAVE, part: 'intro' },
+      deed: { bed: DEED },
+      dawn: { bed: DAWN, part: 'intro' },
+      breakfast: { bed: BREAKFAST, part: 'intro' },
+      absence: { bed: ABSENCE, part: 'intro' },
+      saved: { bed: SAVED },
     },
     explore: {
-      roam: { bed: ['explore-1', 'explore-2', 'work-2', 'work-1'] },
-      turret: { bed: ['explore-2', 'explore-1', 'work-2', 'work-1'] },
-      round: { bed: ['explore-1', 'explore-2', 'work-2', 'work-1'] },
+      roam: { bed: EXPLORE },
+      turret: { bed: turn(NIGHT, 1), part: 'intro' },
+      round: { bed: turn(DEBATE, 1), part: 'intro' },
     },
     finale: {
       arrival: { bed: FIRE, part: 'intro' },
       warn: KEEP, floor: KEEP, ballot: KEEP, names: KEEP,
       pouch: { keep: true, duck: 0.7 }, held: { keep: true, duck: 0.7 },
-      afterTraitor: { bed: ['fire-2', 'fire-1'], part: 'drive' },
-      afterFaithful: { bed: ['fire-1', 'fire-2'], part: 'calm' },
+      afterTraitor: { bed: AFTER, part: 'drive' },
+      afterFaithful: { bed: turn(AFTER, 1), part: 'calm' },
       lastPouches: KEEP, finalBurn: KEEP,
-      verdictWin: { bed: ['win-faithful'], part: 'drive' }, verdictWin2: { bed: ['win-faithful'], part: 'drive' },
-      verdictLoss: { bed: ['loss-1', ...LAMENT], part: 'intro' }, verdictLoss2: { bed: ['loss-1', ...LAMENT], part: 'intro' },
-      verdictTraitor: { bed: ['win-traitor'], part: 'drive' }, verdictTraitor2: { bed: ['win-traitor'], part: 'drive' },
-      creditsWin: { bed: ['credits-1', 'win-faithful'], part: 'intro' },
-      creditsLoss: { bed: ['credits-2', 'credits-1', 'win-traitor'] },
-      creditsTraitor: { bed: ['credits-2', 'credits-1', 'win-traitor'] },
+      verdictWin: { bed: N('winfaithful', 2) }, verdictWin2: { bed: turn(N('winfaithful', 2), 1) },
+      verdictLoss: { bed: N('loss', 2), part: 'intro' }, verdictLoss2: { bed: turn(N('loss', 2), 1), part: 'intro' },
+      verdictTraitor: { bed: N('wintraitor', 2) }, verdictTraitor2: { bed: turn(N('wintraitor', 2), 1) },
+      creditsWin: { bed: ['credits-1', 'credits-2'], part: 'intro', after: 30 },
+      creditsLoss: { bed: ['credits-2', 'credits-1'], part: 'intro', after: 30 },
+      creditsTraitor: { bed: ['credits-2', 'credits-1'], part: 'intro', after: 30 },
+    },
+    // the film between two rooms (scenes/vista.js), by the room it leads to
+    vista: {
+      night: { bed: N('vista-night', 4), part: 'intro' },
+      breakfast: { bed: N('vista-breakfast', 4), part: 'intro' },
+      table: { bed: N('vista-table', 3), part: 'intro' },
+      tasks: { bed: N('vista-tasks', 4), part: 'intro' },
+      finale: { bed: N('vista-finale', 3), part: 'intro' },
+      // … and when Claudia is walking in it: the ones written to be talked over come first
+      nightTalk: { bed: ['vista-night-2', 'vista-night-4', 'vista-night-3'], part: 'intro' },
+      breakfastTalk: { bed: ['vista-breakfast-2', 'vista-breakfast-4', 'vista-breakfast-1'], part: 'intro' },
+      tableTalk: { bed: ['vista-table-2', 'vista-table-3', 'vista-table-1'], part: 'intro' },
+      tasksTalk: { bed: ['vista-tasks-2', 'vista-tasks-4', 'vista-tasks-1'], part: 'intro' },
+      finaleTalk: { bed: ['vista-finale-2', 'vista-finale-1', 'vista-finale-3'], part: 'intro' },
     },
   };
 
   /* The stingers. Both colours of the hill's role card are the same hit:
      the music on your phone is heard by every open microphone in the
      room, and a different sound for a Traitor would tell them. */
+  const ROLE = ['role-1@', 'role-2@'];
   const stingers = {
-    'reveal-traitor': 'reveal-traitor',
-    'reveal-faithful': 'reveal-faithful',
-    reveal: ['twist-1', 'slate-1@'],
-    'murder-hit': ['deed-1', 'banish-1@'],
-    'breakfast-absent': ['absence-1@', 'banish-1@'],
-    'last-pouch': ['lastpouch-1@', 'pouch-1@', 'banish-1@'],
-    win: ['ceremony-2@', 'lastpouch-1@', 'ceremony-1@'],
-    'traitor-win': ['slate-2@', 'deed-1', 'banish-1@'],
-    lose: ['absence-1@', 'reveal-faithful'],
-    'role-traitor': ['ceremony-1@', 'ceremony-2@'],
-    'role-faithful': ['ceremony-1@', 'ceremony-2@'],
-    'wise-call': ['wise-1@', 'ceremony-1@'],
+    'reveal-traitor': N('reveal-traitor', 3),
+    'reveal-faithful': N('reveal-faithful', 3),
+    reveal: ['twist-1', 'twist-2'],
+    'murder-hit': N('murder', 3),
+    'breakfast-absent': N('absent', 2),
+    'last-pouch': N('lastpouch', 2),
+    win: ['win-1'],
+    'traitor-win': ['traitorwin-1'],
+    lose: N('lose', 2),
+    'role-traitor': ROLE,
+    'role-faithful': ROLE,
+    'wise-call': ['wisecall-1'],
     'wise-rise': NONE,
-    'wise-reveal': ['wise-1@', 'ceremony-1@'],
-    overrule: ['overrule-1@', 'lastpouch-1@', 'ceremony-1@'],
+    'wise-reveal': ['wisebuild-1@'],
+    overrule: ['overrule-1'],
     'overrule-warn': BREATHE,
-    twist: ['twist-1', 'slate-1@'],
-    'day-end': ['bell-1@', 'bell-2@', 'slate-1@'],
-    'castle-open': ['bell-2@', 'bell-1@', 'slate-1@'],
-    bell: ['bell-2@', 'bell-1@', 'slate-1@'],
-    tie: ['tie-1@', 'slate-1@'],
-    recruited: ['twist-1', 'deed-1', 'slate-1@'],
-    banish: ['pouch-2@', 'pouch-1@', 'slate-1@'],
-    title: ['ceremony-2@', 'ceremony-1@'],
+    twist: ['twist-1', 'twist-2'],
+    'day-end': ['countdown-1@', 'countdown-2@'],
+    'castle-open': N('open', 2),
+    bell: N('bell', 2),
+    tie: N('tie', 2),
+    recruited: N('recruited', 2),
+    banish: ['banishhit-1'],
+    title: ['open-1', 'open-2'],
     'slate-turn': BREATHE,
     vote: BREATHE,
     name: BREATHE,
@@ -153,25 +188,38 @@ const MusicTrackMap = (() => {
   };
 
   const builds = {
-    banish: ['banish-1', 'banish-2'],
-    role: ['ceremony-1', 'ceremony-2'],
-    pouch: ['pouch-1', 'pouch-2', 'slate-1'],
-    slate: ['slate-1', 'slate-2'],
-    count: ['slate-2', 'slate-1'],
-    wise: ['wise-1', 'ceremony-1'],
-    countdown: ['bell-1', 'bell-2', 'slate-1'],
-    letter: ['absence-1', 'banish-1'],
-    twist: ['tie-1', 'overrule-1', 'slate-1'],
+    banish: N('banish', 3),
+    role: N('role', 2),
+    pouch: N('pouch', 3),
+    slate: N('slatebuild', 3),
+    count: N('count', 2),
+    wise: ['wisebuild-1'],
+    countdown: N('countdown', 2),
+    letter: N('letter', 2),
+    twist: ['twistbuild-1'],
+  };
+
+  // how the room is led into each scene, from whatever key the last one was in
+  const manner = {
+    title: 'bright', ceremony: 'bright', explore: 'bright', tasks: 'bright',
+    murder: 'dark', roundtable: 'grand', finale: 'grand', vista: 'quick',
+  };
+  // … except that one cue plays both the night and the morning after it
+  const mannerOf = { 'murder:dawn': 'bright', 'murder:breakfast': 'bright' };
+  // what each scene opens on, for the film that leads there: [cue, section, scene key]
+  const opens = {
+    night: ['murder', 'nightfall'], breakfast: ['murder', 'dawn'], table: ['roundtable', 'gather'],
+    tasks: ['tasks', 'work'], finale: ['finale', 'arrival'],
   };
 
   // a build released with one of these lands on that hit, not its own
-  const answers = new Set(['reveal-traitor', 'reveal-faithful', 'murder-hit', 'twist', 'last-pouch']);
+  const answers = new Set(['reveal-traitor', 'reveal-faithful', 'murder-hit', 'twist', 'last-pouch', 'breakfast-absent', 'overrule']);
 
   /* What each scene will want next, so it can be fetched while this one
      plays: the day goes tasks → night → breakfast → table → (fire). */
   const next = {
     title: ['ceremony'], ceremony: ['tasks'], tasks: ['murder'], murder: ['roundtable'],
-    roundtable: ['tasks', 'finale'], finale: [], explore: [],
+    roundtable: ['tasks', 'finale'], finale: [], explore: [], vista: [],
   };
 
   /* The beds of a cue the castle may move to on its own when the moment
@@ -192,5 +240,5 @@ const MusicTrackMap = (() => {
     finale: ['reveal-traitor', 'reveal-faithful', 'last-pouch', 'win', 'traitor-win', 'lose'],
   };
 
-  return { sections, stingers, builds, answers, next, danger, warm, hits };
+  return { sections, stingers, builds, answers, next, danger, warm, hits, manner, mannerOf, opens };
 })();

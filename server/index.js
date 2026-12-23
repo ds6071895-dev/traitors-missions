@@ -54,7 +54,7 @@ function createServer({ reconnectMs = 15000, heartbeatMs = 10000, maxRooms = 100
       if (req.headers['if-none-match']?.split(/\s*,\s*/).includes(etag)) {
         res.writeHead(304, headers); return res.end();
       }
-      const gzip = /\.(html|js|css|svg)$/.test(file) && stat.size > 1024
+      const gzip = /\.(html|js|css|svg|json)$/.test(file) && stat.size > 1024
         && (req.headers['accept-encoding'] || '').split(',').some(part => {
           const [encoding, ...params] = part.trim().split(';');
           return encoding === 'gzip' && !params.some(p => /^\s*q=0(?:\.0*)?\s*$/.test(p));

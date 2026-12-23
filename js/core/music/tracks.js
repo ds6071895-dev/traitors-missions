@@ -1,14 +1,22 @@
 /* ------------------------------------------------------------------
    music/tracks.js — the recorded score.
 
-   The film score is rendered offline with ACE-Step 1.5 (see
-   scripts/music-gen) into assets/music/*.m4a, with a manifest that knows
-   each track's beat grid, where a build hits and where a bed loops.
-   This file plays it, behind the very surface the synth `Score` in
-   music.js has — `section`, `stinger`, `build` → `release`, `strike`,
-   `coda`, `duck`, `silence`, `setTension`, `setMuffle`, `stop` — so the
-   scenes do not know which band they have. `music/track-map.js` says
-   which track a section, a stinger or a build shape means.
+   The film score is written for this game, as code, and rendered offline
+   with a sampled orchestra (see scripts/score) into assets/music/*.m4a,
+   with a manifest that knows each track's beat grid, where a build hits
+   and where a bed loops. This file plays it, behind the very surface the
+   synth `Score` in music.js has — `section`, `stinger`, `build` →
+   `release`, `strike`, `coda`, `duck`, `silence`, `setTension`,
+   `setMuffle`, `stop` — so the scenes do not know which band they have.
+   `music/track-map.js` says which track a section, a stinger or a build
+   shape means.
+
+   Nothing is ever cut from one song into another. A song that is leaving
+   *sinks*: it darkens and backs away into the hall (`deckSink`). Over it
+   plays a link — a few seconds of orchestra that starts on the old song's
+   chord, turns it, hangs on the dominant of the new one, breathes, and
+   lands on the new song's first bar (`_go`). The links are written for
+   every pair of keys, in four manners: quick, grand, dark and bright.
 
    Two ways to play a file:
 
@@ -39,7 +47,11 @@ const MusicTracks = (() => {
   const HOLD_MAX = 14;         // as music/build.js
   const ROTATE_AFTER = 2;      // loops of one bed before the pool moves on
   const DANGER_MIN = 10;       // seconds between the castle's own changes of bed
-  const MAX_DECKS = 4;
+  const MAX_DECKS = 5;
+  const SINK = 5.0;            // seconds a song takes to go under when a scene ends
+  const FRESH = 7;             // seconds after which a song that has gone is no longer in anybody's ear
+  const LINK_WAIT = 0.9;       // seconds a change waits for its link to load before going without
+  const PRE_ROLL = 0.25;       // seconds of silence or run-up every bed has before its first bar
 
   let manifest = null;
   let status = 'idle';         // idle | loading | ready | failed
@@ -55,7 +67,7 @@ const MusicTracks = (() => {
   const HIT_KEEP = () => (lite() ? 26 : 44);
   const EDGE_OUT = 3.0;        // seconds a cropped buffer fades out over, so it never stops dead
   const EDGE_IN = 0.08;        // and in, where it was cut out of the middle of a bar
-  const CACHE = () => (lite() ? 6 : 10);
+  const CACHE = () => (lite() ? 10 : 18);
 
   const ctxNow = () => (AudioBus.ctx ? AudioBus.ctx.currentTime : 0);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -111,6 +123,8 @@ const MusicTracks = (() => {
 
   // keep only the seconds around the impact: a phone does not need the whole build
   function crop(ctx, full, m) {
+    // a link is all bridge: every second of it is used
+    if (m.kind === 'link') return { buf: full, off0: 0 };
     const sr = full.sampleRate;
     const hit = m.hitAt != null ? m.hitAt : 0;
     const a = m.kind === 'hit' ? Math.max(0, hit - 0.05) : Math.max(0, hit - PRE());
@@ -190,8 +204,14 @@ const MusicTracks = (() => {
     const node = ctx.createMediaElementSource(el);
     const gain = ctx.createGain();
     gain.gain.value = EPS;
+    // its own tone and its own way into the hall, for when it is let go (`deckSink`)
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 20000; lp.Q.value = 0.4;
+    const send = ctx.createGain();
+    send.gain.value = 0;
     node.connect(gain);
-    const d = { el, node, gain, owner: null, id: null, to: null, tok: 0 };
+    gain.connect(lp); lp.connect(send);
+    const d = { el, node, gain, lp, send, owner: null, id: null, to: null, tok: 0 };
     el.addEventListener && el.addEventListener('error', () => {
       if (d.id && el.src && !/^blob:|^data:/.test(el.src)) { bad.add(d.id); failures++; if (d.owner) d.owner._deckFailed(d); }
     });
@@ -212,7 +232,7 @@ const MusicTracks = (() => {
         if (!src || d.id) continue;
         d.el.src = src;
         const p = d.el.play();
-        if (p && p.then) p.then(() => d.el.pause(), () => {});
+        if (p && p.then) p.then(() => { if (!d.owner) d.el.pause(); }, () => {});   // unless a song has it already
       }
     } catch (e) {}
   }
@@ -223,8 +243,9 @@ const MusicTracks = (() => {
     if (!d) { d = DECKS[0]; release(d); }
     d.owner = owner;
     d.tok++;
-    try { d.gain.disconnect(); } catch (e) {}
-    d.gain.connect(target);
+    try { d.lp.disconnect(); } catch (e) {}
+    d.lp.connect(target);
+    d.lp.connect(d.send);
     return d;
   }
 
@@ -232,14 +253,85 @@ const MusicTracks = (() => {
     if (!d) return;
     d.tok++;
     try { d.el.pause(); } catch (e) {}
-    try { d.gain.disconnect(); } catch (e) {}
+    try { d.lp.disconnect(); } catch (e) {}
     d.owner = null;
+  }
+
+  /* The hall the songs go away into: three seconds of a big stone room,
+     made once. A small phone does without it. */
+  let hallIn = null;
+  function hall() {
+    if (hallIn || lite()) return hallIn;
+    const ctx = AudioBus.ctx;
+    if (!ctx || !ctx.createConvolver) return null;
+    try {
+      const sr = ctx.sampleRate, n = Math.floor(3.2 * sr);
+      const ir = ctx.createBuffer(2, n, sr);
+      for (let c = 0; c < 2; c++) {
+        const d = ir.getChannelData(c);
+        let x = 12345 + c * 777, z = 0, e = 0;
+        for (let i = 0; i < n; i++) {
+          x = (Math.imul(x, 1664525) + 1013904223) | 0;
+          const t = i / sr;
+          // it darkens as it dies
+          z += (0.08 + 0.5 * Math.exp(-t * 1.6)) * (x / 2147483648 - z);
+          d[i] = z * Math.exp(-t * 2.2) * Math.min(1, t * 45);
+          e += d[i] * d[i];
+        }
+        const k = 1 / Math.sqrt(e || 1);
+        for (let i = 0; i < n; i++) d[i] *= k;
+      }
+      const conv = ctx.createConvolver();
+      conv.normalize = false;
+      conv.buffer = ir;
+      const lvl = ctx.createGain();
+      lvl.gain.value = LEVEL;
+      conv.connect(lvl); lvl.connect(AudioBus.bus('music'));
+      hallIn = conv;
+    } catch (e) { hallIn = null; }
+    return hallIn;
+  }
+
+  /* Let a song go, as a film does: the top closes, it backs off into the
+     hall, and it is gone in `secs` without ever having stopped. */
+  function deckSink(d, secs) {
+    if (!d) return;
+    const ctx = AudioBus.ctx, t = ctx.currentTime, tok = ++d.tok;
+    const g = d.gain.gain, f = d.lp.frequency, w = d.send.gain;
+    const now = Math.max(EPS, g.value);
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(now, t);
+    g.linearRampToValueAtTime(Math.max(EPS, now * 0.78), t + secs * 0.45);
+    g.linearRampToValueAtTime(EPS, t + secs);
+    f.cancelScheduledValues(t);
+    f.setValueAtTime(18000, t);
+    f.exponentialRampToValueAtTime(1800, t + secs * 0.4);
+    f.exponentialRampToValueAtTime(260, t + secs);
+    const h = hall();
+    if (h) {
+      try { d.send.connect(h); } catch (e) {}
+      w.cancelScheduledValues(t);
+      w.setValueAtTime(EPS, t);
+      w.linearRampToValueAtTime(0.7, t + secs * 0.45);
+    }
+    setTimeout(() => { if (d.tok === tok) release(d); }, (secs + 0.1) * 1000);
+  }
+
+  // fetched and wound to its place, but not started: so it can come in on the second
+  function deckLoad(d, id, offset) {
+    const at = Math.max(0, offset || 0);
+    if (d.id !== id) { d.el.src = url(id); d.id = id; }
+    try { if (Math.abs((d.el.currentTime || 0) - at) > 0.01) d.el.currentTime = at; } catch (e) {}
   }
 
   function deckStart(d, id, offset, fade, level = 1) {
     const ctx = AudioBus.ctx, t = ctx.currentTime;
-    if (d.id !== id) { d.el.src = url(id); d.id = id; }
-    try { d.el.currentTime = Math.max(0, offset || 0); } catch (e) {}
+    deckLoad(d, id, offset);
+    d.lp.frequency.cancelScheduledValues(t);
+    d.lp.frequency.setValueAtTime(20000, t);
+    d.send.gain.cancelScheduledValues(t);
+    d.send.gain.setValueAtTime(0, t);
+    try { d.send.disconnect(); } catch (e) {}
     const g = d.gain.gain;
     g.cancelScheduledValues(t);
     g.setValueAtTime(EPS, t);
@@ -285,7 +377,7 @@ const MusicTracks = (() => {
     const m = meta(id);
     let out = [];
     if (m && m.loopStart != null && m.downbeats && m.downbeats.length) {
-      const bars = m.downbeats.filter(b => b >= m.loopStart && b < m.loopEnd - 8);
+      const bars = m.downbeats.filter(b => b >= m.loopStart && b < m.loopEnd - 20);   // with room to be heard before it comes round
       const E = Array.isArray(m.energy) ? m.energy : null;
       const hop = E && E.length ? m.duration / E.length : 0;
       const spanSecs = 8 * 4 * 60 / (m.bpm || 120);
@@ -303,6 +395,34 @@ const MusicTracks = (() => {
     PHR.set(id, out);
     return out;
   }
+
+  /* ---------------- what is in the room's ear ---------------- */
+
+  const tonicOf = (id) => { const m = meta(id); return m && typeof m.key === 'string' ? m.key.charAt(0) : null; };
+  // the last song anybody heard, whichever scene it belonged to, and when it began to go
+  /* The last dozen songs heard, oldest first, over every scene: pools
+     overlap and days are few, and nothing should come round again while
+     there is a song nobody has heard. */
+  const HEARD = [];
+  const EAR = { tonic: null, gone: 0, led: false };
+  // the link that is playing, if one is: { to, landAt, g, src }
+  let LINK = null;
+  // what the film before a room promised it would open on: { cue, section, id }
+  let LED = null;
+  function heard() {
+    if (!EAR.tonic) return null;
+    return !EAR.gone || ctxNow() - EAR.gone < FRESH ? EAR.tonic : null;
+  }
+  function linkId(style, from, to) {
+    if (!from || !to) return null;
+    for (const st of [style, 'grand', 'quick']) {
+      const id = `link-${st}-${from}${to}`;
+      if (playable(id)) return id;
+    }
+    return null;
+  }
+  const mannerFor = (cue, section) => MusicTrackMap.mannerOf[cue + ':' + section] || MusicTrackMap.manner[cue] || 'grand';
+  const linkNow = () => (LINK && ctxNow() < LINK.landAt - 0.35 ? LINK : null);
 
   class TrackScore {
     constructor(cueName, opts = {}) {
@@ -334,6 +454,7 @@ const MusicTracks = (() => {
       this.seed = opts.seed | 0;
       this.variant = opts.variant | 0;
       this.key = opts.key | 0;
+      this._leads = opts.leads || null;      // the bed the next scene opens on, if it is known (`leadsTo`)
       this.tension = 0.5; this.intensity = 1; this._tens = null; this._toneK = -1;
       this.flags = {};
       this.silent = false; this.paused = false;
@@ -349,6 +470,8 @@ const MusicTracks = (() => {
       this.speakDuck = true; this._talking = false;
       this.timer = null;
       this._picks = {};
+      this._where = {};                      // where each bed had got to when it was last cut off
+      this._uses = {};                       // how often a section or a hit has come round
       const first = opts.section && this.map[opts.section] ? opts.section : this.names[0];
       this.secName = first;
     }
@@ -367,11 +490,15 @@ const MusicTracks = (() => {
       if (!pool || !pool.length) return null;
       const n = pool.length;
       const start = ((this.variant | 0) + salt) % n;
+      let stale = null;
       for (let k = 0; k < n; k++) {
         const id = pool[(start + k + n) % n];
-        if (playable(id)) return id;
+        if (!playable(id)) continue;
+        // something this player heard a scene or two ago can wait, if there is anything else
+        if (!HEARD.includes(id)) return id;
+        if (!stale || HEARD.indexOf(id) < HEARD.indexOf(stale)) stale = id;
       }
-      return null;
+      return stale;
     }
 
     // one track per build shape for the life of this score, so it can be fetched ahead
@@ -384,6 +511,28 @@ const MusicTracks = (() => {
           || this._pick([].concat(...Object.values(MusicTrackMap.builds)));
       }
       return this._picks[shape];
+    }
+
+    /* The hit a stinger means. A pool of them is walked, so the third
+       Traitor of the night does not fall to the same chord as the first;
+       two stingers with one pool (the two role cards) always agree. */
+    _refFor(kind) {
+      const s = MusicTrackMap.stingers[kind];
+      if (!Array.isArray(s)) return typeof s === 'string' ? s : null;
+      const pool = s.filter(r => parseRef(r));
+      if (!pool.length) return null;
+      const name = s.join();
+      let h = 0;
+      for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0;
+      return pool[(Math.abs(h) + Math.abs(this.seed % 97) + (this.variant | 0) + (this._uses[name] | 0)) % pool.length];
+    }
+    _used(kind) {
+      const s = MusicTrackMap.stingers[kind];
+      if (!Array.isArray(s)) return;
+      const name = s.join();
+      this._uses[name] = (this._uses[name] | 0) + 1;
+      const next = parseRef(this._refFor(kind));
+      if (next) decode(next.id);
     }
 
     // the first bed this cue can play from any of its sections, then from the whole score
@@ -402,10 +551,12 @@ const MusicTracks = (() => {
       const c = this.ctx, t = c.currentTime;
       this.out.gain.cancelScheduledValues(t);
       this.out.gain.setValueAtTime(EPS, t);
-      this.out.gain.linearRampToValueAtTime(this.level, t + 2.2);
+      this.out.gain.linearRampToValueAtTime(this.level, t + (heard() ? 0.4 : 2.2));
       const clock = typeof Music !== 'undefined' && Music.clock;
       this.timer = clock ? clock.add(() => this._pump()) : (() => { const iv = setInterval(() => this._pump(), 60); return () => clearInterval(iv); })();
+      this._first = true;
       this._enter(this.secName, { at: 'now', glide: 0.6 });
+      this._first = false;
       this._warm();
       return this;
     }
@@ -419,9 +570,10 @@ const MusicTracks = (() => {
         }
       }
       for (const ref of MusicTrackMap.hits[this.cueName] || []) {
-        const r = parseRef(MusicTrackMap.stingers[ref] || ref);
+        const r = parseRef(this._refFor(ref));
         if (r) decode(r.id);
       }
+      this._warmLinks();
       const nextCues = MusicTrackMap.next[this.cueName] || [];
       setTimeout(() => {
         for (const cue of nextCues) {
@@ -431,6 +583,16 @@ const MusicTracks = (() => {
           if (id && typeof fetch !== 'undefined') fetch(url(id)).catch(() => {});
         }
       }, 8000);
+    }
+
+    // the quick links out of the song that is playing, into the other songs of this scene
+    _warmLinks() {
+      if (this._leads) { const id = linkId(this._leads.style, this.bed && tonicOf(this.bed.id), tonicOf(this._leads.id)); if (id) decode(id); }
+      const from = this.bed ? tonicOf(this.bed.id) : null;
+      if (!from) return;
+      const want = new Set();
+      for (const e of Object.values(this.map)) if (e.bed) { const id = linkId('quick', from, tonicOf(this._pick(e.bed))); if (id) want.add(id); }
+      [...want].slice(0, 4).forEach(decode);
     }
 
     section(name, o = {}) {
@@ -453,10 +615,16 @@ const MusicTracks = (() => {
       this._keepDuck = 1;
       this._bedLevel(1, wasDuck < 0.9 ? 2 : 0.6);
       // a score made by hand may not have this section's beds: borrow one of the cue's
-      const id = this._pick(e.bed) || this._anyBed();
+      // back in the same section later the same night: the next song of its pool
+      const seen = this._uses['s:' + name] | 0;
+      // the film before this room has already led everybody to one of these
+      const led = LED && LED.cue === this.cueName && LED.section === name && playable(LED.id) ? LED.id : null;
+      if (this._first || led) LED = null;
+      const id = led || this._pick(e.bed, seen) || this._anyBed();
       if (!id) return;
       if (this.bed && this.bed.id === id && !this._pending) return;
       if (this._pending && this._pending.id === id) return;
+      this._uses['s:' + name] = seen + 1;
       const now = this.ctx.currentTime;
       let at = now;
       if (o.at !== 'now' && this.bed) at = this.nextBeat(o.at === 'beat' ? 'beat' : 'bar');
@@ -465,15 +633,96 @@ const MusicTracks = (() => {
       const glide = clamp(o.glide != null ? o.glide : 1.5, 0.25, 4);
       // a hit still ringing goes as the new bed arrives, not on top of it
       if (this._hits.length) this._fadeHits(at, Math.max(glide, 1.5) + 0.5);
-      this._queue(id, e.bed, at - now, this.bed ? glide : Math.min(glide, 1.2), this._partOf(id));
+      // the credits let the verdict have its say first
+      if (e.after && this.bed && this.bed.at != null) at = Math.max(at, this.bed.at + e.after);
+      const off = this._partOf(id);
+      // a hit is its own bridge, and a scene that says "now" means now: everything else is led there
+      const urgent = o.at === 'now' && glide < 0.5 && !this._first;
+      if (!urgent && !this._hits.length && this._go(id, e.bed, off, { at, style: this._first ? null : 'quick' })) return;
+      this._queue(id, e.bed, at - now, this.bed ? glide : Math.min(glide, 1.2), off);
     }
 
-    /* One song, several parts. With only a few songs made, the same bed
-       comes back scene after scene and day after day; starting it from a
-       different bar line of its loop each time (chosen by the score's
-       variant and the section, so everybody in the room hears the same)
-       makes it sound like another part of the film rather than a repeat. */
-    /* And the right part of it for the moment: each section says what
+    /* Lead the room from the song in its ear to this one: the old one
+       sinks, a link plays over it, and the new one comes in on the bar
+       the link lands on. False if there is nothing to lead from, or no
+       link: the caller crosses over by itself. `style` left out is the
+       manner of this scene's own opening. */
+    _go(id, pool, offset, o = {}) {
+      const from = this.bed ? tonicOf(this.bed.id) : heard();
+      const now = this.ctx.currentTime;
+      const running = linkNow();
+      // the scene before has already begun to lead here (`stop`)
+      if (running && !this.bed) {
+        this._prep(id, offset);
+        this._pending = { id, pool, at: running.landAt, fade: 0.06, offset };
+        return true;
+      }
+      // a room that took longer to stand up than its link did: it is in the key already, so just come in
+      if (!this.bed && EAR.led && from === tonicOf(id)) return false;
+      const lid = linkId(o.style || mannerFor(this.cueName, this.secName), from, tonicOf(id));
+      if (!lid) return false;
+      this._pending = { id, pool, at: Infinity, fade: 0.06, offset, link: lid, from: Math.max(now, o.at || now), until: Math.max(now, o.at || now) + LINK_WAIT };
+      decode(lid);
+      this._pumpLink(now);
+      return true;
+    }
+
+    // start the link as soon as it is loaded and its bar has come; without it, sink and cross over
+    _pumpLink(now) {
+      const P = this._pending;
+      if (!P || !P.link || now < P.from - 0.05) return;
+      const e = ready(P.link);
+      if (!e && now < P.until && playable(P.link)) return;
+      const old = this.bed;
+      if (!e) {
+        P.link = null; P.at = now + (old ? 1.2 : 0); P.fade = 2.4;
+        if (old) { deckSink(old.deck, 3.6); this.bed = null; }
+        return;
+      }
+      const L = this._playLink(P.link, Math.max(now + 0.02, P.from));
+      if (old) { deckSink(old.deck, Math.min(SINK + 1, (L.landAt - now) * 0.86)); this.bed = null; }
+      P.link = null; P.at = L.landAt;
+      this._prep(P.id, P.offset);
+    }
+
+    _playLink(lid, at) {
+      const e = ready(lid), m = meta(lid), c = this.ctx;
+      const src = c.createBufferSource();
+      src.buffer = e.buf;
+      const g = c.createGain();
+      g.gain.value = 1;
+      src.connect(g); g.connect(this.fxBus);
+      src.start(at);
+      const L = { src, g, to: tonicOf(lid), landAt: at + (m.landAt != null ? m.landAt : 3), end: at + m.duration };
+      LINK = L;
+      src.onended = () => { if (LINK === L) LINK = null; try { g.disconnect(); } catch (x) {} };
+      return L;
+    }
+    _cutLink(fade) {
+      const L = LINK;
+      if (!L) return;
+      LINK = null;
+      const t = this.ctx.currentTime;
+      try {
+        L.g.gain.cancelScheduledValues(t);
+        L.g.gain.setValueAtTime(Math.max(EPS, L.g.gain.value), t);
+        L.g.gain.linearRampToValueAtTime(EPS, t + Math.max(0.03, fade));
+        L.src.stop(t + Math.max(0.03, fade) + 0.02);
+      } catch (e) {}
+    }
+
+    // have the next song loaded and wound on before its bar comes
+    _prep(id, offset) {
+      if (this._ready && this._ready.id === id) return;
+      if (this._ready) release(this._ready);
+      const d = acquire(this, this.bedBus);
+      deckLoad(d, id, Math.max(0, offset || 0));
+      this._ready = d;
+    }
+
+    /* The part of a piece a moment starts on. Every piece opens quietly and
+       grows, so unless the map says otherwise a scene hears it from the top.
+       each section says what
        it wants (`part` in the map) — 'intro' is the top of the song, its
        quiet opening; 'calm' a low phrase under talk; 'drive' the loudest
        stretch; anything else, any phrase. The phrases are ranked by how
@@ -483,16 +732,10 @@ const MusicTracks = (() => {
       const m = meta(id);
       if (!m) return 0;
       const want = part || (this.map[this.secName] && this.map[this.secName].part) || 'any';
-      if (want === 'intro') return 0;
+      if (want === 'intro' || want === 'any') return 0;
       const P = phrasesOf(id);
       if (!P.length) return 0;
       const n = Math.abs((this.variant | 0) + this.names.indexOf(this.secName) * 3 + (this.cueName.length | 0));
-      if (want === 'any') {
-        if (n % 4 === 0) return 0;                     // a quarter of the time, the top of the song
-        // never the quietest phrase of all for a scene that just wants music
-        const pool = P.length > 3 ? P.slice().sort((x, y) => x.e - y.e).slice(1) : P;
-        return pool[(n * 7) % pool.length].t;
-      }
       const ranked = P.slice().sort((x, y) => x.e - y.e);
       const third = Math.max(1, Math.ceil(ranked.length / 3));
       const pool = want === 'calm' ? ranked.slice(0, third) : ranked.slice(-third);
@@ -509,11 +752,18 @@ const MusicTracks = (() => {
       this._pending = null;
       if (!P || !playable(P.id)) return;
       const old = this.bed;
-      const d = acquire(this, this.bedBus);
+      this._leave();
+      const d = this._ready && this._ready.id === P.id ? this._ready : acquire(this, this.bedBus);
+      if (this._ready && this._ready !== d) release(this._ready);
+      this._ready = null;
       deckStart(d, P.id, P.offset || 0, P.fade);
-      if (old) deckFade(old.deck, P.fade);
-      this.bed = { deck: d, id: P.id, pool: P.pool, loops: old && old.id === P.id ? old.loops : 0, xf: false };
+      // round again is the same players playing on; anybody else's song is let go
+      if (old) { if (old.id === P.id) deckFade(old.deck, Math.max(1.6, P.fade)); else deckSink(old.deck, Math.max(2.2, P.fade * 1.5)); }
+      EAR.tonic = tonicOf(P.id); EAR.gone = 0; EAR.led = false;
+      { const i = HEARD.indexOf(P.id); if (i >= 0) HEARD.splice(i, 1); HEARD.push(P.id); if (HEARD.length > 12) HEARD.shift(); }
+      this.bed = { deck: d, id: P.id, pool: P.pool, loops: old && old.id === P.id ? old.loops : 0, xf: false, at: this.ctx.currentTime };
       this._lastBed = { id: P.id, pool: P.pool };
+      this._warmLinks();
     }
 
     _deckFailed(d) {
@@ -617,6 +867,7 @@ const MusicTracks = (() => {
       if (!!on === this.silent && fade == null) return;
       this.silent = !!on;
       this._silentAt = t;
+      if (on) this._cutLink(Math.max(0.03, fade != null ? fade : 0.5));
       const g = this.out.gain;
       g.cancelScheduledValues(t);
       g.setValueAtTime(Math.max(EPS, g.value), t);
@@ -733,8 +984,18 @@ const MusicTracks = (() => {
 
     stinger(kind, o = {}) {
       if (!this.ok) return;
-      const s = MusicTrackMap.stingers[kind];
+      const m0 = MusicTrackMap.stingers[kind];
+      if (m0 == null) return;
+      const s = Array.isArray(m0) ? this._refFor(kind) : m0;
       if (s == null) return;
+      /* While the room is being led somewhere, the landing is the
+         punctuation: a soft one is dropped, and a blow (one with no beat
+         to wait for) stops the leading and lands. */
+      if (typeof s === 'string' && (linkNow() || (this._pending && this._pending.link))) {
+        if (o.at === 'bar' || o.at === 'beat') return;
+        this._cutLink(0.25);
+        if (this._pending) { this._pending.link = null; this._pending.at = this.ctx.currentTime + 2.5; this._pending.fade = 2; }
+      }
       if (this.silent) this.silence(false, 0);
       if (!Array.isArray(s) && typeof s === 'object') { if (s.duck < 1) this._breathe(s.duck); return; }
       /* On the band's beat: asked for, or — when the next beat is close
@@ -743,6 +1004,7 @@ const MusicTracks = (() => {
       let T = o.at === 'bar' ? this.nextBeat('bar') : o.at === 'beat' ? this.nextBeat('beat') : now + 0.01;
       if (o.at == null && this.bed && !this.silent) { const nb = this.nextBeat('beat'); if (nb - now < 0.2) T = Math.max(T, nb); }
       this._hit(s, T, { duck: 0.18 });
+      this._used(kind);
     }
 
     /* ---------------- builds ---------------- */
@@ -792,6 +1054,8 @@ const MusicTracks = (() => {
         b.setValueAtTime(Math.max(EPS, b.value), now);
         b.linearRampToValueAtTime(EPS, startAt + rise + 0.2);
         this._fadeHits(now, rise + 0.2);
+        this._cutLink(rise + 0.2);
+        if (this._pending && this._pending.link) { this._pending.link = null; this._pending.at = now + rise; }
       }
 
       function kill(fade) {
@@ -848,18 +1112,20 @@ const MusicTracks = (() => {
       const cut = breath > 0.05 ? clamp(breath * 0.45, 0.12, 0.9) : 0.03;
       if (this._build) { const b = this._build; this._build = null; try { b.cancel(cut); } catch (e) {} }
       this._cutHits(cut);
-      const was = this.bed;
-      if (was) { deckFade(was.deck, cut); this.bed = null; }
+      this._cutLink(cut);
+      const was = this.bed || (this._pending && { id: this._pending.id, pool: this._pending.pool }) || this._lastBed;
+      if (this.bed) { this._leave(); deckFade(this.bed.deck, cut); this.bed = null; }
       this._pending = null;
 
       // which hit answers
-      const own = MusicTrackMap.stingers[sting];
+      const own = this._refFor(sting) || MusicTrackMap.stingers[sting];
       let ref = null;
       const isRef = (v) => typeof v === 'string' || Array.isArray(v);
       if (MusicTrackMap.answers.has(sting) && isRef(own)) ref = own;
       else if (o._from) ref = o._from + '@';
       else if (isRef(own)) ref = own;
       const tail = ref ? this._hit(ref, T, {}) : 0;
+      if (ref && ref === own) this._used(sting);
 
       // and what comes after it
       this._ended = o.end ? T - 0.001 : 0;
@@ -889,7 +1155,7 @@ const MusicTracks = (() => {
         if (then) {
           this.secName = then;
           const e = this.map[then];
-          if (e.bed) { const id = this._pick(e.bed); if (id) back(id, e.bed, this._partOf(id, e.part)); }
+          if (e.bed) { const seen = this._uses['s:' + then] | 0; this._uses['s:' + then] = seen + 1; const id = this._pick(e.bed, seen); if (id) back(id, e.bed, this._partOf(id, e.part)); }
           else if (was) back(was.id, was.pool, this._resumeAt(was.id));
         } else if (was) {
           back(was.id, was.pool, this._resumeAt(was.id));
@@ -898,8 +1164,22 @@ const MusicTracks = (() => {
       return T - now;
     }
 
-    // where a bed picks up again after a hit: the top of its loop, a downbeat
-    _resumeAt(id) { const m = meta(id); return (m && m.loopStart) || 0; }
+    /* Where a bed picks up again after a hit: not from the top, but at
+       the next phrase after the one it was cut off in, as if the band had
+       gone on underneath. Round again if there is not much of it left. */
+    _resumeAt(id) {
+      const m = meta(id);
+      if (!m) return 0;
+      const top = m.loopStart || 0, was = this._where[id];
+      if (was == null) return top;
+      const next = phrasesOf(id).map(p => p.t).filter(t => t >= was - 1).sort((a, b) => a - b)[0];
+      return next != null && next < (m.loopEnd || m.duration) - 12 ? next : top;
+    }
+    _leave() {
+      if (!this.bed) return;
+      const el = this.bed.deck.el;
+      this._where[this.bed.id] = el.currentTime || 0;
+    }
 
     /* The end of a scene: the bed lands on its next bar line and dies
        away, instead of being stopped mid-phrase. */
@@ -921,41 +1201,65 @@ const MusicTracks = (() => {
       return lead;
     }
 
-    /* A scene's end. Whatever the scene asked, a recorded bed is not
-       snapped off: it fades over at least STOP_MIN on an equal-power
-       curve, under whatever the next scene starts. */
+    /* A scene's end. The song is not faded out, it is let go: it sinks
+       into the hall under whatever comes next. If the score was told
+       where the night goes from here (`leads`), the link there starts
+       now, across the cut, and the next scene's band lands on it. */
     stop(fade = 1.2) {
       if (!this.ok) return;
       if (this._stopped) return;
-      fade = Math.max(STOP_MIN, fade * 2);
+      this._stopped = true;
       if (this._live) this._live.delete(this);
-      if (this._build) this._build.cancel(Math.min(0.3, fade));
-      if (this.timer) { this.timer(); this.timer = null; }
+      if (this._build) this._build.cancel(0.6);
       const t = this.ctx.currentTime, g = this.out.gain;
-      g.cancelScheduledValues(t);
-      g.setValueAtTime(Math.max(EPS, g.value), t);
-      g.setTargetAtTime(EPS, t, fade / 4.5);
-      const bed = this.bed;
+      const quick = fade <= 0.6;            // leaving the game, not a change of scene
+      const secs = quick ? STOP_MIN : clamp(fade * 4, STOP_MIN + 0.6, SINK);
+      let stay = secs;
+      const from = this.bed ? tonicOf(this.bed.id) : null;
+      if (this.bed) { EAR.tonic = from; EAR.gone = t; EAR.led = false; deckSink(this.bed.deck, secs); }
+      if (this._ready) { release(this._ready); this._ready = null; }
+      this._fadeHits(t, secs);
+      const N = this._leads;
+      if (N) LED = N;
+      if (N && !quick && !this.silent && playable(N.id)) {
+        const lid = linkId(N.style, from || heard(), tonicOf(N.id));
+        if (lid && ready(lid)) {
+          const L = this._playLink(lid, t + 0.05);
+          stay = L.end - t;
+          this._linger = true;
+          // from its landing on, the room is already in the new key
+          EAR.tonic = L.to; EAR.gone = L.landAt; EAR.led = true;
+        }
+      }
       this.bed = null; this._pending = null;
+      if (!this._linger) {
+        // the scene's own level goes with it, last
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(Math.max(EPS, g.value), t);
+        g.setValueAtTime(Math.max(EPS, g.value), t + secs * 0.6);
+        g.linearRampToValueAtTime(EPS, t + secs);
+        if (this.timer) { this.timer(); this.timer = null; }
+      }
       setTimeout(() => {
-        if (bed) release(bed.deck);
+        if (this.timer) { this.timer(); this.timer = null; }
         this._cutHits(0.02);
         try { this.out.disconnect(); } catch (e) {}
         try { this.bedBus.disconnect(); } catch (e) {}
-      }, (Math.max(0.05, fade) + 0.2) * 1000);
-      this._stopped = true;
+      }, (stay + 0.3) * 1000);
     }
 
     /* ---------------- the clock ---------------- */
 
     _pump() {
-      if (!this.ok || this._stopped) return;
+      if (!this.ok) return;
       const now = this.ctx.currentTime;
+      if (this._stopped) { if (this._linger) this._listen(now); return; }
       if (this.silent && now - (this._silentAt || now) > SILENCE_MAX) this.silence(false);
       if (this._ended && now > this._ended + CODA_MAX) {
         this._ended = 0;
         if (!this.bed && this._lastBed) this._queue(this._lastBed.id, this._lastBed.pool, 0, 1.5);
       }
+      if (this._pending && this._pending.link) this._pumpLink(now);
       if (this._pending && now >= this._pending.at - 0.03) this._startPending();
       if (this._build) { try { this._build.pump(now); } catch (e) { this._build = null; } }
       if (this.paused) return;
@@ -973,6 +1277,44 @@ const MusicTracks = (() => {
         this.tone.frequency.setTargetAtTime(1600 * Math.pow(20000 / 1600, tk), now, 0.4);
       }
 
+      this._listen(now);
+      this._dangerTick(now);
+
+      // the bed: loop on its loop points, and move on through its pool
+      const b = this.bed;
+      if (!b || b.xf || this._pending) return;
+      const m = meta(b.id), el = b.deck.el;
+      if (!m) return;
+      const pos = el.currentTime || 0;
+      const left = m.loopEnd ? m.loopEnd - pos : Infinity;
+      const others = (b.pool || []).filter(x => x !== b.id && playable(x));
+      const moveOn = b.loops + 1 >= ROTATE_AFTER && others.length && !this._dangerOwns();
+      // the way round again is loaded a few seconds before it is needed
+      if (left < 5 && left > 1 && !moveOn && !this._ready) this._prep(b.id, Math.max(0, m.loopStart - PRE_ROLL));
+      if (left <= PRE_ROLL + 0.04) {
+        b.loops++;
+        if (moveOn) {
+          // a long scene does not hear one track four times: the pool moves on, led there like any other change
+          const next = others[(b.loops + this.variant) % others.length];
+          if (!this._go(next, b.pool, 0, { style: 'quick', at: now + Math.max(0, left) })) {
+            this._queue(next, b.pool, Math.max(0, left), 2.4, 0);
+          }
+        } else {
+          // round again: the same track from its loop's first bar, landing on this one's last bar line,
+          // with this one's last chord still ringing in the hall
+          b.xf = true;
+          this._queue(b.id, b.pool, 0, 0.12, Math.max(0, m.loopStart - Math.max(0, left)));
+          if (this.bed) this.bed.loops = b.loops;
+        }
+      } else if (el.ended || (!m.loopEnd && pos >= m.duration - 0.3)) {
+        // a one-shot that has finished: it stays finished
+        this.bed = null;
+        release(b.deck);
+      }
+    }
+
+    // somebody is talking: the band sits under them
+    _listen(now) {
       if (this.speakDuck) {
         let loud = false;
         try {
@@ -983,36 +1325,6 @@ const MusicTracks = (() => {
           this._talking = loud;
           this.talk.gain.setTargetAtTime(loud ? TALK_DUCK : 1, now, loud ? 0.08 : 0.8);
         }
-      }
-
-      this._dangerTick(now);
-
-      // the bed: loop on its loop points, and move on through its pool
-      const b = this.bed;
-      if (!b || b.xf || this._pending) return;
-      const m = meta(b.id), el = b.deck.el;
-      if (!m) return;
-      const pos = el.currentTime || 0;
-      const spb = 60 / (m.bpm || 120);
-      if (m.loopEnd && pos >= m.loopEnd - spb) {
-        b.loops++;
-        const others = (b.pool || []).filter(x => x !== b.id && playable(x));
-        if (b.loops >= ROTATE_AFTER && others.length && !this._dangerOwns()) {
-          // a long scene does not hear one track four times: the pool moves on
-          const next = others[(b.loops + this.variant) % others.length];
-          const nm = meta(next);
-          // the next song's first bar lands on this one's last bar line
-          this._queue(next, b.pool, Math.max(0, m.loopEnd - pos), 2.4, (nm && nm.loopStart) || 0);
-        } else {
-          // round again: the same track from the top of its loop, a beat's crossfade
-          const left = Math.max(0, m.loopEnd - pos);
-          this._queue(b.id, b.pool, 0, Math.max(0.25, left + spb * 0.5), Math.max(0, m.loopStart - left));
-          if (this.bed) this.bed.loops = b.loops;
-        }
-      } else if (el.ended || (!m.loopEnd && pos >= m.duration - 0.3)) {
-        // a one-shot that has finished: it stays finished
-        this.bed = null;
-        release(b.deck);
       }
     }
 
@@ -1032,13 +1344,26 @@ const MusicTracks = (() => {
       if (want !== D.on && now - D.at > DANGER_MIN) {
         D.on = want; D.at = now;
         const id = want ? this._pick(pool) : this._pick(cur.bed);
-        if (id && id !== this.bed.id) this._queue(id, want ? pool : cur.bed, this.nextBeat('bar') - now, 2.5);
+        if (id && id !== this.bed.id) {
+          const at = this.nextBeat('bar'), into = want ? pool : cur.bed;
+          if (!this._go(id, into, 0, { style: 'quick', at })) this._queue(id, into, at - now, 2.5);
+        }
       }
     }
   }
 
   function score(cue, opts = {}, live) {
     return new TrackScore(cue, Object.assign({}, opts, { _live: live }));
+  }
+
+  /* The bed a cue will open on, without playing it: how a film scene
+     between two rooms knows which key it is leading to. */
+  function opening(cue, section, opts = {}) {
+    if (!usable(cue)) return null;
+    const e = MusicTrackMap.sections[cue][section];
+    if (!e || !e.bed) return null;
+    const id = TrackScore.prototype._pick.call({ variant: opts.variant | 0 }, e.bed);
+    return id ? { id, cue, section, style: mannerFor(cue, section) } : null;
   }
 
   // the live score's next beat, for staging that wants to land on it
@@ -1049,7 +1374,7 @@ const MusicTracks = (() => {
 
   if (typeof window !== 'undefined' && typeof document !== 'undefined') init();
 
-  return { init, setManifest, usable, score, decode, unlock, nextBeatOf, TrackScore, DEAD,
+  return { init, setManifest, usable, score, opening, linkId, EAR, get link() { return LINK; }, decode, unlock, nextBeatOf, TrackScore, DEAD,
            get status() { return status; }, get manifest() { return manifest; },
            get bad() { return bad; }, disable(v = true) { disabled = !!v; },
            get disabled() { return disabled; }, topOf, meta, url };

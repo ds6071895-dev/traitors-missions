@@ -1,0 +1,5 @@
+// node install.js [--prune]   what publish.js made -> the game's assets/music + manifest.json (atomically: files first, manifest last)
+const fs=require('fs');const D=__dirname,OUT=require('path').join(__dirname,'../../assets/music');const ids=fs.readdirSync(D+'/meta').filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)).sort();const tracks={};let mb=0;
+for(const id of ids){const m=JSON.parse(fs.readFileSync(`${D}/meta/${id}.json`));const src=`${D}/pub/${id}.m4a`,dst=`${OUT}/${m.file}`;const st=fs.statSync(src);mb+=st.size/1e6;if(!fs.existsSync(dst)||fs.statSync(dst).size!==st.size||!fs.readFileSync(src).equals(fs.readFileSync(dst)))fs.copyFileSync(src,dst);tracks[id]=m}
+fs.writeFileSync(OUT+'/manifest.json.new',JSON.stringify({version:2,tracks}));fs.renameSync(OUT+'/manifest.json.new',OUT+'/manifest.json');
+const extra=fs.readdirSync(OUT).filter(f=>f.endsWith('.m4a')&&!tracks[f.slice(0,-4)]);if(process.argv.includes('--prune'))extra.forEach(f=>fs.unlinkSync(`${OUT}/${f}`));console.log(ids.length,'pieces',mb.toFixed(0)+'MB;',extra.length,'old files',process.argv.includes('--prune')?'removed':'still there',extra.join(' '))

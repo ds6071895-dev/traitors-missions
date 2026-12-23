@@ -99,6 +99,7 @@ const Show = (() => {
     VoiceChat.openFloor();
     Net.disconnect();
     Scenes.stop();
+    if (typeof Vista !== 'undefined') Vista.end();
     if (typeof ChoreGames !== 'undefined') ChoreGames.close(false);
     Voice.stop();
     Voice.setRemote(false);
@@ -166,6 +167,17 @@ const Show = (() => {
     (async () => {
       await outro(controller.signal);
       if (controller.signal.aborted || !running) return;
+      /* The film between two rooms (vista.js): the grounds from the air,
+         or Claudia out walking in them. Whatever goes wrong with it is
+         its own business — the next room opens regardless. The host puts
+         the night's clock out of reach first, whether or not this
+         browser shows the film: somebody else's may. */
+      if (typeof Vista !== 'undefined') {
+        if (phase === 'night' && isHost && Session.holdNight) Session.holdNight(40000);
+        try { if (Vista.wanted(phase)) await Vista.play({ to: phase, signal: controller.signal }); }
+        catch (e) { console.warn('vista', e); }
+        if (controller.signal.aborted || !running) return;
+      }
       await Interlude.play({ to: phase, signal: controller.signal,
                              twist: typeof Twists !== 'undefined' ? Twists.cardLine(Session.state) : null }, swap);
     })().catch(showBuildError);

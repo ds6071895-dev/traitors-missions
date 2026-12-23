@@ -1,0 +1,15 @@
+// Ten seconds, from the runner's side: harpsichord and celesta counting, the bass falling by semitones, woodwinds climbing the
+// banister. The top is a level D with the winds trilling; and then the bell comes in E flat, which nobody expected.
+module.exports={id:'countdown-2',kind:'build',key:'Gm',bpm:144,bars:10,hit:6,title:'On the Banister',write(p){
+ p.harmony(0,[['Gm',1],['D/F#',1],['Gm/F',1],['C/E',1],['D7b9',2],['Eb',2],['Gm',2]]);
+ p.ost('hpsi',0,6,'0213 0213',[.6,.85],{div:2,lo:55});p.ost('celesta',0,4,'3.2.1.2.',[.36,.56],{div:2,lo:74});p.drum('_claves',0,6,'x.x.',[.44,.56],{div:1});p.drum('_tri',0,4,'x...',.28,{div:1});
+ p.tune(0,'G2:1 G2:1 G2:1 G2:1 | F#2:1 F#2:1 F#2:1 F#2:1 | F2:1 F2:1 F2:1 F2:.5 F2:.5 | E2:1 E2:.5 E2:.5 E2:1 E2:.5 E2:.5',[['vcpz',0,1],['cbsp',0,.7],['piano',0,.5]],[.65,1]);
+ const wd={atk:.01,rel:.1};p.tune(0,'G4:.5 A4:.5 Bb4:.5 A4:.5 Bb4:.5 C5:.5 D5:.5 Bb4:.5 | A4:.5 Bb4:.5 C5:.5 Bb4:.5 C5:.5 D5:.5 E5:.5 F#5:.5 | G5:.5 F5:.5 G5:.5 A5:.5 Bb5:.5 A5:.5 Bb5:.5 D6:.5 | C6:.5 Bb5:.5 C6:.5 D6:.5 E6:.5 D6:.5 E6:.5 G6:.5',[['fl',0,.75,wd],['vlnsp',0,.75]],[.6,1.1]);p.tune(1,'A3:.5 Bb3:.5 C4:.5 Bb3:.5 C4:.5 D4:.5 E4:.5 F#4:.5 | G4:.5 F4:.5 G4:.5 A4:.5 Bb4:.5 A4:.5 Bb4:.5 D5:.5 | C5:.5 Bb4:.5 C5:.5 D5:.5 E5:.5 D5:.5 E5:.5 G5:.5',[['cl',0,.75,wd],['vlasp',0,.6]],[.7,1.1]);
+ p.pad('vla',1,3,[.2,.6],{lo:55,hi:70,n:3});p.pad('hn',2,2,[.2,.6],{lo:52,hi:67,n:2});p.drum('_tumba',1,3,'x..x..x.',[.3,.6],{div:2,m:62});p.drum('_snare',2,2,'x.xxx.xx',[.24,.55],{div:2});p.bass(0,4,[.3,.6],{lo:28,note:{atk:.1}});
+ // level
+ p.note('cb',p.at(4)-.02,2*p.barLen,38,.66,{atk:.04});p.note('subs',p.at(4),2*p.barLen,26,.62,{atk:.04});for(const b of[4,5]){for(let i=0;i<16;i++){const k=i%2;p.note('fl',p.at(b,i/4),p.q/4,k?87:86,.62,wd);p.note('cl',p.at(b,i/4),p.q/4,k?75:74,.6,wd);p.note('xylo',p.at(b,i/4),0,k?87:86,.3)}p.tune(b,'D3:.5 D3:.5 Eb3:1 D3:.5 D3:.5 F#3:1',[['tbn',0,.9],['hn',1,.8],['tuba',-1,.5]],1);p.note('_roll',p.at(b),p.barLen+.05,50,[.42,.42],{atk:.03})}
+ p.ost('vcsp',4,2,'0001 0001 0001 0001',.9,{div:4,lo:38});p.ost('vlasp',4,2,'0123 4321',.85,{div:4,lo:57});p.pad('vlntr',4,2,.75,{lo:72,hi:87,n:3,note:{atk:.05}});p.drum('_snare',4,2,'X.xxx.xx',.6,{div:2});p.drum('_bd',4,2,'X.X.',.34,{div:1,m:57});p.drum('taiko',4,2,'x..x..xx',.55,{div:2,m:43,spread:.6});
+ // E flat
+ p.boom(p.at(6),1.1,{m:39,sub:27});p.crash(p.at(6),.44);p.note('bells',p.at(6),0,51,1.1);p.note('bells',p.at(6),0,67,.5);for(const[i,m,g]of[['cb',39,.75],['tuba',39,.6],['tbn',46,.62],['tbn',51,.62],['hn',58,.62],['hn',63,.62],['hn',67,.5],['tpt',70,.42],['vla',67,.5],['vln',75,.6],['vln',82,.45],['choir',63,.42],['choir',70,.42]])p.note(i,p.at(6),1.7*p.barLen,m,[g,g*.3],{atk:.02,rel:1.2});
+ for(const[i,m,g]of[['cb',31,.5],['vc',43,.4],['vc',50,.36],['vla',58,.32],['choir',62,.2]])p.note(i,p.at(8)-.1,1.6*p.barLen,m,[g,g*.1],{atk:.4,rel:1.2});p.note('bells',p.at(8),0,55,.6);p.tune(8,'-:1 D6:1 Eb6:.5 D6:1.5',[['celesta',0,.36]],.9);p.note('subs',p.at(6),1.8*p.barLen,27,[.62,.35]);p.note('subs',p.at(8),1.8*p.barLen,31,[.4,.02]);
+}};

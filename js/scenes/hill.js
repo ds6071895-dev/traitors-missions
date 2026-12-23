@@ -67,7 +67,7 @@ class HillScene {
 
     Scenes.Cine.on(true);
     Scenes.Cine.bars(false);
-    this.music = Music.ceremony();
+    this.music = Music.ceremony(Music.dayMusic(Session.state.seed, 0));
     this.wind = AudioBus.wind();
     // a breeze under Claudia and the Traitors' choosing, not a gale over them
     if (this.wind) this.wind.set(0.08);
