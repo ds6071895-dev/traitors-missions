@@ -1336,5 +1336,7 @@ const Stage = (() => {
     return fire;
   }
 
-  return { build, HOURS };
+  return { build, HOURS, seatLayout,
+           // the furniture on its own, for a film that dresses the whole house (truth.js)
+           furniture: { table: buildTable, breakfast: buildLongTable, conclave: buildConclave } };
 })();

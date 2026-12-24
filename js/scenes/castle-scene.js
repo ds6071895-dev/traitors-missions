@@ -478,6 +478,33 @@ class CastleScene {
     const key = rows.filter(r => r[1] === rows[0][1]).map(r => r[0]).sort().join(',');
     return { rows, gap, left, key };
   }
+  /* What she reads out, and what the card says: everybody who is level,
+     however many that is, and never fewer than the top three. */
+  static countCard(m, nm) {
+    const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+    const w = (n) => WORDS[n] || String(n);
+    const Cap = (t) => t.replace(/^./, c => c.toUpperCase());
+    const top = m.rows.filter(r => r[1] === m.rows[0][1]);
+    const votes = (n) => w(n) + (n === 1 ? ' vote' : ' votes');
+    let text;
+    if (m.gap === 0) {
+      text = (top.length > 3
+        ? Cap(votes(top[0][1])) + ' each for ' + top.slice(0, -1).map(r => nm(r[0])).join(', ') + ' and ' + nm(top[top.length - 1][0]) + '.'
+        : top.map(r => Cap(votes(r[1])) + ' for ' + nm(r[0]) + '.').join(' '))
+        + (top.length > 2 ? ' ' + Cap(w(top.length)) + ' of you, level.' : ' Level.')
+        + ' And ' + w(m.left) + (m.left === 1 ? ' slate' : ' slates') + ' still to turn.';
+    } else {
+      const second = m.rows.filter(r => r[1] === m.rows[1][1]);
+      text = 'That is ' + votes(m.rows[0][1]) + ' for ' + nm(m.rows[0][0]) + '. '
+        + Cap(second.map(r => w(r[1]) + ' for ' + nm(r[0])).join(', ')) + '. '
+        + (m.left === 1 ? 'One slate left. It could still go either way.' : 'With ' + w(m.left) + ' still to come, this could go anywhere.');
+    }
+    // those she names, and the third if there is one; a name and its number stay on one line
+    const said = m.gap === 0 ? top.length : 1 + m.rows.filter(r => r[1] === m.rows[1][1]).length;
+    const shown = m.rows.slice(0, Math.max(3, said));
+    return { text, top, shown: shown.length,
+             board: shown.map(r => (String(nm(r[0])).toUpperCase() + ' ' + r[1]).replace(/ /g, '\u00a0')).join(' · ') };
+  }
   async _countMoment(tally, counted, said) {
     const s = Session.state, f = s.finale;
     if (!f || f.sealed) return;
@@ -487,27 +514,11 @@ class CastleScene {
     const m = CastleScene.countMoment(tally, left, said, Session.alive().length, counted);
     if (!m) return;
     counted.n++; counted.last = said; counted.key = m.key;
-    const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-    const w = (n) => WORDS[n] || String(n);
     const nm = (id) => { const p = Session.playerById(id); return p ? (p.local ? 'You' : p.name) : 'somebody'; };
-    const top = m.rows.filter(r => r[1] === m.rows[0][1]);
-    const votes = (n) => w(n) + (n === 1 ? ' vote' : ' votes');
-    let text;
-    if (m.gap === 0) {
-      text = top.map(r => votes(r[1]).replace(/^./, c => c.toUpperCase()) + ' for ' + nm(r[0]) + '.').join(' ')
-        + (top.length > 2 ? ' Three of you, level.' : ' Level.')
-        + ' And ' + w(m.left) + (m.left === 1 ? ' slate' : ' slates') + ' still to turn.';
-    } else {
-      const second = m.rows.filter(r => r[1] === m.rows[1][1]);
-      text = 'That is ' + votes(m.rows[0][1]) + ' for ' + nm(m.rows[0][0]) + '. '
-        + second.map(r => w(r[1]) + ' for ' + nm(r[0])).join(', ').replace(/^./, c => c.toUpperCase()) + '. '
-        + (m.left === 1 ? 'One slate left. It could still go either way.' : 'With ' + w(m.left) + ' still to come, this could go anywhere.');
-    }
-    const board = m.rows.slice(0, 3).map(r => (Session.playerById(r[0]) || {}).local ? 'YOU ' + r[1]
-      : String(nm(r[0])).toUpperCase() + ' ' + r[1]).join(' · ');
+    const { text, top, board, shown } = CastleScene.countCard(m, nm);
     if (this.music && this.music.setTension) this.music.setTension(1, 0.6);
     const build = this.music && this.music.build ? this.music.build({ shape: 'count' }) : null;
-    Scenes.Cine.card({ kicker: 'The count', title: board, tone: 'slate', cls: 'count heat-3',
+    Scenes.Cine.card({ kicker: 'The count', title: board, tone: 'slate', cls: 'count heat-3' + (shown > 3 ? ' many' : ''),
                        sub: m.left + (m.left === 1 ? ' slate' : ' slates') + ' to turn' });
     Scenes.Drama.shot(this.stage, 'claudia', { cut: true, push: 0.12, speed: 0.45 });
     await Scenes.run([{ line: { text }, hold: 0.2 }], this);

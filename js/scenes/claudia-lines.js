@@ -29,11 +29,6 @@ const ClaudiaLines = (() => {
       [ "Everybody gets thirty seconds.", "Nobody gets thirty-one." ],
       [ "One speaker. Thirty seconds.", "The rest of you, watch their hands." ]
     ],
-    "floorOpenAgain": [
-      [ "Again. One at a time." ],
-      [ "Round once more.", "Make it count." ],
-      [ "Thirty seconds each. Again." ]
-    ],
     "floorTo": [
       [ "{name}. The room is yours." ],
       [ "{name}. Go on." ],
@@ -230,6 +225,46 @@ const ClaudiaLines = (() => {
     "historyOpen": [
       [ "Now.", "Let me tell you what really happened." ],
       [ "And now, the truth.", "All of it." ]
+    ],
+    /* The film of it (truth.js). Everybody hears the same words, so
+       nobody in them is ever "you". */
+    "truthTraitors": [
+      [ "Your Traitors.", "{names}." ],
+      [ "Here is who lied to you.", "{names}." ],
+      [ "It was {names}." ]
+    ],
+    "truthNobody": [
+      [ "There was no Traitor.", "There never was." ]
+    ],
+    "truthPoison": [
+      [ "{name} never felt a thing." ],
+      [ "It only took a moment.", "Poor {name}." ],
+      [ "{name} took it with a smile." ],
+      [ "One small thing, hand to hand.", "Goodnight, {name}." ],
+      [ "And {name} said thank you." ]
+    ],
+    "truthShield": [
+      [ "That should have been the end of {name}.", "The shield held." ],
+      [ "{name} was poisoned.", "And hard work saved them." ]
+    ],
+    "truthUnused": [
+      [ "{name} had the poison all day.", "And could not do it." ],
+      [ "{name} lost their nerve." ]
+    ],
+    "truthWrong": [
+      [ "{name} was telling the truth." ],
+      [ "You sent {name} away.", "Faithful." ],
+      [ "Look at {name}.", "Faithful, the whole time." ]
+    ],
+    "truthRight": [
+      [ "{name}.", "That one, you got right." ],
+      [ "{name} was a Traitor.", "And you saw it." ]
+    ],
+    "truthOfferYes": [
+      [ "They knocked for {name}.", "And {name} said yes." ]
+    ],
+    "truthOfferNo": [
+      [ "They knocked for {name}.", "And {name} said no." ]
     ],
     "closest": [
       [ "Closest to the truth: {name}." ],
@@ -583,10 +618,10 @@ const ClaudiaLines = (() => {
       [ "Red.", "{name}. Traitor." ]
     ],
     "endPouches": [
-      [ "The game is over.", "But you will not leave not knowing." ]
+      [ "But you will not leave not knowing.", "The pouches, one at a time." ]
     ],
     "endPouchesCaught": [
-      [ "One Traitor accounted for." ]
+      [ "The game is over.", "The pouches, one at a time." ]
     ],
     "finalTwoReveal": [
       [ "Two remain. The game ends here.", "Reveal yourselves. One at a time." ]

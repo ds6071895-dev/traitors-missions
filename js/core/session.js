@@ -985,6 +985,17 @@ const Session = (() => {
     return true;
   }
 
+  /* Where in the castle two people are standing, for the film at the end
+     (truth.js). Kept with the poison, so nobody hears of it before. */
+  function whereabouts(a, b) {
+    if (!eyes || !eyes.where) return null;
+    try {
+      const p = eyes.where(a), q = eyes.where(b);
+      const r = (n) => Math.round(n * 100) / 100;
+      return p && q ? { room: q.room || p.room || null, by: [r(p.x), r(p.z)], to: [r(q.x), r(q.z)] } : null;
+    } catch (e) { return null; }
+  }
+
   const within = (a, b, metres) => {
     if (!eyes || !eyes.reach) return true;
     const d = eyes.reach(a, b);
@@ -1073,7 +1084,7 @@ const Session = (() => {
     if (!p || !p.alive || !isTraitor(p) || p.id !== secret.carrier) return false;
     if (!t || !t.alive || isTraitor(t)) return false;
     if (!within(p.id, t.id, (typeof Chores !== 'undefined' ? Chores.REACH : 2) + 1)) return false;
-    secret.poison = { by: p.id, target: t.id, at: clock() };
+    secret.poison = { by: p.id, target: t.id, at: clock(), spot: whereabouts(p.id, t.id) };
     witnessed(p.id, t.id);
     GameState.logEvent('poison', 'The poison found somebody', {});
     emit('private');
@@ -1111,6 +1122,7 @@ const Session = (() => {
     if (secret.poison || secret.carrier) {
       secret.history.poisonings.push({ day: state.day, carrier: secret.carrier || (secret.poison && secret.poison.by) || null,
         target: secret.poison ? secret.poison.target : null,
+        spot: (secret.poison && secret.poison.spot) || null,
         shield: !!(sh && secret.poison && secret.poison.target === sh.id) });
     }
     // the shield holds for tonight: the poison is in them, and it does not take
@@ -1290,7 +1302,9 @@ const Session = (() => {
   function noteNight(alone) {
     const picks = {};
     for (const k of Object.keys(secret.picks || {})) picks[k] = Object.assign({}, secret.picks[k]);
-    secret.history.nights.push({ day: state.day, alone: !!alone, picks, carrier: secret.carrier || null,
+    // who was up there choosing: not whoever said yes to a seat at the end of it
+    const by = traitorsAlive().map(p => p.id).filter(id => id !== secret.recruited);
+    secret.history.nights.push({ day: state.day, alone: !!alone, picks, by, carrier: secret.carrier || null,
       offer: secret.offer ? { targetId: secret.offer.targetId, answer: secret.offer.answer } : null });
   }
   function resolveNight() {
@@ -2137,10 +2151,11 @@ const Session = (() => {
     }
     return {
       traitors: state.players.filter(p => role(p.id) === 'traitor').map(p => p.name),
-      nights: h.nights.map(n => ({ day: n.day, alone: n.alone, carrier: nm(n.carrier),
+      nights: h.nights.map(n => ({ day: n.day, alone: n.alone, carrier: nm(n.carrier), by: n.by.map(nm).filter(Boolean),
         offer: n.offer ? { name: nm(n.offer.targetId), accepted: n.offer.answer === true } : null,
         split: Object.keys(n.picks).length > 1 && new Set(Object.values(n.picks).map(x => x.kind + ':' + x.targetId)).size > 1 })),
-      poisonings: h.poisonings.map(x => ({ day: x.day, by: nm(x.carrier), target: nm(x.target), shield: x.shield })),
+      poisonings: h.poisonings.map(x => ({ day: x.day, by: nm(x.carrier), target: nm(x.target), shield: x.shield,
+        spot: x.spot })),
       slates: h.slates.map(x => ({ day: x.day, kind: x.kind, round: x.round,
         votes: Object.keys(x.wrote).map(v => ({ voter: nm(v), target: nm(x.wrote[v]) })).filter(v => v.voter && v.target) })),
       wise: h.wise ? { name: nm(h.wise.id), by: nm(h.wise.by) } : null,

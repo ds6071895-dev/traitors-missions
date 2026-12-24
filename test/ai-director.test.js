@@ -1317,6 +1317,169 @@ test('a Traitor writing in the Traitors\' chat is answered there, in writing, an
   eq(cues.filter(c => c.id === 'm').length, 0, 'not in the room');
 });
 
+/* A Traitors' chat with Ana and Morag in it, and everybody within
+   earshot unless `apart` says otherwise. */
+function plotters(phase, o = {}) {
+  const W = world({ phase });
+  const base = W.ctx.Session.privateView.bind(W.ctx.Session);
+  W.ctx.Session.privateView = (id) => Object.assign({}, base(id),
+    id === 'p1' || id === 'm' ? { role: 'traitor', partners: [id === 'p1' ? 'm' : 'p1'], poison: id === 'm' ? { mine: true, used: false } : null }
+      : { role: 'faithful', partners: [], poison: null });
+  W.posts = []; W.cues = []; W.tools = []; W.walks = [];
+  W.ctx.TraitorChat = { on(fn) { W.chat = fn; return () => {}; }, postFor(id, text) { W.posts.push(text); return true; } };
+  W.ctx.Net.send = (e) => { if (e && e.type === 'cue') W.cues.push(e); };
+  W.ctx.AI.tool = (id, callId, name, out) => W.tools.push({ id, name, out: JSON.parse(out) });
+  W.ctx.CastleNet.start('d0');
+  for (const id of ['p1', 'm']) W.ctx.CastleNet.publish(id, 0, 11, 0);
+  for (const id of ['p2', 'f', 'i', 's']) { if (o.apart) W.ctx.CastleNet.publish(id, -16, 7, 0); else W.ctx.CastleNet.publish(id, 1, 11, 0); }
+  W.ctx.CastleBots = { running: true, company: () => null, follow: () => false, endConvo: () => false, unfollow: () => false,
+    canApproach: () => true, approach(id, to) { W.walks.push(id + '>' + to); return true; } };
+  W.ctx.AIDirector.stop(); W.ctx.AIDirector.start();
+  W.call = (id, name, args) => { W.emit('tool', { id, calls: [{ callId: 'c', name, arguments: JSON.stringify(args) }] }); return W.tools.slice(-1)[0].out; };
+  W.aloud = () => W.asked.filter(a => a.id === 'm' && !a.muted);
+  return W;
+}
+
+test('told to say something, a Traitor AI says it out loud, as its own idea', () => {
+  const W = plotters('tasks');
+  W.chat({ id: 'p1', text: 'Morag, tell Bo you saw Fergus drop something in the library' });
+  eq(W.ctx.AIDirector.order(), null, 'a story about Fergus is not an order to poison Fergus');
+  W.step(1.5);
+  ok(W.asked[0].muted && /say something OUT LOUD/.test(W.asked[0].text), 'it agrees in the chat first');
+  W.reply('m', 'Consider it done.');
+  W.step(6);
+  const said = W.aloud()[0];
+  ok(said && /saw Fergus drop something/.test(said.text) && /to Bo, by name/.test(said.text), 'then says it, to Bo');
+  ok(/SPOKEN OUT LOUD/.test(said.text) && /anybody asked you/.test(said.text), 'and is told never to say who asked');
+  W.reply('m', 'Bo, I saw Fergus drop something in the library.');
+  eq(W.cues.filter(c => c.id === 'm').length, 1, 'the room hears it');
+  eq(W.posts, ['Consider it done.'], 'and only the reply went in the chat');
+  W.step(25);
+  eq(W.aloud().filter(a => /saw Fergus drop something/.test(a.text) && /Do it NOW/.test(a.text)).length, 1, 'once');
+});
+
+test('somebody who cannot hear it is walked over to; a line for the table waits for the table', () => {
+  const W = plotters('tasks', { apart: true });
+  W.chat({ id: 'p1', text: 'Tell Bo that Isla has been lying' });
+  W.step(1.5); W.reply('m', 'On it.');
+  W.step(8);
+  eq(W.walks[0], 'm>p2', 'it goes to find Bo');
+  ok(!W.aloud().some(a => /Do it NOW/.test(a.text)), 'and says nothing to an empty hall');
+
+  const T = plotters('tasks');
+  T.chat({ id: 'p1', text: 'Say it was Isla at the round table' });
+  T.step(1.5); T.reply('m', 'Gladly.');
+  T.step(20);
+  ok(!T.aloud().some(a => /Do it NOW/.test(a.text)), 'not by day');
+  const s = T.ctx.Session.state;
+  T.phase = 'table';
+  s.finale = { stage: 'talk', round: 0, nameRound: 0, names: {}, votes: {} };
+  s.floor = { all: true, done: false, ready: [], endsAt: T.ctx.Date.now() + 60000 };
+  T.step(8);
+  ok(T.aloud().some(a => /Isla at the round table/.test(a.text) && /Do it NOW/.test(a.text)), 'at the table it does');
+});
+
+test('ordinary chat is not taken for something to say', () => {
+  for (const t of ['What did Bo say to you?', 'Tell me who you want', 'I will tell them it was Isla', "Don't say anything to Bo", 'Did you ask Isla?', 'who should we go for', 'ask me later']) {
+    const W = plotters('tasks');
+    W.chat({ id: 'p1', text: t });
+    eq(W.ctx.AIDirector.saying('m'), null, t);
+  }
+});
+
+test('after you speak it may choose its own target, or decide to speak; told twice, it goes along', () => {
+  const W = plotters('tasks');
+  W.chat({ id: 'p1', text: 'Poison Fergus' });
+  W.step(1.5);
+  ok(/go_for/.test(W.asked[0].text) && /speak_up/.test(W.asked[0].text), 'it is told it may decide');
+  eq(W.ctx.AIDirector.order('m').target, 'f', 'the order stands until it does');
+  W.step(0.5);
+  ok(W.call('m', 'go_for', { why: 'Isla keeps guessing right', name: 'Isla', how: 'poison' }).ok);
+  eq(W.ctx.AIDirector.order('m').target, 'i', 'now it is after Isla');
+  eq(W.ctx.AIDirector.order().target, 'f', 'your own wish is still your own');
+  W.reply('m', 'Isla first. She is onto us.');
+  W.step(2);
+  W.chat({ id: 'p1', text: 'No, poison Fergus' });
+  W.step(1.5);
+  eq(W.ctx.AIDirector.order('m').target, 'f', 'said twice, it is Fergus');
+  ok(!W.call('m', 'go_for', { why: 'x', name: 'Isla', how: 'poison' }).ok, 'and it cannot slip off after Isla');
+  ok(!W.call('m', 'go_for', { why: 'x', name: 'Ana', how: 'poison' }).ok, 'nor ever after its partner');
+  ok(!W.call('i', 'go_for', { why: 'x', name: 'Bo', how: 'vote' }).ok, 'a Faithful has no such choice');
+  W.reply('m', 'Fine. Fergus.');
+
+  ok(!W.call('m', 'speak_up', { say: 'I am carrying the poison' }).ok, 'nothing that gives it away');
+  ok(W.call('m', 'speak_up', { say: 'Struan was alone upstairs', to: 'Bo' }).ok);
+  W.step(7);
+  ok(W.aloud().some(a => /Struan was alone upstairs/.test(a.text)), 'it speaks because it wanted to');
+});
+
+test('a Traitor AI never writes, says or is told a word against a fellow Traitor', () => {
+  const W = plotters('table');
+  const sent = [];
+  W.ctx.Net.send = (e) => { sent.push(e); };
+  const s = W.ctx.Session.state;
+  s.finale = { kind: 'table', stage: 'name', round: 0, nameRound: 0, names: {}, votes: {} };
+  // the whole room is against Ana
+  for (const who of ['p2', 'f', 'i', 's']) W.emit('text', { id: who, text: 'I am voting for Ana.' });
+  W.say('p2', 'Ana is the Traitor, I am voting for Ana');
+  W.step(6);
+  const cue = W.asked.filter(x => x.id === 'm' && /Time to vote/.test(x.text)).slice(-1)[0].text;
+  ok(!/exactly one of these names: [^.]*Ana/.test(cue), 'Ana is not on the ballot Morag is shown');
+  ok(/Never vote for your partner Ana, even if/.test(cue) && !/keeps you clean/.test(cue));
+  ok(!W.call('m', 'vote_banish', { why: 'x', name: 'Ana' }).ok, 'and cannot be written');
+  W.step(20);
+  const vote = sent.find(e => e.type === 'name' && e.playerId === 'm');
+  ok(vote && vote.targetId !== 'p1', 'left to the tally, it is still somebody else');
+
+  const T = plotters('tasks');
+  const heard = () => T.cues.filter(c => c.id === 'm').map(c => c.text);
+  T.say('p2', 'Morag, who do you suspect?'); T.step(2);
+  ok(/Never accuse, blame or cast doubt on Ana/.test(T.aloud()[0].text), 'every spoken turn says so');
+  T.reply('m', 'Honestly, I suspect Ana.');
+  eq(heard(), [], 'it is cut off before the room has it');
+  for (const line of ["Ana's right, Isla is lying.", "I don't think Ana is the traitor."]) {
+    const F = plotters('tasks');
+    F.say('p2', 'Morag, and Ana?'); F.step(2); F.reply('m', line);
+    eq(F.cues.filter(c => c.id === 'm').map(c => c.text), [line], 'agreeing with Ana, or clearing Ana, is fine');
+  }
+  // unless there is nobody else to name
+  s.finale.tied = ['p1', 'm'];
+  ok(W.call('m', 'vote_banish', { why: 'x', name: 'Ana' }).ok, 'with one name on the ballot, it is that one');
+});
+
+test('at the fire a Traitor AI ends or banishes as its partner says, typed or spoken, even late', () => {
+  for (const [how, words, want] of [['chat', 'Vote banish again', 'banish'], ['say', "Let's end it", 'end'], ['chat', "Don't end it yet, one more banishment", 'banish'],
+                                    ['chat', "don't banish, end the game", 'end']]) {
+    const W = plotters('finale'), sent = [];
+    W.ctx.Net.send = (e) => { sent.push(e); };
+    const s = W.ctx.Session.state;
+    s.finale = { stage: 'decide', names: {}, votes: {}, round: 0, nameRound: 0 };
+    if (how === 'chat') W.chat({ id: 'p1', text: words }); else W.say('p1', words);
+    W.step(5);
+    const cue = W.asked.filter(x => x.id === 'm' && /Fire of Truth: end/.test(x.text)).slice(-1)[0].text;
+    ok(cue.includes('Choose ' + want + ' with them'), words + ' → told ' + want);
+    W.step(22);
+    eq(sent.filter(e => e.type === 'decide' && e.playerId === 'm').map(e => e.choice)[0], want, words);
+  }
+  const L = plotters('finale'), sent = [];
+  L.ctx.Net.send = (e) => { sent.push(e); };
+  L.ctx.Session.state.finale = { stage: 'decide', names: {}, votes: { m: 'end' }, round: 0, nameRound: 0 };
+  L.chat({ id: 'p1', text: 'banish again' });
+  eq(sent.filter(e => e.type === 'decide').map(e => [e.playerId, e.choice]), [['m', 'banish']], 'a pouch already chosen is changed');
+});
+
+test('a name the recogniser got wrong is put right, and an ordinary word is left alone', () => {
+  const fix = (t) => world().ctx.AIDirector.hearNames(t, ['Hamish', 'Fergus', 'Morag', 'Isla', 'Ana', 'Bo']);
+  eq(fix('Camus, what do you think?'), 'Hamish, what do you think?');
+  eq(fix("I think Camus is lying, and it was Vargas's idea"), "I think Hamish is lying, and it was Fergus's idea");
+  for (const t of ['This is a disaster', 'Games is all it is', 'Come here', 'The castle in Scotland', 'David said so', 'I saw Hamish']) eq(fix(t), t);
+  const W = world();
+  W.say('p1', 'Morgan, what do you reckon?');
+  W.step(2);
+  eq(W.asked[0].id, 'm', 'so the right AI answers');
+  ok(/Morag, what do you reckon/.test(W.asked[0].text), 'and it reads its own name');
+});
+
 test('the Traitors\' chat ignores Faithfuls and the AIs\' own echoes', () => {
   const W = world({ phase: 'tasks' });
   const basePrivate = W.ctx.Session.privateView.bind(W.ctx.Session);

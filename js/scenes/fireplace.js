@@ -440,13 +440,18 @@ class FinaleScene {
     if (this.music) this.music.setKey(Math.min(3, f.round));
     this._cue('floor', { at: 'bar', glide: 3 });
     if (this.music) this.music.setIntensity(0.7 + 0.08 * f.round);
-    this._courtesy(true);
-    await this._say('floorOpen', {}, 'players');
-    if (!this._alive) return;
-    await this._floorRound();
-    this._courtesy(false);
-    RoomUI.hideBoard();
-    if (!this._alive || Session.state.finale.stage !== 'decide') return;
+    /* The floor goes round once a night at the fire, and that is when
+       she gives the rule. A later round goes straight to the question:
+       nobody gets another turn, so she must not promise one. */
+    if (f.round === 0) {
+      this._courtesy(true);
+      await this._say('floorOpen', {}, 'players');
+      if (!this._alive) return;
+      await this._floorRound();
+      this._courtesy(false);
+      RoomUI.hideBoard();
+      if (!this._alive || Session.state.finale.stage !== 'decide') return;
+    }
 
     this._cue('ballot', { at: 'bar', fill: true });
     if (this.music) this.music.setIntensity(1);
@@ -601,8 +606,7 @@ class FinaleScene {
       this._cue('floor', { at: 'bar', glide: 3 });
       if (this.music) this.music.setIntensity(0.7);
       this._courtesy(true);
-      // the second time round, the rules need no repeating
-      await this._say((Session.state.finale.round | 0) > 0 ? 'floorOpenAgain' : 'floorOpen', {}, 'players');
+      await this._say('floorOpen', {}, 'players');
       if (!this._alive) return;
       await this._floorRound();
       this._courtesy(false);
@@ -702,8 +706,15 @@ class FinaleScene {
   async _pouches() {
     const f = Session.state.finale;
     this._cue('lastPouches', { at: 'bar', glide: 2 });
-    await this._say(f.reason === 'final-two' || f.reason === 'you-burned'
-                    ? 'finalTwoReveal' : 'endPouches', {}, 'claudiaSide');
+    /* Once, whatever brings the scene back in here. A vote to end it has
+       just been answered with "the game is over" (`decideEnd`), so this
+       line does not say that again. */
+    if (!this._pouchesOpened) {
+      this._pouchesOpened = true;
+      await this._say(f.reason === 'final-two' || f.reason === 'you-burned'
+                      ? 'finalTwoReveal' : f.reason === 'all-found' ? 'endPouchesCaught' : 'endPouches', {}, 'claudiaSide');
+      if (!this._alive) return;
+    }
 
     let guard = 0;
     while (this._alive && guard++ < 8

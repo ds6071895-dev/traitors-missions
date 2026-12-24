@@ -267,7 +267,8 @@ const Show = (() => {
       const V0 = Music.verdictCue(o);
       Music.sectionAll(V0.credits, { at: 'bar', glide: 3 });
       const me0 = (st0.players || []).find(p => p.local);
-      HistoryReplay.play(o.history, { you: me0 && me0.name, seed: st0.seed })
+      HistoryReplay.play(o.history, { you: me0 && me0.name, seed: st0.seed, day: st0.day, players: st0.players,
+                                      roles: o.roles, banished: st0.banished, credits: V0.credits })
         .catch(() => {})
         .then(() => { if (running) showVerdict(o); });
       return;

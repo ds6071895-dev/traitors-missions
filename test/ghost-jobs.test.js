@@ -75,6 +75,17 @@ section('the count, read out when it could go anywhere');
 
 test('a close race at a big table is counted; a runaway or a small table is not', () => {
   const ctx = H.load(['js/scenes/castle-scene.js'], {});
+  const card = (votes, left) => {
+    const rows = Object.entries(votes).sort((a, b) => b[1] - a[1]);
+    return ctx.CastleScene.countCard({ rows, gap: rows[0][1] - rows[1][1], left }, (id) => id);
+  };
+  const four = card({ Ana: 1, Bo: 1, Isla: 1, Morag: 1 }, 2);
+  ok(/Four of you, level\./.test(four.text) && !/three/i.test(four.text), 'four level is four: ' + four.text);
+  for (const n of ['ANA', 'BO', 'ISLA', 'MORAG']) ok(four.board.includes(n + '\u00a01'), n + ' is on the card');
+  ok(/Three of you, level\./.test(card({ Ana: 2, Bo: 2, Isla: 2, Morag: 1 }, 1).text), 'three is three');
+  ok(/Two votes for Ana\. Two votes for Bo\. Level\./.test(card({ Ana: 2, Bo: 2, Isla: 1 }, 1).text), 'and two is just level');
+  const chase = card({ Ana: 2, Bo: 1, Isla: 1, Morag: 1 }, 2);
+  ok(chase.board.includes('MORAG') && /one for Morag/.test(chase.text), 'everybody she names is on the card');
   const M = ctx.CastleScene.countMoment;
   const c = () => ({ n: 0, last: -9, key: '' });
   const T = (o) => new Map(Object.entries(o));

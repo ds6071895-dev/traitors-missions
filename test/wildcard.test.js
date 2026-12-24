@@ -92,7 +92,8 @@ test('the moment picks the play: a revote, a doomed partner, the fire', () => {
   const ids = (c) => A.situational(c, 2).map(s => s.id);
   ok(ids(Object.assign({ botId: 'x', revote: true }, base)).indexOf('swing-reader') >= 0, 'Faithful reads the swings');
   ok(ids(Object.assign({ botId: 'x', traitor: true, revote: true }, base)).indexOf('revote-push') >= 0, 'Traitor works the revote');
-  ok(ids(Object.assign({ botId: 'x', traitor: true, partnerHeat: true, partnerDoomed: true }, base)).indexOf('bus') >= 0, 'bus a lost partner');
+  ok(ids(Object.assign({ botId: 'x', traitor: true, partnerHeat: true, partnerDoomed: true }, base)).indexOf('split') >= 0, 'a lost partner is still not turned on');
+  ok(!A.TRAITOR.some(x => x.id === 'bus'), 'there is no such play');
   ok(ids(Object.assign({ botId: 'x', traitor: true, atFire: true }, base, { phase: 'finale' })).indexOf('close-it') >= 0, 'close the game at the fire');
   const p = A.promptText(Object.assign({ botId: 'x' }, base));
   ok(/signature strategy/.test(p) && /Never name a strategy/.test(p), 'prompt text');

@@ -13,6 +13,12 @@
          ever sent once the game is over and every card is face up.
          Resolves when the last card has gone, or at once on a skip.
 
+   Where the machine can show it, the truth is a film instead, shot in the
+   castle it happened in (scenes/truth.js), and this file is what is
+   written over it: the words low on the screen, the dark between two
+   places, and Skip. The cards are what a browser that cannot, or a
+   player who has turned the films off, gets.
+
    It can always be skipped (the button, Esc, or a click on "Skip").
 ------------------------------------------------------------------ */
 const HistoryReplay = (() => {
@@ -78,13 +84,39 @@ const HistoryReplay = (() => {
     root = document.createElement('div');
     root.id = 'history-replay';
     root.innerHTML = '<div class="hr-card"><div class="hr-kicker"></div><div class="hr-title"></div><div class="hr-lines"></div></div>'
-      + '<button class="btn ghost hr-skip" type="button" data-kbd="Esc">Skip</button>';
+      + '<div class="hr-black"></div><button class="btn ghost hr-skip" type="button" data-kbd="Esc">Skip</button>';
     document.body.appendChild(root);
     root.querySelector('.hr-skip').addEventListener('click', () => { skipped = true; });
     return root;
   }
 
   const wait = (s) => new Promise(r => setTimeout(r, s * 1000));
+
+  // a card, on screen
+  function write(card, c, cls = '') {
+    card.className = 'hr-card ' + (c.tone || '') + (c.chalk ? ' chalk' : '') + cls;
+    card.querySelector('.hr-kicker').textContent = c.kicker || '';
+    card.querySelector('.hr-title').textContent = c.title || '';
+    // a slate that found a Traitor is lit
+    card.querySelector('.hr-lines').innerHTML = (c.lines || []).map((l, i) => (typeof l === 'string' ? '<p>' + esc(l) + '</p>'
+      : '<p class="' + (l.hit ? 'hit' : 'miss') + '" style="--i:' + i + '">' + esc(l.text) + '</p>')).join('');
+    void card.offsetWidth;
+    card.className += ' in';
+  }
+
+  // the film; false if there was not one
+  async function film(r, h, o) {
+    if (typeof Truth === 'undefined' || !o.players || !Truth.wanted()) return false;
+    const card = r.querySelector('.hr-card'), dark = r.querySelector('.hr-black');
+    card.className = 'hr-card';
+    r.className = 'on film';
+    const ui = {
+      skipped: () => skipped,
+      card(c) { if (c) write(card, c); else card.className = card.className.replace(/ in\b/, ' gone'); },
+      black(v, ms = 300) { dark.style.transitionDuration = ms + 'ms'; dark.style.opacity = v ? '1' : '0'; },
+    };
+    return Truth.play(h, Object.assign({}, o, { ui }));
+  }
 
   async function play(h, o = {}) {
     const list = cards(h, o);
@@ -94,9 +126,12 @@ const HistoryReplay = (() => {
     playing = true;
     const onKey = (e) => { if (e.key === 'Escape') skipped = true; };
     if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('keydown', onKey);
-    r.className = 'on';
     const card = r.querySelector('.hr-card');
     try {
+      if (await film(r, h, o) || skipped) return;
+      r.querySelector('.hr-black').style.opacity = '0';
+      card.className = 'hr-card';
+      r.className = 'on';
       // she opens it
       const seed = o.seed || 0;
       if (typeof ClaudiaLines !== 'undefined' && typeof Voice !== 'undefined') {
@@ -108,12 +143,7 @@ const HistoryReplay = (() => {
         const last = i === list.length - 1;
         // each card lands on the music's bar line, like a title
         await new Promise(res => (typeof Titles !== 'undefined' ? Titles.onBeat(res, { fallback: 0.05, within: 1.2 }) : res()));
-        card.className = 'hr-card ' + (c.tone || '') + (c.chalk ? ' chalk' : '');
-        card.querySelector('.hr-kicker').textContent = c.kicker || '';
-        card.querySelector('.hr-title').textContent = c.title || '';
-        card.querySelector('.hr-lines').innerHTML = (c.lines || []).map(l => '<p>' + esc(l) + '</p>').join('');
-        void card.offsetWidth;
-        card.className += ' in';
+        write(card, c);
         if (typeof AudioBus !== 'undefined') AudioBus.play('card-in', { tone: c.tone });
         if (last && typeof ClaudiaLines !== 'undefined' && typeof Voice !== 'undefined') {
           const t = c.closest ? ClaudiaLines.line('closest', { name: c.closest }, seed) : ClaudiaLines.line('closestNone', {}, seed);

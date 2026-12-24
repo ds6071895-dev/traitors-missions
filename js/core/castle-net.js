@@ -264,7 +264,13 @@ const CastleNet = (() => {
     return false;
   }
 
-  const eyes = { reach, witnesses, presence, nearDoor, inDoorway };
+  // where somebody is standing, in the castle's own metres
+  function where(id) {
+    const p = poses.get(id);
+    return p ? { x: p.x, z: p.z, room: p.room || null } : null;
+  }
+
+  const eyes = { reach, witnesses, presence, nearDoor, inDoorway, where };
 
   return { start, stop, publish, publishBots, get, now, roomOf, eyes, watchers, sees,
            all: () => poses, SEND_MS, IDLE_MS, DELAY, SIGHT, NEAR, FOV,

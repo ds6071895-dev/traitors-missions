@@ -714,7 +714,7 @@ const CastleBots = (() => {
     // the Faithfuls getting it right are worth a longer walk
     const danger = typeof AIDirector !== 'undefined' && AIDirector.threats ? AIDirector.threats(b.id) : new Map();
     // a fellow Traitor said who to go after: that one, unless it is hopeless
-    const o = typeof AIDirector !== 'undefined' && AIDirector.order ? AIDirector.order() : null;
+    const o = typeof AIDirector !== 'undefined' && AIDirector.order ? AIDirector.order(b.id) : null;
     const wanted = o && o.how !== 'vote' && o.how !== 'recruit' ? o.target : null;
     let best = null;
     for (const p of cands) {
@@ -770,7 +770,7 @@ const CastleBots = (() => {
     if (maybeSoloConvo(b, dt)) { talkConvo(b, dt, v, t); return; }
 
     // the carrier, when it is time (or immediately if a fellow Traitor ordered a target)
-    const o = typeof AIDirector !== 'undefined' && AIDirector.order ? AIDirector.order() : null;
+    const o = typeof AIDirector !== 'undefined' && AIDirector.order ? AIDirector.order(b.id) : null;
     const orderedVictim = poison && o && o.how !== 'vote' && o.how !== 'recruit'
       && alive(o.target) && o.target !== b.id && (v.partners || []).indexOf(o.target) < 0 ? o.target : null;
     if (b.wait > 0) {
