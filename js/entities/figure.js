@@ -43,10 +43,19 @@ const Figure = (() => {
                boot: '#161b29', accent: '#a9c0ff' },
     crimson: { coat: '#6e1a24', trim: '#e2838c', skin: '#efc6a6', hair: '#c28a4a',
                boot: '#24151a', accent: '#ff9aa4' },
+    ivory:   { coat: '#b9ab8c', trim: '#efe3c6', skin: '#e3b592', hair: '#5b3a22',
+               boot: '#2e2519', accent: '#fff0c8' },
+    moss:    { coat: '#566130', trim: '#c2cf8c', skin: '#a87450', hair: '#1d1511',
+               boot: '#23241a', accent: '#d9ec9a' },
+    coral:   { coat: '#a8503f', trim: '#f2b3a0', skin: '#f3d3b8', hair: '#a5562c',
+               boot: '#2c1c18', accent: '#ffc2ae' },
+    peat:    { coat: '#33302f', trim: '#a79f97', skin: '#d6a17a', hair: '#8a8580',
+               boot: '#191716', accent: '#e4dcd2' },
     teal:    { coat: '#1d5a5c', trim: '#84d0cc', skin: '#8f5e42', hair: '#1a1210',
                boot: '#152324', accent: '#8ef0e6' },
   };
-  const CAST_PALETTES = ['green', 'rust', 'slate', 'plum', 'ochre', 'navy', 'crimson', 'teal'];
+  const CAST_PALETTES = ['green', 'rust', 'slate', 'plum', 'ochre', 'navy', 'crimson', 'teal',
+                         'ivory', 'moss', 'coral', 'peat'];
 
   /* Trousers and eyes are not lobby choices; they are picked from a
      stable hash of the look, so everybody's screen agrees on them. */

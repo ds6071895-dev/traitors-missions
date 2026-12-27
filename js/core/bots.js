@@ -15,7 +15,7 @@
    rehearsal, and this file is the only thing that ever does.
 
      ?bots=1                       the whole night, hand dealt from the seed
-     ?bots=all&n=8                 a table of eight (default five)
+     ?bots=all&n=12                a full table of twelve (default five)
      ?bots=finale                  the fire and nothing else
      ?bots=night,table             the murder and the round table
      ?bots=intro,finale            no castle, all the talking
@@ -122,7 +122,7 @@ const Bots = (() => {
     if (w === 'none' || w === 'no' || w === 'off' || w === 'nobody'
         || w === 'clean' || w === '-1') return -1;
     if (w === 'you' || w === 'me' || w === 'self' || w === '0') return SEAT_YOU;
-    const m = /^(?:bot)?([1-7])$/.exec(w);
+    const m = /^(?:bot)?([1-9]|1[01])$/.exec(w);
     if (m) return Number(m[1]);
     if (w === 'a') return 1;
     if (w === 'b') return 2;
@@ -142,7 +142,7 @@ const Bots = (() => {
     const n = parseInt(String(q.get('n') || q.get('players') || ''), 10);
     return {
       parts: parseParts(raw),
-      count: Number.isFinite(n) ? Math.max(3, Math.min(Session.SEATS || 8, n)) : 5,
+      count: Number.isFinite(n) ? Math.max(3, Math.min(Session.SEATS || 12, n)) : 5,
       traitorSeat: parseTraitor(q.get('traitor')),
       seed: Number.isFinite(seedRaw) && seedRaw > 0 ? (seedRaw >>> 0) : U.randomSeed(),
       names,
@@ -191,7 +191,7 @@ const Bots = (() => {
     const players = [{
       id: 'you', name: Look.getName() || 'You', look: Look.get(), local: true,
     }];
-    const others = Math.max(2, Math.min(7, (c.count || 5) - 1));
+    const others = Math.max(2, Math.min(11, (c.count || 5) - 1));
     for (let i = 0; i < others; i++) {
       const given = c.names[i];
       const name = given || pool.splice(r.int(0, pool.length - 1), 1)[0] || ('Bot ' + (i + 1));

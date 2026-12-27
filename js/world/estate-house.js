@@ -269,18 +269,19 @@ const EstateHouse = (() => {
         drum('slate',x,z,7.99,.09,.62,.75);
         drum('brass',x,z,8.74,.07,.07,.35);
       }
-      // The outer face of the hall doors, under the arch.
-      box('timber',2.02,5.5,.16,side*1.03,2.75,-31.22);
-      for(const y of [.67,2.18,4.65])box('iron',1.86,.1,.06,side*1.03,y,-31.1);
-      add('brass',new THREE.TorusGeometry(.16,.04,6,16),side*.33,1.42,-31.03);
-      box('shade',.35,5.57,.32,side*2.23,2.78,-31.04);
-      for(const y of [1.17,3.48])box('shade',1.57,1.86,.06,side*1.02,y,-31.1);
-      for(const y of [1.17,3.48])box('timber',1.43,1.72,.07,side*1.02,y,-31.08);
+      // The outer face of the hall doors, under the arch: proud of the
+      // stone platform the hall stands on, or it hides their feet.
+      box('timber',2.02,5.5,.16,side*1.03,2.75,-31.06);
+      for(const y of [.67,2.18,4.65])box('iron',1.86,.1,.06,side*1.03,y,-30.94);
+      add('brass',new THREE.TorusGeometry(.16,.04,6,16),side*.33,1.42,-30.87);
+      box('shade',.35,5.57,.32,side*2.23,2.78,-30.88);
+      for(const y of [1.17,3.48])box('shade',1.57,1.86,.06,side*1.02,y,-30.94);
+      for(const y of [1.17,3.48])box('timber',1.43,1.72,.07,side*1.02,y,-30.92);
     }
-    add('dark',new THREE.CircleGeometry(2.06,32,0,pi),0,4.43,-31.07);
-    add('trim',new THREE.TorusGeometry(2.23,.175,8,28,pi),0,4.43,-31.03);
+    add('dark',new THREE.CircleGeometry(2.06,32,0,pi),0,4.43,-30.91);
+    add('trim',new THREE.TorusGeometry(2.23,.175,8,28,pi),0,4.43,-30.87);
     for(let j=0;j<=10;j++)add('brass',new THREE.BoxGeometry(2.09,.046,.035)
-      .translate(1.045,0,0).rotateZ(pi*j/10),0,4.44,-31.01);
+      .translate(1.045,0,0).rotateZ(pi*j/10),0,4.44,-30.85);
     box('slate',7.58,.3,7.27,0,6.71,-27.85);
     for(let k=-7;k<=7;k++)box('trim',.19,.28,.38,k*.43,6.58,-23.68);
     box('stone',8.35,.18,8.62,0,-.015,-27.34);

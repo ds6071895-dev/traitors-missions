@@ -1,20 +1,20 @@
 /* ------------------------------------------------------------------
    truth.js — "What really happened", filmed where it happened.
 
-   The end of the show is the truth, and this is it as pictures: the real
-   castle, the real cast in the coats they chose, and a camera that was
-   there all along. In through the front door in one take, up the turret
-   stair and round the table the Traitors sat at; then day by day, the
-   poison changing hands in the room it changed hands in, with time
-   stopped and the camera walking round it; the slates as light thrown
-   across the round table; the thought somebody took to bed; the door
-   that was knocked on. Then the last fire, whoever got closest to the
-   truth, and up and away over the loch.
+   The end of the show is the truth, told the way it would be told in the
+   pub: only the good bits, and fast. In through the front door at a run
+   and up to the table the Traitors sat at; then the moments the game
+   turned on, one hard cut after another — the first poisoning, whoever
+   changed sides, the Traitor who was caught, the worst mistake — and
+   out, to whoever got closest to the truth, and up and away over the loch.
+
+   It is as long for twelve people as it is for five: about half a minute.
+   What does not fit is left out, and what matters least goes first.
 
      plan(h, o)   the edit. Pure: from the outcome's history (see
                   Session `historyOut`) to a list of shots, each with
                   how long it runs, what is written over it and what
-                  Claudia says. `test/truth.test.js` holds it to the facts.
+                  Claudia says over the cuts. `test/truth.test.js` holds it to the facts.
      Inside       the castle, dressed, with everybody in it
      Outside      the estate at night (`Vista.world`), with the fire lit
      play(h, o)   the film. `o.ui` is history-replay.js: the words, the
@@ -29,13 +29,16 @@ const Truth = (() => {
 
   /* ================= the edit ================= */
 
-  const CAP = 112;                // seconds, before anybody has to talk slower
+  const CAP = 38;                 // seconds, however many people played and however long for
   const list = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
+
+  const COUNT = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven'];
 
   function plan(h, o = {}) {
     if (!h) return [];
     const you = o.you || null;
-    const who = (n) => (n && you && n === you ? 'You' : n || 'somebody');
+    const isYou = (n) => !!(n && you && n === you);
+    const who = (n) => (isYou(n) ? 'You' : n || 'somebody');
     const traitors = h.traitors || [], nights = h.nights || [];
     const role = {};
     for (const r of o.roles || []) role[r.name] = r;
@@ -44,110 +47,98 @@ const Truth = (() => {
     const since = {};
     for (const n of nights) if (n.offer && n.offer.accepted) since[n.offer.name] = (n.day | 0) + 1;
     const wasTraitor = (name, day) => traitors.indexOf(name) >= 0 && (since[name] || 0) <= day;
-    const shots = [];
-    const add = (kind, secs, x) => shots.push(Object.assign({ kind, secs, set: 'in' }, x));
+    const shot = (kind, secs, x) => Object.assign({ kind, secs, set: 'in' }, x);
 
-    add('door', 5.4, { set: 'out', card: { kicker: 'The castle knows', title: 'WHAT REALLY HAPPENED', tone: 'open' }, say: ['historyOpen', {}] });
-    add('flight', 7.4, { traitors });
+    const open = [shot('flight', 3.6, { traitors, card: { kicker: 'The castle knows', title: 'WHAT REALLY HAPPENED', tone: 'open' }, say: ['historyOpen', {}] })];
     if (traitors.length) {
-      traitors.forEach((name, i) => add('traitor', traitors.length > 2 ? 1.9 : 2.3, { name, traitors, i,
-        card: { kicker: traitors.length > 1 ? 'A Traitor' : 'The Traitor', title: who(name).toUpperCase(), tone: 'traitor',
-                lines: since[name] ? [(who(name) === 'You' ? 'You' : 'They') + ' said yes on night ' + since[name] + '.'] : [] },
-        say: i ? null : ['truthTraitors', { names: list(traitors) }] }));
-    } else add('nobody', 4.4, { card: { kicker: 'The Traitors were', title: 'NOBODY', tone: 'faithful', lines: ['There was never a Traitor in the castle.'] }, say: ['truthNobody', {}] });
-    if (h.wise && h.wise.name) add('wise', 3.4, { name: h.wise.name, card: { kicker: 'Chosen on the hill', title: 'THE WISE ONE', tone: 'wise',
-      lines: [who(h.wise.name) + ', chosen by ' + (h.wise.by ? who(h.wise.by) : 'the Traitors') + '.'] } });
+      traitors.forEach((name, i) => open.push(shot('traitor', traitors.length > 3 ? 1.0 : 1.3, { name, traitors, i,
+        card: { kicker: traitors.length > 1 ? 'Traitor' : 'The Traitor', title: who(name).toUpperCase(), tone: 'traitor',
+                lines: since[name] ? ['From night ' + since[name] + '.'] : [] },
+        say: i ? null : ['truthTraitors', { names: list(traitors) }] })));
+    } else open.push(shot('nobody', 2.8, { card: { kicker: 'The Traitors were', title: 'NOBODY', tone: 'faithful', lines: ['There was never a Traitor in the castle.'] }, say: ['truthNobody', {}] }));
+
+    const close = (h.closest || []), first = close.map(c => c.by).filter((x, i, a) => x && a.indexOf(x) === i);
+    const end = shot('closest', 5.6, { set: 'out', names: first.slice(0, 3), card: first.length
+      ? { kicker: 'Closest to the truth', title: first.map(n => who(n).toUpperCase()).join(' & '), tone: 'faithful',
+          lines: close.slice(0, 2).map(c => who(c.by) + ' wrote ' + who(c.traitor) + ' on day ' + ((c.day | 0) + 1) + '.') }
+      : { kicker: 'Closest to the truth', title: 'NOBODY', tone: 'bad', lines: traitors.length ? ['Not one Faithful ever wrote a Traitor’s name.'] : [] },
+      say: first.length ? ['closest', { name: list(first) }] : traitors.length ? ['closestNone', {}] : null });
+
+    /* Everything that happened, each with how much it matters. `at` is
+       where in the day it goes: the poison, the table, the night, and the
+       last fire after all of them. What happened to you matters to you. */
+    const moments = [];
+    const moment = (day, at, worth, names, shots) => moments.push({ day, at, shots, n: moments.length,
+      worth: worth + (names.some(isYou) ? 25 : 0), secs: length(shots) });
+
+    let kills = 0;
+    for (const p of h.poisonings || []) {
+      if (!p.by) continue;
+      const d = p.day | 0, room = p.spot && p.spot.room;
+      const kicker = 'Day ' + (d + 1) + ' · ' + (room && typeof Chores !== 'undefined' ? Chores.roomName(room) : 'in the castle');
+      if (!p.target) {
+        moment(d, 0, 45, [p.by], [shot('unused', 2.3, { day: d, name: p.by, card: { kicker, title: 'LOST THEIR NERVE', tone: 'traitor',
+          lines: [who(p.by) + ' had the poison all day, and never used it.'] }, say: ['truthUnused', { name: p.by }] })]);
+        continue;
+      }
+      const opener = !p.shield && !kills;
+      if (!p.shield) kills++;
+      const hit = shot('poison', p.shield ? 2.5 : 2.1, { day: d, by: p.by, to: p.target, spot: p.spot || null, shield: !!p.shield,
+        card: { kicker, title: who(p.by).toUpperCase() + ' → ' + who(p.target).toUpperCase(), tone: p.shield ? 'wise' : 'traitor',
+          lines: [p.shield ? 'Poisoned. The shield held!'
+            : (isYou(p.target) ? 'Goodnight.' : 'Goodnight, ' + p.target + '.') + (kills > 1 ? ' That’s ' + (COUNT[kills] || String(kills)).toLowerCase() + '.' : '')] },
+        say: [p.shield ? 'truthShield' : 'truthPoison', { name: p.target }] });
+      // only the first one is crept up on: after that, everybody knows how it goes
+      moment(d, 0, opener ? 100 : p.shield ? 55 : 70 - kills, [p.by, p.target], opener
+        ? [shot('stalk', 1.8, { day: d, by: p.by, to: p.target, spot: p.spot || null, card: { kicker, title: '', tone: 'traitor', lines: [] } }), Object.assign(hit, { crept: true })] : [hit]);
+    }
+
+    for (const n of nights) {
+      if (!n.offer || !n.offer.name) continue;
+      const d = n.day | 0, yes = !!n.offer.accepted, name = n.offer.name;
+      moment(d, 2, yes ? 95 : 50, [name], [shot('offer', 2.7, { day: d, name, yes, card: {
+        kicker: 'Night ' + (d + 1) + ' · a knock at the door', title: yes ? 'CHANGED SIDES' : 'SHUT THE DOOR', tone: yes ? 'traitor' : 'faithful',
+        lines: [who(name) + (yes ? ' took the seat.' : ' said no.')] }, say: [yes ? 'truthOfferYes' : 'truthOfferNo', { name }] })]);
+    }
 
     // who went, ballot by ballot: a ballot is over when the next one is not its revote
     const slates = (h.slates || []).filter(s => (s.votes || []).length);
-    const gone = (o.banished || []).filter(b => !b.exposed);
-    const left = gone.slice();
-    const out = slates.map((s, i) => {
+    const left = (o.banished || []).filter(b => !b.exposed);
+    const went = [];
+    slates.forEach((s, i) => {
       const next = slates[i + 1];
-      if (next && next.day === s.day && next.kind === s.kind && (next.round | 0) > (s.round | 0)) return null;
+      if (next && next.day === s.day && next.kind === s.kind && (next.round | 0) > (s.round | 0)) return;
       const k = left.findIndex(b => (b.day | 0) === (s.day | 0));
-      return k >= 0 ? left.splice(k, 1)[0].name : null;
+      if (k < 0) return;
+      const name = left.splice(k, 1)[0].name, day = s.day | 0;
+      went.push({ s, name, day, guilty: role[name] ? role[name].role === 'traitor' : wasTraitor(name, day), against: s.votes.filter(v => v.target === name).length });
     });
-    const ballot = (s, i) => {
-      const day = s.day | 0, fire = s.kind !== 'table', set = fire ? 'out' : 'in';
+    // the worst mistake: the Faithful the most people were sure about
+    const worst = went.filter(w => !w.guilty).reduce((a, b) => (a && a.against >= b.against ? a : b), null);
+    const caught = went.find(w => w.guilty);        // the votes are counted for the first catch, and for that
+    for (const w of went) {
+      const { s, name, day, guilty } = w, fire = s.kind !== 'table', set = fire ? 'out' : 'in', big = w === caught || w === worst;
       const votes = s.votes.map(v => ({ by: v.voter, to: v.target, hit: wasTraitor(v.target, day) }));
-      add('slates', 1.7 + 0.32 * votes.length + 0.9, { set, day, votes, card: {
-        kicker: 'Day ' + (day + 1) + ' · ' + (fire ? 'the fire' : 'the round table') + (s.round ? ' · the revote' : ''),
-        title: 'WHO WROTE WHO', tone: 'slate', chalk: true,
-        lines: votes.map(v => ({ text: who(v.by) + ' → ' + who(v.to), hit: v.hit })) } });
-      const name = out[i];
-      if (!name) return;
-      const guilty = role[name] ? role[name].role === 'traitor' : wasTraitor(name, day);
-      add('banished', 2.9, { set, day, name, guilty, votes, card: { kicker: 'Banished', title: who(name).toUpperCase(),
-        tone: guilty ? 'traitor' : 'faithful', lines: [guilty ? 'A Traitor.' : 'Faithful.'] },
-        say: [guilty ? 'truthRight' : 'truthWrong', { name }] });
-    };
-
-    const days = new Set();
-    for (const k of ['poisonings', 'slates', 'nights', 'thoughts']) for (const x of h[k] || []) days.add(x.day | 0);
-    for (const d of [...days].sort((a, b) => a - b)) {
-      const on = (x) => (x.day | 0) === d;
-      for (const p of (h.poisonings || []).filter(on)) {
-        if (!p.by) continue;
-        const room = p.spot && p.spot.room, inRoom = room && typeof Chores !== 'undefined' ? ' in ' + Chores.roomName(room) : '';
-        if (!p.target) {
-          add('unused', 4.2, { day: d, name: p.by, card: { kicker: 'Day ' + (d + 1) + ' · in the castle', title: who(p.by).toUpperCase(), tone: 'traitor',
-            lines: [who(p.by) + ' carried the poison, and never used it.'] }, say: ['truthUnused', { name: p.by }] });
-          continue;
-        }
-        add('stalk', 2.5, { day: d, by: p.by, to: p.target, spot: p.spot || null,
-          card: { kicker: 'Day ' + (d + 1) + (room ? ' · ' + inRoom.slice(4) : ' · in the castle'), title: '', tone: 'traitor', lines: [] } });
-        add('poison', 5.0, { day: d, by: p.by, to: p.target, spot: p.spot || null, shield: !!p.shield,
-          card: { kicker: 'The poison', title: who(p.by).toUpperCase() + ' → ' + who(p.target).toUpperCase(), tone: 'traitor',
-            lines: [who(p.by) + ' slipped the poison to ' + (who(p.target) === 'You' ? 'you' : who(p.target)) + (p.shield ? '. The shield held.' : '.')] },
-          say: [p.shield ? 'truthShield' : 'truthPoison', { name: p.target }] });
-      }
-      slates.forEach((s, i) => { if (on(s) && s.kind === 'table') ballot(s, i); });
-      for (const t of (h.thoughts || []).filter(x => on(x) && x.name && x.text).slice(0, 2)) {
-        add('thought', Math.min(6, 2.8 + t.text.length / 42), { day: d, name: t.name, card: {
-          kicker: 'Night ' + (d + 1) + ' · what ' + (who(t.name) === 'You' ? 'you were' : t.name + ' was') + ' really thinking',
-          title: '', tone: 'thought', lines: ['“' + t.text + '”'] } });
-      }
-      for (const n of nights.filter(on)) {
-        const lines = [];
-        if (n.carrier) lines.push(who(n.carrier) + ' would carry the poison next.');
-        if (n.split) lines.push('They could not agree. The clock decided.');
-        const by = (n.by || []).length ? n.by : traitors.filter(t => wasTraitor(t, d));
-        if (lines.length && by.length) add('turret', 3.6, { day: d, by, alone: !!n.alone || by.length < 2, name: n.carrier || by[0], card: {
-          kicker: 'Night ' + (d + 1) + (n.alone || by.length < 2 ? ' · alone, in the dark' : ' · the turret'), title: 'THE TRAITORS CHOSE', tone: 'traitor', lines } });
-        if (n.offer && n.offer.name) add('offer', 4.4, { day: d, name: n.offer.name, yes: !!n.offer.accepted, card: {
-          kicker: 'Night ' + (d + 1) + ' · a knock at the door', title: who(n.offer.name).toUpperCase(), tone: n.offer.accepted ? 'traitor' : 'faithful',
-          lines: [n.offer.accepted ? 'Offered a seat, and took it.' : 'Offered a seat, and refused.'] },
-          say: [n.offer.accepted ? 'truthOfferYes' : 'truthOfferNo', { name: n.offer.name }] });
-      }
+      const kicker = 'Day ' + (day + 1) + ' · ' + (fire ? 'the fire' : 'the round table');
+      const shots = [shot('banished', big ? 1.7 : 1.4, { set, day, name, guilty, votes,
+        card: { kicker, title: guilty ? 'GOT ONE!' : w === worst ? 'WORST MISTAKE' : 'WRONG!', tone: guilty ? 'traitor' : 'faithful',
+          lines: [who(name) + (isYou(name) ? ' were ' : ' was ') + (guilty ? 'a Traitor.' : 'Faithful.')] },
+        say: [guilty ? 'truthRight' : 'truthWrong', { name }] })];
+      if (big) shots.unshift(shot('slates', 1.9, { set, day, votes, card: { kicker, tone: 'slate',
+        title: w.against + (w.against === 1 ? ' VOTE' : ' VOTES') + ' FOR ' + who(name).toUpperCase(), lines: [] } }));
+      moment(day, fire ? 9 : 1, guilty ? 90 : w === worst ? 80 : 40, [name], shots);
     }
-    slates.forEach((s, i) => { if (s.kind !== 'table') ballot(s, i); });
 
-    const close = (h.closest || []), first = close.map(c => c.by).filter((x, i, a) => x && a.indexOf(x) === i);
-    add('closest', 8.4, { set: 'out', names: first.slice(0, 3), card: first.length
-      ? { kicker: 'Closest to the truth', title: first.map(n => who(n).toUpperCase()).join(' & '), tone: 'faithful',
-          lines: close.map(c => who(c.by) + ' wrote ' + who(c.traitor) + ' on day ' + ((c.day | 0) + 1) + '.') }
-      : { kicker: 'Closest to the truth', title: 'NOBODY', tone: 'bad', lines: traitors.length ? ['Not one Faithful ever wrote a Traitor’s name.'] : [] },
-      say: first.length ? ['closest', { name: list(first) }] : traitors.length ? ['closestNone', {}] : null });
-    return trim(shots);
+    // the best of it, for as long as there is; and then back in the order it happened
+    let room = CAP - length(open) - end.secs;
+    const kept = [];
+    for (const m of moments.slice().sort((a, b) => b.worth - a.worth || a.n - b.n)) if (m.secs <= room) { kept.push(m); room -= m.secs; }
+    const fires = (m) => (m.at === 9 ? 1 : 0);
+    kept.sort((a, b) => fires(a) - fires(b) || a.day - b.day || a.at - b.at || a.n - b.n);
+    return open.concat(...kept.map(m => m.shots), end);
   }
 
   const length = (shots) => shots.reduce((n, s) => n + s.secs, 0);
-  /* A long game is not a long film. What goes first is what matters
-     least: second thoughts, then a night with nothing in it but a name,
-     then every thought; and then everything runs a little quicker. The
-     poison, the slates and the doors that were knocked on always stay. */
-  function trim(shots) {
-    const drop = (test) => {
-      for (let i = shots.length - 1; i >= 0 && length(shots) > CAP; i--) if (test(shots[i], i)) shots.splice(i, 1);
-    };
-    drop((s, i) => s.kind === 'thought' && shots[i - 1] && shots[i - 1].kind === 'thought');
-    drop(s => s.kind === 'turret');
-    drop(s => s.kind === 'thought');
-    const k = Math.max(0.72, Math.min(1, CAP / length(shots)));
-    if (k < 1) for (const s of shots) s.secs *= k;
-    return shots;
-  }
 
   /* ================= the kit both places share ================= */
 
@@ -265,7 +256,7 @@ const Truth = (() => {
         b.parts.forEach(m => m.geometry.setDrawRange(0, n));
         b.c.getPoint(e, b.tip.position);
         b.tip.material.opacity = u <= 0 ? 0 : .95 - .4 * clamp01((this.at - b.delay - .42) * 1.6);
-        if (u > 0 && !b.rung) { b.rung = true; if (this.o.onBeam) this.o.onBeam(); }
+        if (u > 0 && !b.rung) { b.rung = true; if (this.o.onBeam) this.o.onBeam(this.beams.indexOf(b)); }
       }
     }
 
@@ -287,6 +278,7 @@ const Truth = (() => {
     cut(shot) {
       this.clear();
       this.shot = shot; this.at = 0;
+      this.pose.heads = null;                      // a new shot has nobody to follow yet
       const make = this.SHOTS[shot.kind] || this.SHOTS.rest;
       this.frame = make.call(this, shot);
       this.step(0);
@@ -295,7 +287,7 @@ const Truth = (() => {
     step(dt) {
       this.t += dt; this.at += dt;
       const p = this.pose;
-      p.roll = 0;
+      p.roll = 0; p.t = this.t;
       if (this.frame) this.frame(this.at, clamp01(this.at / Math.max(.1, this.shot.secs)), dt);
       this._beams();
       const cam = this.camera, calm = still();
@@ -441,22 +433,27 @@ const Truth = (() => {
       return (this._stood = best);
     }
     /* A track to walk a camera round two people on: as wide as the room
-       lets it be at every bearing, and never through a wall. */
+       lets it be at every bearing, and never through a wall. `axis` is the
+       line they stand on, or null if they are to be stood to suit it. */
     ring(x, z, most, axis = 0, way = 1) {
       const N = 60, d = [];
       for (let i = 0; i < N; i++) d.push(Math.max(.75, Math.min(most, this.reach(x, z, i / N * TAU, most + .2) - .05)));
       const win = (a, f) => a.map((_, i) => f([-3, -2, -1, 0, 1, 2, 3].map(k => a[(i + k + N) % N])));
       const low = win(d, v => Math.min(...v)), r = win(low, v => v.reduce((p, q) => p + q, 0) / v.length);
-      const at = (a) => { const u = ((a / TAU % 1) + 1) % 1 * N, i = Math.floor(u); return mix(r[i % N], r[(i + 1) % N], u - i); };
+      // a curve through them, not a polygon: the camera feels the corners
+      const at = (a) => {
+        const u = ((a / TAU % 1) + 1) % 1 * N, i = Math.floor(u), f = u - i, q = (k) => r[(i + k + N) % N];
+        return q(0) + .5 * f * (q(1) - q(-1) + f * (2 * q(-1) - 5 * q(0) + 4 * q(1) - q(2) + f * (3 * (q(0) - q(1)) + q(2) - q(-1))));
+      };
       // the widest stretch of it
       let best = null;
-      for (const span of [170, 120, 80, 45]) {
+      for (const span of [100, 70, 45]) {
         for (let i = 0; i < N; i++) {
-          let min = 9, sum = 0;
-          for (let k = 0; k <= 8; k++) { const v = at(i / N * TAU + k / 8 * span * D2R); min = Math.min(min, v); sum += v / 9; }
-          // it comes to rest side-on to them, so that neither hides the other
-          const rest = i / N * TAU + (way > 0 ? span * D2R : 0);
-          const s = min + sum * .3 + span / 400 + .9 * Math.abs(Math.sin(rest - axis));
+          let min = 9, sum = 0, side = 0;
+          for (let k = 0; k <= 8; k++) { const v = at(i / N * TAU + k / 8 * span * D2R); min = Math.min(min, v); sum += v / 9;
+            side += Math.abs(Math.sin(i / N * TAU + k / 8 * span * D2R - axis)) / 9; }
+          // side-on to them the whole way, so that neither hides the other
+          const s = min + sum * .3 + span / 400 + (axis === null ? 0 : 2.4 * side);
           if (!best || s > best.s) best = { s, from: i / N * TAU, span: span * D2R, min };
         }
         if (best.min > 1.25) break;
@@ -470,9 +467,31 @@ const Truth = (() => {
     }
   }
 
+  /* Where somebody's head is, for a lens. The bone itself breathes, nods
+     and bobs with every step, and a camera nailed to it does the same;
+     this follows it the way an operator does. Their feet move smoothly
+     already, so only the head's place over the feet is steadied, and a
+     walker is never lagged behind. A cut forgets it. */
+  function steadyHead(pose, f, out) {
+    Figure.headAt(f, out).sub(f.position);
+    const seen = pose.heads || (pose.heads = new Map());
+    let h = seen.get(f);
+    if (!h) seen.set(f, h = { p: out.clone(), v: V(), at: pose.t });
+    const dt = Math.min(.2, Math.max(0, pose.t - h.at)); h.at = pose.t;
+    if (dt) for (const k of ['x', 'y', 'z']) { const s = U.spring(h.p[k], h.v[k], out[k], 1.6, dt, {}); h.p[k] = s.x; h.v[k] = s.v; }
+    return out.copy(h.p).add(f.position);
+  }
+  /* A walk of `far` metres that is over at `secs`: an even pace, and then
+     slowing to a stand over the last part of it. Gives how far, how fast. */
+  function stroll(t, far, secs) {
+    const slow = Math.min(.9, secs * .5), v = far / (secs - slow / 2), k = t - (secs - slow);
+    if (k <= 0) return { d: v * Math.max(0, t), v };
+    if (k >= slow) return { d: far, v: 0 };
+    return { d: v * (secs - slow) + v * k * (1 - k / slow / 2), v: v * (1 - k / slow) };
+  }
   // somebody's face, and a little to one side of it, which is where a face goes in a frame
   function face(pose, f, side, dy = 0) {
-    Figure.headAt(f, pose.look); pose.look.y += .06 + dy;
+    steadyHead(pose, f, pose.look); pose.look.y += .06 + dy;
     const ax = pose.look.x - pose.pos.x, az = pose.look.z - pose.pos.z, n = Math.hypot(ax, az) || 1;
     pose.look.x += -az / n * side; pose.look.z += ax / n * side;
   }
@@ -487,14 +506,15 @@ const Truth = (() => {
       s.traitors.slice(0, this.plot.length).forEach((n, i) => this.sitPlot(n, i, { mood: 'smug' }));
       let opened = false;
       return (t, u) => {
-        const e = mix(u, ease(u), .55);
+        // for whoever would rather not be run through a house: only the last few steps
+        const e = still() ? mix(.88, 1, ease(u)) : mix(u, ease(u), .7);
         path.getPointAt(e, a); path.getPointAt(Math.min(1, e + .1), b);
         this.pose.pos.copy(this.P(a.x, a.y, a.z));
         if (e > .9) b.lerp(aim, ease((e - .9) / .1));
         b.lerp(aim, ease((e - .68) / .3));
         this.pose.look.copy(this.P(b.x, b.y, b.z));
         this.pose.fov = mix(74, 52, ease((e - .75) / .25));
-        this.pose.roll = .05 * Math.sin(e * 9);
+        this.pose.roll = .06 * Math.sin(e * 9);
         if (!opened && e > .6) { opened = true; this.land.setDoor('turret', false); if (this.o.sound) this.o.sound('door-open'); }
       };
     },
@@ -510,34 +530,23 @@ const Truth = (() => {
         this.pose.look.copy(this.P(TURRET.x, TURRET.y + .8, TURRET.z)); this.pose.fov = 46;
       };
     },
-    wise(s) {
-      const at = this.floor(0, 11.4), f = this.put(s.name, at, this.floor(0, 16), { eye: true, mood: 'calm' });
-      this.gleam.color.set(GOLD);
-      return (t, u) => {
-        const a = mix(-.5, .55, ease(u)), r = mix(3.3, 2.0, ease(u));
-        this.pose.pos.set(at.x + Math.sin(a) * r, mix(.55, 1.35, ease(u)), at.z + Math.cos(a) * r);
-        if (f) face(this.pose, f, 0, mix(-.15, -.05, u)); this.pose.fov = 40;
-        this.land.setLevel(.62);
-        this.gleam.position.set(at.x + .5, 2.5, at.z + 1.1); this.gleam.intensity = 5 * ease(t / .7);
-      };
-    },
     /* They have their back to it. It comes up the room behind them, out
        of the dark, and it is somebody they had breakfast with. */
     stalk(s) {
       const S = this.stand(s.spot, s.day * 7 + 3), dx = Math.sin(S.line.a), dz = Math.cos(S.line.a);
-      const from = Math.max(1.6, Math.min(S.line.back, 3.4)), cam = Math.max(.95, Math.min(S.line.front, 1.55));
+      const from = Math.max(1.6, Math.min(S.line.back, 2.6)), cam = Math.max(.95, Math.min(S.line.front, 1.55));
       const T = this.floor(S.x, S.z);
       const to = this.put(s.to, T, V(T.x - dx, 0, T.z - dz), { mood: 'happy', gaze: V(T.x - dx * 2 - dz * .8, .9, T.z - dz * 2 + dx * .8) });
       const by = this.put(s.by, V(T.x + dx * from, T.y, T.z + dz * from), T, { gaze: V(T.x, 1.5, T.z), mood: 'smug' });
-      const pace = Math.min(1.25, (from - .8) / Math.max(.8, s.secs - .3));
+      const pace = Math.min(1.5, (from - .8) / Math.max(.8, s.secs - .3));
       return (t, u, dt) => {
-        const d = Math.max(.8, from - pace * t);
-        if (by) { by.position.set(T.x + dx * d + dz * .28, T.y, T.z + dz * d - dx * .28); Figure.setLocomotion(by, d > .81 ? pace : 0, 0); }
+        const w = stroll(t, from - .8, (from - .8) / pace), d = from - w.d;
+        if (by) { by.position.set(T.x + dx * d + dz * .28, T.y, T.z + dz * d - dx * .28); Figure.setLocomotion(by, w.v, 0); }
         const side = mix(.62, .4, u);
         this.pose.pos.set(T.x - dx * cam + dz * side, 1.48, T.z - dz * cam - dx * side);
         // the lens finds the victim first, then what is behind them
         if (to) face(this.pose, to, -.12);
-        if (by) { const b = V(); Figure.headAt(by, b); this.pose.look.lerp(b, .5 * ease((t - .5) / 1.2)); }
+        if (by) { const b = steadyHead(this.pose, by, V()); this.pose.look.lerp(b, .5 * ease((t - .25) / .9)); }
         this.pose.fov = mix(47, 41, u);
         this.land.setLevel(mix(.85, .55, u));
         this.key.position.copy(this.pose.pos); this.key.position.y += .5; this.key.intensity = 1.5;
@@ -546,18 +555,22 @@ const Truth = (() => {
     /* Hand to hand, and then time stops, and the camera goes for a walk
        round the moment nobody in the castle saw. */
     poison(s) {
-      const S = this.stand(s.spot, s.day * 7 + 3), dx = Math.sin(S.line.a), dz = Math.cos(S.line.a), T = this.floor(S.x, S.z);
+      const S = this.stand(s.spot, s.day * 7 + 3), way = s.day % 2 ? -1 : 1;
+      // crept up on, they are standing how they were; if not, how they are best seen
+      const ring = this.ring(S.x, S.z, 2.0, s.crept ? S.line.a : null, way);
+      const line = s.crept ? S.line.a : ring.from + ring.span / 2 + way * Math.PI / 2;
+      const dx = Math.sin(line), dz = Math.cos(line), T = this.floor(S.x, S.z);
       const A = V(T.x + dx * .43, T.y, T.z + dz * .43), B = V(T.x - dx * .43, T.y, T.z - dz * .43), M = V(T.x, T.y + 1.12, T.z);
       const by = this.put(s.by, A, B, { mood: 'smug', gaze: V(B.x, 1.55, B.z) });
       const to = this.put(s.to, B, A, { mood: 'happy', gaze: V(A.x, 1.55, A.z) });
-      const way = s.day % 2 ? -1 : 1, ring = this.ring(S.x, S.z, 2.0, S.line.a, way), hand = V();
+      const hand = V();
       let handed = false, stopped = false;
       return (t, u) => {
         if (!handed && t > .05) { handed = true; if (by) Figure.act(by, 'handover', { target: M }); if (to) Figure.act(to, 'handover', { target: M }); }
-        const f = ease((t - .72) / .22), end = ease((t - (s.secs - .5)) / .3);
+        const f = ease((t - .72) / .22), end = ease((t - (s.secs - .3)) / .25);
         this.scale = still() ? 1 - .97 * f : Math.max(.012, 1 - f + end * .6);
         if (!stopped && t > .74) { stopped = true; if (this.o.onFreeze) this.o.onFreeze(s); }
-        const turn = still() ? .25 : 1, w = ease((t - .35) / (s.secs - .6)) * turn;
+        const turn = still() ? .25 : 1, w = ease(t / s.secs) * turn;
         const a = way > 0 ? ring.from + ring.span * w : ring.from + ring.span * (1 - w);
         const r = ring.at(a) * mix(1, .82, w);
         this.pose.pos.set(T.x + Math.sin(a) * r, T.y + mix(1.5, 1.22, ease(w * 1.3)), T.z + Math.cos(a) * r);
@@ -570,8 +583,8 @@ const Truth = (() => {
         this.gleam.position.set(hand.x, hand.y + .05, hand.z); this.gleam.intensity = .5 + 3.2 * f;
         this.key.position.copy(this.pose.pos); this.key.position.y += .45; this.key.intensity = mix(1.4, 1.0, f);
         if (s.shield) {
-          const k = ease((t - 1.5) / .5);
-          this.ward.position.set(B.x, 1.0, B.z); this.ward.scale.setScalar(mix(.2, .9, out3((t - 1.5) / .6))); this.ward.rotation.y = this.t * .5;
+          const k = ease((t - 1.0) / .4);
+          this.ward.position.set(B.x, 1.0, B.z); this.ward.scale.setScalar(mix(.2, .9, out3((t - 1.0) / .5))); this.ward.rotation.y = this.t * .5;
           this.ward.material.opacity = .16 * k;
           this.gleam.color.set(VENOM).lerp(new THREE.Color(GOLD), k);
           this.gleam.position.lerp(V(B.x, 1.5, B.z), k * .7);
@@ -582,26 +595,28 @@ const Truth = (() => {
     unused(s) {
       const from = 25.5, f = this.put(s.name, this.floor(from, 13.5), this.floor(8, 13.5), { mood: 'nervous' }), hand = V();
       return (t, u) => {
-        const go = Math.min(t, 2.3), x = from - .95 * go + .1 * go * go * .5;
-        if (f) { f.position.copy(this.floor(x, 13.5)); Figure.setLocomotion(f, t < 2.3 ? .85 : 0, 0); Figure.setHolding(f, t > 1.5); if (t > 1.6) { Figure.handAt(f, hand); f.userData.gaze = hand; } }
+        const w = stroll(t, .95, 1.1), x = from - w.d;
+        if (f) { f.position.copy(this.floor(x, 13.5)); Figure.setLocomotion(f, w.v, 0); Figure.setHolding(f, t > .5); if (t > .6) { Figure.handAt(f, hand); f.userData.gaze = hand; } }
         const d = mix(2.7, 1.45, ease(u));
         this.pose.pos.copy(this.P(x - d, 1.5, 13.5 + .5)); if (f) face(this.pose, f, .12); this.pose.fov = 40;
         this.land.setLevel(.55);
-        if (f) { Figure.handAt(f, hand); this.venom(hand, ease((t - 1.4) / .7), t); this.gleam.position.copy(hand); this.gleam.intensity = .5 * ease((t - 1.4) / .7); }
+        if (f) { Figure.handAt(f, hand); this.venom(hand, ease((t - .5) / .5), t); this.gleam.position.copy(hand); this.gleam.intensity = .5 * ease((t - .5) / .5); }
         this.key.position.copy(this.pose.pos); this.key.position.y += .4; this.key.intensity = 1.1;
       };
     },
     /* From up among the candles, looking straight down on it: every
-       slate a line of light, one after another, and the table turning. */
+       slate a line of light, all in a volley, and the table turning. */
     slates(s) {
       const sat = this.sitTable(s.votes);
       const up = (n) => { const f = this.fig(n); return f && V(f.position.x * 1, 1.28, f.position.z); };
-      s.votes.forEach((v, i) => { const a = up(v.by), b = up(v.to); if (a && b) this.beam(a, b, v.hit ? GOLD : BLOOD, 1.0 + i * .32); });
+      s.votes.forEach((v, i) => { const a = up(v.by), b = up(v.to); if (a && b) this.beam(a, b, v.hit ? GOLD : BLOOD, .25 + i * .8 / s.votes.length); });
       const spin = still() ? .1 : .62, a0 = s.day * 1.3;
+      // everybody in it, however far back a bigger table sits them
+      const back = Math.max(...this.table.map(c => Math.hypot(c.at.x - this.P(TABLE.x, 0, TABLE.z).x, c.at.z - this.P(TABLE.x, 0, TABLE.z).z))) + .45;
       return (t, u) => {
-        const e = ease(u), a = a0 + spin * u, r = mix(.7, 3.1, ease((u - .15) / .85)), y = mix(5.5, 4.3, e);
+        const e = ease(u), a = a0 + spin * u, r = mix(.3, 1.1, e), y = mix(5.6, 5.3, e);
         this.pose.pos.copy(this.P(TABLE.x + Math.sin(a) * r, y, TABLE.z + Math.cos(a) * r));
-        this.pose.look.copy(this.P(TABLE.x, .85, TABLE.z)); this.pose.fov = mix(74, 66, e);
+        this.pose.look.copy(this.P(TABLE.x, .85, TABLE.z)); this.pose.fov = 2 * Math.atan((back + r * .55) / (y - .9)) / D2R;
         this.land.setLevel(mix(.8, .5, ease(t / .9)));
         void sat;
       };
@@ -614,48 +629,9 @@ const Truth = (() => {
         const a = seat.a + .5 * (i % 2 ? 1 : -1), r = mix(.95, 1.15, ease(u));
         this.pose.pos.copy(this.P(TABLE.x + Math.cos(a) * r, 1.36, TABLE.z + Math.sin(a) * r)); if (f) face(this.pose, f, .06, -.03);
         this.pose.fov = 34;
-        if (!acted && t > .35 && f) { acted = true; Figure.act(f, s.guilty ? 'smirk' : 'headDown'); }
+        if (!acted && t > .15 && f) { acted = true; Figure.act(f, s.guilty ? 'smirk' : 'headDown'); }
         this.land.setLevel(mix(.85, .55, ease(t / .8)));
         this.key.color.set(s.guilty ? '#ff9a8c' : '#ffd9ae'); this.key.position.copy(this.pose.pos); this.key.position.y += .35; this.key.intensity = 2.4;
-      };
-    },
-    // in bed, or should be
-    thought(s) {
-      const B = this.bedroom(s.name), at = this.floor(B.cx + .25, (B.r.z0 + B.r.z1) / 2 + B.dir * .1), door = this.floor(B.cx, B.door);
-      const f = this.put(s.name, at, door, { mood: 'nervous', gaze: V(at.x + 1.6, .7, at.z + B.dir * 1.6) });
-      return (t, u) => {
-        const r = mix(1.42, .98, ease(u));
-        this.pose.pos.set(at.x + mix(-.42, -.18, u), 1.5, at.z + B.dir * r); if (f) face(this.pose, f, -.1); this.pose.fov = 40;
-        if (f && t > s.secs * .55) f.userData.eye = true;
-        this.land.setLevel(.5);
-        this.key.position.set(at.x + .7, 1.75, at.z + B.dir * .95); this.key.intensity = 1.2;
-      };
-    },
-    /* The turret, from table height, past the bottle. */
-    turret(s) {
-      if (s.alone) {
-        const B = this.bedroom(s.name), at = this.floor(B.cx + .25, (B.r.z0 + B.r.z1) / 2 + B.dir * .1), hand = V();
-        const f = this.put(s.name, at, this.floor(B.cx, B.door), { mood: 'smug' });
-        if (f) Figure.setHolding(f, true);
-        return (t, u) => {
-          this.pose.pos.set(at.x + mix(.85, .5, ease(u)), mix(1.25, 1.42, u), at.z + B.dir * 1.3); if (f) face(this.pose, f, .08, -.12); this.pose.fov = 46;
-          if (f) { Figure.handAt(f, hand); f.userData.gaze = hand; this.venom(hand, ease(t / .8), t); this.gleam.position.copy(hand); this.gleam.intensity = .5 * ease(t / .8); }
-          this.land.setLevel(.42); this.key.position.copy(this.pose.pos); this.key.intensity = .7;
-        };
-      }
-      s.by.slice(0, this.plot.length).forEach((n, i) => this.sitPlot(n, i, { gaze: this.P(TURRET.x, TURRET.y + 1.0, TURRET.z) }));
-      const f = this.fig(s.name), bottle = this.P(TURRET.x + .3, TURRET.y + .86, TURRET.z - .18);
-      if (f) Figure.act(f, 'leanIn');
-      const base = f && f.visible ? Math.atan2(f.position.x - bottle.x, f.position.z - bottle.z) + Math.PI : 0;
-      return (t, u) => {
-        const a = base + mix(-.55, .4, ease(u)), r = mix(.62, .8, u);
-        this.pose.pos.set(bottle.x + Math.sin(a) * r, TURRET.y + mix(1.02, 1.3, ease(u)), bottle.z + Math.cos(a) * r);
-        this.pose.look.copy(bottle);
-        if (f && f.visible) { const h = Figure.headAt(f, V()); h.y -= .1; this.pose.look.lerp(h, mix(.25, .85, ease((t - .4) / 1.6))); }
-        this.pose.fov = 50;
-        this.halo.position.copy(bottle); this.halo.scale.setScalar(.4); this.halo.material.opacity = .5;
-        this.gleam.position.copy(bottle); this.gleam.position.y += .1; this.gleam.intensity = .4;
-        this.land.setLevel(.55);
       };
     },
     /* From the corridor, which is where the Traitors were standing. */
@@ -666,14 +642,14 @@ const Truth = (() => {
       if (this.o.sound) this.o.sound('bf-knock');
       this.land.setDoor(B.id, true, false);
       return (t, u) => {
-        if (!opened && t > .75) { opened = true; this.land.setDoor(B.id, false); if (this.o.sound) this.o.sound('door-open'); }
-        if (!answered && t > 2.2 && f) { answered = true; Figure.act(f, s.yes ? 'nod' : 'shake'); if (s.yes) Figure.setMood(f, 'smug'); }
-        const e = ease((t - .9) / (s.secs - 1.2));
+        if (!opened && t > .4) { opened = true; this.land.setDoor(B.id, false); if (this.o.sound) this.o.sound('door-open'); }
+        if (!answered && t > 1.2 && f) { answered = true; Figure.act(f, s.yes ? 'nod' : 'shake'); if (s.yes) Figure.setMood(f, 'smug'); }
+        const e = ease((t - .5) / (s.secs - .7));
         this.pose.pos.set(hall.x - .25 + .2 * e, 1.52, mix(B.door + this.off.z + B.dir * 2.05, B.door + this.off.z - B.dir * .1, e));
         this.pose.look.set(at.x, 1.45, at.z); if (f) face(this.pose, f, 0); this.pose.fov = mix(48, 42, e);
         this.land.setLevel(.6);
-        const k = ease((t - 2.3) / .6);
-        this.key.position.set(this.pose.pos.x, 1.9, this.pose.pos.z); this.key.intensity = 1.3 * ease((t - .8) / .6);
+        const k = ease((t - 1.3) / .4);
+        this.key.position.set(this.pose.pos.x, 1.9, this.pose.pos.z); this.key.intensity = 1.3 * ease((t - .45) / .4);
         this.gleam.color.set(s.yes ? BLOOD : GOLD); this.gleam.position.set(at.x + .8, 1.7, at.z + B.dir * .5); this.gleam.intensity = 2.2 * k;
       };
     },
@@ -710,7 +686,7 @@ const Truth = (() => {
         this.pose.fov = 34; this.land.setLevel(.5);
         this.key.color.set('#ffb98a'); this.key.position.copy(this.pose.pos); this.key.position.y += .25; this.key.intensity = 1.1;
         this.gleam.color.set(BLOOD); this.gleam.position.copy(this.P(TURRET.x + Math.cos(a0) * 2.5, TURRET.y + 1.9, TURRET.z + Math.sin(a0) * 2.5)); this.gleam.intensity = 3;
-        if (!acted && t > .3 && f) { acted = true; Figure.act(f, act()); }
+        if (!acted && t > .1 && f) { acted = true; Figure.act(f, act()); }
       };
     },
   });
@@ -748,18 +724,10 @@ const Truth = (() => {
   const HOME = Math.atan2(48, 28);                  // from the castle to the fire, and on to the loch
 
   Outside.prototype.SHOTS = {
-    // up the drive at a run, and the door does not open so much as give way
-    door(s) {
-      const path = curve([[3.2, 31, 19], [2.2, 28.4, 12], [1, 25.6, 3], [0, 24.3, -8], [0, 24.1, -21]]), look = curve([[0, 33, -36], [0, 31, -34], [0, 27, -32], [0, 25.4, -32]]);
-      return (t, u) => {
-        const e = still() ? u * .5 : mix(u, u * u, .7);
-        path.getPointAt(clamp01(e), this.pose.pos); look.getPoint(clamp01(e), this.pose.look); this.pose.fov = mix(52, 62, e);
-      };
-    },
     slates(s) {
       const names = this.round(s.votes);
       const up = (n) => { const f = this.fig(n); return f && V(f.position.x, f.position.y + 1.42, f.position.z); };
-      s.votes.forEach((v, i) => { const a = up(v.by), b = up(v.to); if (a && b) this.beam(a, b, v.hit ? GOLD : BLOOD, 1.0 + i * .32); });
+      s.votes.forEach((v, i) => { const a = up(v.by), b = up(v.to); if (a && b) this.beam(a, b, v.hit ? GOLD : BLOOD, .25 + i * .8 / s.votes.length); });
       const T = EstateLayout.terrace; void names;
       return (t, u) => {
         const a = HOME + mix(-.5, still() ? -.3 : .75, ease(u)), r = mix(8.2, 6.4, ease(u));
@@ -777,7 +745,7 @@ const Truth = (() => {
         const p = this.by(a0, 3.1), dx = Math.sin(a + Math.PI), dz = Math.cos(a + Math.PI);
         this.pose.pos.set(p.x + dx * r, p.y + 1.5, p.z + dz * r); if (f) face(this.pose, f, .08); this.pose.fov = 36;
         this.lit = V(this.pose.pos.x, p.y + 2.1, this.pose.pos.z);
-        if (!acted && t > .35 && f) { acted = true; Figure.act(f, s.guilty ? 'smirk' : 'headDown'); }
+        if (!acted && t > .15 && f) { acted = true; Figure.act(f, s.guilty ? 'smirk' : 'headDown'); }
         void T;
       };
     },
@@ -873,16 +841,19 @@ const Truth = (() => {
     // called off: the show has been left, or something else has the screen
     const off = () => running !== me || (mine && Scenes.active !== place);
     const over = () => off() || ui.skipped();
-    const nap = async (s) => { for (let k = s; k > 0 && !over(); k -= .05) await new Promise(r => setTimeout(r, Math.min(.05, k) * 1000)); };
+    // by the clock, not by counting ticks: a busy page's timers all run late, and they add up
+    const until = async (t) => { for (let k; (k = t - Date.now()) > 0 && !over();) await new Promise(r => setTimeout(r, Math.min(50, k))); };
+    const nap = (s) => until(Date.now() + s * 1000);
     const band = (fn) => { try { fn(); } catch (e) { console.warn('truth: music', e); } };
     try {
       const opts = { seed, players: o.players, traitors: Math.max(1, (h.traitors || []).length), sound,
-        onBeam: () => { sound('chalk'); band(() => music && music.stinger('name', { at: 'now' })); },
-        onFreeze: (s) => { sound('truth-freeze'); sound('held-breath', { secs: 3 }); band(() => music && music.stinger(s.shield ? 'shield-held' : 'murder-hit', { at: 'now' })); } };
+        onBeam: (i) => { if (i % 3 === 0) sound('chalk'); if (!i) band(() => music && music.stinger('name', { at: 'now' })); },
+        onFreeze: (s) => { sound('truth-freeze'); sound('held-breath', { secs: 1.2 }); band(() => music && music.stinger(s.shield ? 'shield-held' : 'murder-hit', { at: 'now' })); } };
       const lines = film.map((s, i) => (s.say && typeof ClaudiaLines !== 'undefined' ? ClaudiaLines.line(s.say[0], s.say[1], seed + i * 101) : ''));
       const ahead = (i) => { for (let k = i, n = 0; k < lines.length && n < 2; k++) if (lines[k]) { n++; if (Voice.prefetch) Voice.prefetch(lines[k]); } };
       ahead(0);
-      ui.black(true, 450); await nap(.5);
+      let said = null;                              // what she is in the middle of, if anything
+      ui.black(true, 300); await nap(.3);
       for (let i = 0; i < film.length && !over(); i++) {
         const s = film[i];
         if (!place || place.kind !== s.set) {
@@ -901,25 +872,29 @@ const Truth = (() => {
           if (over()) break;
           band(() => {
             const last = film.slice(i).every(x => x.set === 'out'), first = !music;
-            if (first) music = Music.murder('conclave', Music.sceneMusic('night', seed, o.day | 0));
+            if (first) music = Music.murder('deed', Music.sceneMusic('night', seed, o.day | 0));
             else if (last) { music.stop(2.4); music = Music.play('finale', { section: o.credits || 'creditsWin' }); }
           });
           place.music = music;
         }
-        place.cut(s);
-        ui.black(false, i ? 160 : 700);
-        ui.card(s.card, s);
-        if (i && s.kind !== 'traitor') sound('truth-whoosh', { secs: s.kind === 'flight' ? 1.4 : .6 });
-        ahead(i + 1);
         const t0 = Date.now();
-        let said = Promise.resolve();
-        if (lines[i]) said = nap(.45).then(() => (over() ? null : Voice.say(lines[i], { speaker: 'Claudia', public: true })));
-        await nap(Math.max(.2, s.secs - .28));
-        // she is not cut off, and she does not hold the film up for long
-        await Promise.race([said.catch(() => {}), nap(3.2)]);
+        place.cut(s);
+        ui.black(false, i ? 120 : 400);
+        ui.card(s.card, s);
+        if (i && s.kind !== 'traitor') sound('truth-whoosh', { secs: .4 });
+        ahead(i + 1);
+        /* She talks over the cuts and never holds one up: a line that would
+           tread on the last one is not said. The end is worth waiting for. */
+        const last = i === film.length - 1;
+        if (last && said) await Promise.race([said, nap(1.5)]);
+        if (lines[i] && !said && !over()) {
+          const mine_ = said = Promise.resolve(Voice.say(lines[i], { speaker: 'Claudia', public: true })).catch(() => {}).then(() => { if (said === mine_) said = null; });
+        }
+        await until(t0 + (s.secs - .12) * 1000);
+        if (last && said) await Promise.race([said, nap(3)]);
         if (over()) break;
         ui.card(null);
-        await nap(Math.max(.12, Math.min(.28, s.secs - (Date.now() - t0) / 1000)));
+        await until(Math.max(t0 + s.secs * 1000, Date.now() + 60));
       }
       if (off()) return true;
       ui.card(null);

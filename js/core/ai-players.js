@@ -14,7 +14,7 @@
 ------------------------------------------------------------------ */
 const AIPlayers = (() => {
 
-  const MAX_TOTAL = 8;
+  const MAX_TOTAL = 12;
   const EARS_PER_MIN = 0.45 / 60;    // AssemblyAI realtime (agent) speech-to-text, per person
   const TTS_PER_CHAR = 15 / 1e6;     // AssemblyAI text-to-speech
   const NIGHT_MINUTES = 45;
@@ -39,6 +39,10 @@ const AIPlayers = (() => {
   const VOICES_M = ['aura-2-draco-en', 'aura-2-apollo-en', 'aura-2-orion-en', 'aura-2-hyperion-en',
                     'aura-2-arcas-en', 'aura-2-zeus-en', 'aura-2-atlas-en'];
   const FEMININE = new Set(['Morag', 'Isla', 'Catriona', 'Elspeth', 'Mhairi', 'Kirsty', 'Fiona', 'Ainsley']);
+  /* AssemblyAI has five of the one kind of voice left once Claudia has
+     hers, and ten of the other: with no more than five of these names at
+     the table, eleven AIs are eleven different voices. */
+  const FEMININE_MOST = 5;
   const CLAUDIA_VOICE = 'aura-2-pandora-en';
 
   let want = 0;                      // how many the host asked for
@@ -53,13 +57,17 @@ const AIPlayers = (() => {
   function makeSeat(i) {
     const used = new Set(seats.map(s => s.name));
     const r = U.makeRng(((Date.now() ^ (i * 7919)) >>> 0) || 7);
-    const pool = FIRST.filter(n => !used.has(n));
+    const full = seats.filter(s => FEMININE.has(s.name)).length >= FEMININE_MOST;
+    const pool = FIRST.filter(n => !used.has(n) && !(full && FEMININE.has(n)));
     const name = pool[r.int(0, pool.length - 1)] || ('Guest ' + (i + 1));
     const L = Look.LISTS;
+    // a coat nobody else among them is wearing, while there is one
+    const worn = new Set(seats.map(s => s.look.coat));
+    const coats = L.COAT.map((_, c) => c).filter(c => !worn.has(c));
     const look = Look.normalise({
       build: r.int(0, L.BUILD.length - 1), skin: r.int(0, L.SKIN.length - 1),
       hair: r.int(0, L.HAIR.length - 1), hairColour: r.int(0, L.HAIR_COLOUR.length - 1),
-      coat: r.int(0, L.COAT.length - 1), accent: r.int(0, L.ACCENT.length - 1),
+      coat: coats.length ? coats[r.int(0, coats.length - 1)] : r.int(0, L.COAT.length - 1), accent: r.int(0, L.ACCENT.length - 1),
       hat: r.int(0, L.HAT.length - 1), scarf: r.int(0, L.SCARF.length - 1),
     });
     const usedVoices = new Set(seats.map(s => s.voice));
@@ -139,7 +147,7 @@ const AIPlayers = (() => {
     el('ai-check').textContent = st === 'ready' ? 'Update' : 'Connect';
     el('ai-or-state').textContent = info.brain ? 'Connected' : (el('ai-or-key').value ? 'Key pasted' : '');
     paintModels(root);
-    // the eight chairs: the people here, the AI seats, and what is left
+    // the twelve chairs: the people here, the AI seats, and what is left
     const ai = Math.min(want, room);
     el('ai-chairs').innerHTML = Array.from({ length: MAX_TOTAL }, (_, i) =>
       '<i class="' + (i < humans ? 'h' : i < humans + ai ? 'a' : '') + '"></i>').join('');

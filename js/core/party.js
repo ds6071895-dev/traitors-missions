@@ -20,7 +20,7 @@
 const Party = (() => {
 
   const APP_ID   = 'the-traitors-loch';
-  const MAX      = 8;                    // the castle seats eight
+  const MAX      = 12;                   // the castle seats twelve
   const MIN      = 5;                    // and a night needs five
 
   /* ---------------- reaching each other ----------------

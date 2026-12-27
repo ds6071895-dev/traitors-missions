@@ -14,7 +14,7 @@ const CHANNELS = new Set(['lobby', 'go', 'wire', 'sync']);
 const LIVE_BUFFER = 16 * 1024;
 const VOICE_BUFFER = 16 * 1024;     // a voice socket behind by more than this skips frames
 const OPUS_MAX = 512;               // bytes in one 20 ms Opus packet, generously
-const MAX_MEMBERS = 8;              // the most the castle seats
+const MAX_MEMBERS = 12;             // the most the castle seats
 const MIN_NIGHT = 5;                // the fewest a full night is written for
 const livePost = msg => msg.channel === 'sync';
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
@@ -151,7 +151,7 @@ function createServer({ reconnectMs = 15000, heartbeatMs = 10000, maxRooms = 100
         ? data.look : null };
   }
   /* A night needs five seats filled — people, or the AI contestants
-     the host has seated — and no more than eight. Every person in the
+     the host has seated — and no more than twelve. Every person in the
      room has to be in it, so nobody is left in the lobby by mistake. */
   function goValid(room, data) {
     const players = Array.isArray(data?.players) ? data.players : null;

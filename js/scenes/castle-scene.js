@@ -13,6 +13,7 @@
 ------------------------------------------------------------------ */
 // how long each person has to say why they wrote the name they wrote
 const WHY_SECONDS = 10;
+const WHY_SECONDS_FULL = 7;   // with more than eight slates to get through
 // (AIs are not asked why: their slates are read and the ceremony moves on)
 
 class CastleScene {
@@ -428,7 +429,7 @@ class CastleScene {
         // she asks the voter about the name on their slate — by name, even when it is yours
         await Scenes.run([{ line: { text: (voter.local ? 'You' : voter.name) + '. Why ' + (target.local ? 'You' : target.name) + '?' }, hold: 0.1 }], this);
         if (!this._alive) return;
-        await this._turnFloor(voter.id, WHY_SECONDS);
+        await this._turnFloor(voter.id, Session.alive().length > 8 ? WHY_SECONDS_FULL : WHY_SECONDS);
         if (!this._alive) return;
       }
       // the last slate: the camera holds on the one it was about, and nobody speaks
@@ -481,7 +482,7 @@ class CastleScene {
   /* What she reads out, and what the card says: everybody who is level,
      however many that is, and never fewer than the top three. */
   static countCard(m, nm) {
-    const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+    const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
     const w = (n) => WORDS[n] || String(n);
     const Cap = (t) => t.replace(/^./, c => c.toUpperCase());
     const top = m.rows.filter(r => r[1] === m.rows[0][1]);
@@ -586,7 +587,7 @@ class CastleScene {
       Scenes.Drama.shot(st, 'on:' + voter.id, { cut: true, push: 0.08, speed: 0.4 });
       await Scenes.run([{ line: { text: (voter.local ? 'You' : voter.name) + '. What changed your mind?' }, hold: 0.1 }], this);
       if (!this._alive) return;
-      await this._turnFloor(voter.id, WHY_SECONDS);
+      await this._turnFloor(voter.id, Session.alive().length > 8 ? WHY_SECONDS_FULL : WHY_SECONDS);
     }
     if (last) Scenes.Cine.card(null);
   }

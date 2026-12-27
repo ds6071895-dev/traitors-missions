@@ -233,7 +233,7 @@ function client(selfId, bus) {
   const ctx = H.load(WIRE_FILES, { Date: FakeDate });
   const listeners = new Map();
   ctx.Party = {
-    connected: true, isHost: selfId === 'host', hostId: 'host', MAX: 8,
+    connected: true, isHost: selfId === 'host', hostId: 'host', MAX: 12,
     selfId: () => selfId,
     on(evt, fn) {
       if (!listeners.has(evt)) listeners.set(evt, new Set());

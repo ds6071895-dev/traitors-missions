@@ -94,7 +94,7 @@ function world() {
   });
 
   await atest('what really happened: in the order it happened, by name, and you are "You"', async () => {
-    const ctx = H.load(['js/core/history-replay.js'], {});
+    const ctx = H.load(['js/core/util.js', 'js/core/chores.js', 'js/scenes/truth.js', 'js/core/history-replay.js'], {});
     const h = {
       traitors: ['Morag', 'Ana'],
       wise: { name: 'Bo', by: 'Morag' },
@@ -105,16 +105,11 @@ function world() {
       closest: [{ traitor: 'Morag', by: 'Bo', day: 0 }],
     };
     const c = ctx.HistoryReplay.cards(h, { you: 'Ana' });
-    eq(c[0].title, 'MORAG & YOU', 'the Traitors first, and you are you');
-    eq(c.map(x => x.kicker), [
-      'The Traitors were', 'On the hill',
-      'Day 1 · in the castle', 'Day 1 · the round table', 'Day 1 · what they were really thinking', 'Night 1 · the turret',
-      'Day 2 · in the castle', 'Closest to the truth'], 'day by day');
-    eq(c[2].lines[0], 'Morag slipped the poison to Isla.');
-    eq(c[3].lines, ['Bo → Morag', 'You → Bo'], 'every slate');
-    ok(c[5].lines.some(l => /could not agree/.test(l)) && c[5].lines.some(l => /You would carry/.test(l)), 'the turret, split');
-    eq(c[6].lines[0], 'You carried the poison, and never used it.');
-    eq(c[7].title, 'BO', 'and who got there first');
+    eq(c.map(x => x.title), ['MORAG', 'YOU', 'MORAG → ISLA', 'LOST THEIR NERVE', 'BO'], 'the Traitors, then what mattered, and you are you');
+    eq(c.map(x => x.kicker), ['Traitor', 'Traitor', 'Day 1 · in the castle', 'Day 2 · in the castle', 'Closest to the truth'], 'day by day');
+    eq(c[2].lines[0], 'Goodnight, Isla.');
+    eq(c[3].lines[0], 'You had the poison all day, and never used it.');
+    eq(c[4].closest, 'Bo', 'and who got there first');
     const none = ctx.HistoryReplay.cards({ traitors: [], nights: [], poisonings: [], slates: [], thoughts: [], closest: [] });
     eq(none[0].title, 'NOBODY', 'a game with no Traitor says so');
   });

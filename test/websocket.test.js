@@ -35,11 +35,11 @@ async function until(fn) {
       eq(C.Party.roster().length, 3);
     });
     await atest('full and nonexistent rooms return explicit errors', async () => {
-      const extra = [client(), client(), client(), client(), client()];
+      const extra = Array.from({ length: 9 }, client);
       for (const x of extra) await x.Party.join(code, { name: 'Pat' });
-      await until(() => A.Party.roster().length === 8);
+      await until(() => A.Party.roster().length === 12);
       const D = client();
-      await assert.rejects(D.Party.join(code, {}), /full/, 'the ninth is refused');
+      await assert.rejects(D.Party.join(code, {}), /full/, 'the thirteenth is refused');
       ok(!D.Party.connected && !D.Party.connecting);
       await assert.rejects(D.Party.join('ZZZZ', {}), /not found/);
       extra.forEach(x => x.Party.leave());

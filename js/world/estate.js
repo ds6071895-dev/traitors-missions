@@ -70,10 +70,11 @@ const Estate = (() => {
     for(const x of [-5.5,5.5]){
       box('masonry',5,10,7,x,27,38);roof(x,38,6,8,32,5);
       box('rock',5.2,1.4,7.2,x,22.7,38);
-      const hinge=new THREE.Group();hinge.position.set(x<0?-3:3,22,38);
+      // hung clear of the rock the tower stands on, so the whole leaf shows
+      const hinge=new THREE.Group();hinge.position.set(x<0?-2.76:2.76,22.02,38);
       const sign=x<0?1:-1;
-      const panel=new THREE.Mesh(EstateMaterials.uv(new THREE.BoxGeometry(2.85,3.5,.18),2),mat('timber'));panel.position.set(sign*1.425,1.75,0);hinge.add(panel);
-      for(const yy of [.5,2.7]){const strap=new THREE.Mesh(new THREE.BoxGeometry(2.8,.12,.22),mat('iron'));strap.position.set(sign*1.425,yy,0);hinge.add(strap);}
+      const panel=new THREE.Mesh(EstateMaterials.uv(new THREE.BoxGeometry(2.72,3.5,.18),2),mat('timber'));panel.position.set(sign*1.36,1.75,0);hinge.add(panel);
+      for(const yy of [.5,2.7]){const strap=new THREE.Mesh(new THREE.BoxGeometry(2.68,.12,.24),mat('iron'));strap.position.set(sign*1.36,yy,0);hinge.add(strap);}
       hinge.rotation.y=-sign*Math.PI/2;hinge.userData.sign=sign;group.add(hinge);gates.push(hinge);
     }
     box('masonry',6,2,7,0,30,38);

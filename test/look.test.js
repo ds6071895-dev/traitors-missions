@@ -93,4 +93,20 @@ test('the profile is what goes on the wire', () => {
   eq(JSON.parse(JSON.stringify(p.look)), p.look, 'that survives serialisation');
 });
 
-if (require.main === module) H.report();
+if (require.main === module) test('the dressing room: every tab, picture and character points at something real', () => {
+  const keys = L.ROWS.map(r => r.key), shown = new Set();
+  for (const t of L.TABS) {
+    ok(t.presets || t.rows.length, t.id + ' has something in it');
+    for (const r of t.rows || []) {
+      const row = L.ROWS.find(x => x.key === r.key);
+      ok(row, t.id + ' shows a real row: ' + r.key);
+      ok(r.shot ? row.show : row.swatch, r.key + ' can be shown as ' + (r.shot ? 'a picture' : 'a colour'));
+      shown.add(r.key);
+    }
+  }
+  eq(keys.filter(k => !shown.has(k)), [], 'and nothing about a person is left out');
+  for (const p of L.PRESETS) eq(L.normalise(p.look), p.look, p.name + ' is an ordinary look, in range');
+  eq(new Set(L.PRESETS.map(p => JSON.stringify(p.look))).size, L.PRESETS.length, 'no two alike');
+});
+
+H.report();

@@ -1,15 +1,17 @@
 # The Traitors
 
-A low-poly, bright browser game of **The Traitors for five to eight people**, with voice
+A low-poly, bright browser game of **The Traitors for five to twelve people**, with voice
 chat, played in a browser with no account and no install. Three ways in:
 
 - **PLAY** opens the lobby: **CREATE ROOM**, read out the four letters, and that is the
-  whole sign-up. Five seats are needed to start and the castle seats eight; empty chairs
+  whole sign-up. Five seats are needed to start and the castle seats twelve; empty chairs
   can be filled with **AI contestants you can actually talk to**, and Claudia herself can
   be a **live AI host** (see *AI players and AI Claudia* below — an AssemblyAI key and an
   OpenRouter sign-in, no card needed for either).
-- **DRESSING ROOM** is where you decide who you are. Saved on your own machine; the
-  others see exactly what you built.
+- **DRESSING ROOM** is where you decide who you are. Start from one of eight characters and
+  change anything about them. Saved on your own machine. You can also get to it from inside
+  a room (**Change character**, or your own chair) and change your name there, right up to
+  the start; everybody in the room sees it as you do it.
 - **EXPLORE THE CASTLE** walks you round the house the game happens in: the entrance
   hall, the great hall, the round table chamber, the turret and the bedrooms, and the two
   wings either side — the library, chapel, kitchen and scullery to the west; the long
@@ -23,10 +25,10 @@ codes are four letters, and the host's browser runs the game's rules.
 
 | Beat | What happens |
 | --- | --- |
-| **The welcome** | On the hill in the Highland sun. Claudia welcomes you and tells each of you, privately, what you are. One Traitor at five or six, two at seven or eight, and two Traitors know each other. Then the band turns and Claudia has one more thing: **the Traitors choose a Wise One**. They get ten seconds and a list of Faithfuls; everybody else watches the clock. A rise, a hit, and the Wise One is told, and so are the Traitors. Nobody else is. Then up to the house. |
+| **The welcome** | On the hill in the Highland sun. Claudia welcomes you and tells each of you, privately, what you are. One Traitor at five or six, two from seven to nine, three from ten to twelve, and Traitors know each other. Then the band turns and Claudia has one more thing: **the Traitors choose a Wise One**. They get ten seconds and a list of Faithfuls; everybody else watches the clock. A rise, a hit, and the Wise One is told, and so are the Traitors. Nobody else is. Then up to the house. |
 | **The day in the castle** | Three minutes loose in the house (the host can shorten it in the lobby, down to 30 seconds). Everybody has a list of **jobs** — little puzzles at glowing stations round the castle, each worth £500 to the pot. Some lists have a **sealed letter** to hand to somebody: walk up to them and hold `E`. **One Traitor carries the poison**: walk up to a Faithful and hold `F` for a couple of seconds. It looks *exactly* like handing over a letter, and anybody looking sees it. Any **door** can be shut with `E`: a room with every door shut is private, and nobody outside sees in or hears a word — though anybody can open it again, and whoever sees you shut it remembers. A bell rings thirty seconds before the end (a third of the way out on a short day). **The shield:** whoever has done the most jobs when the day ends (a tie goes to whoever got there first) cannot be killed by the poison that night, and that night only. The HUD shows who is leading all day, so the carrier can see it too. |
-| **The night** | Everybody to their room, and the door locks. Claudia names the shield holder. The poison takes, unless it went into them. The Traitors meet in the turret — with two of them, they choose who carries tomorrow; having lost one of their own, they may offer a Faithful a seat (who may refuse at no cost). The poisoned find a letter under their door. |
-| **Breakfast** | One or two at a time through the great hall's door, the camera on it, the table turning to look. The empty chair is the news, and then everybody goes through to the round table. If the poison went into the shield holder, nobody is missing, and Claudia says who it was meant for. The round table then opens on that near miss. |
+| **The night** | Everybody to their room, and the door locks. Claudia names the shield holder. The poison takes, unless it went into them. The Traitors meet in the turret — with more than one of them, they choose who carries tomorrow (most votes, with three); having lost one of their own, they may offer a Faithful a seat (who may refuse at no cost). The poisoned find a letter under their door. |
+| **Breakfast** | One at a time, or in pairs at a big table, through the great hall's door, the camera on it, the table turning to look. The empty chair is the news, and then everybody goes through to the round table. If the poison went into the shield holder, nobody is missing, and Claudia says who it was meant for. The round table then opens on that near miss. |
 | **The round table** | Straight from breakfast, with the body fresh and yesterday's hand-overs in everybody's notebook. If the carrier never used the poison, Claudia exposes them on the spot — that is the day's banishment, and there is no vote. Otherwise: an open discussion, with how many jobs everybody did on the board, until Claudia calls it; then everybody writes a name, the slates are turned one at a time, a tie is voted again, and tied twice Claudia draws. **Once a game, the Wise One may overrule**: their vote panel has an *Overrule the table* switch. Claudia warns the room that one slate outranks the rest, the Wise One's slate is turned last, and whoever it names is banished whatever everybody else wrote. The banished say what they were. |
 | **Again, or the fire** | After the table, the day repeats until four or fewer are left. Then the **Fire of Truth**: everybody speaks in turn, then **End** or **Banish Again** — ending must be unanimous; one Banish and somebody else goes, down to the final two. Then every pouch is opened. |
 
@@ -278,7 +280,7 @@ npm test
 The logic suite plays whole games without a browser. `session.test.js` drives the day
 in the castle (jobs, letters, the poison and who saw it), the night, breakfast, the
 exposure and the fire through the reducer; `rules.test.js` plays thousands of seeded
-games of five to eight with random legal play — including carriers who lose their nerve —
+games of five to twelve with random legal play — including carriers who lose their nerve —
 and checks the poison is the only way anybody dies, that every game ends, and that the pot
 goes to the right people; `privacy.test.js` checks that no role, job list, notebook or
 poison ever leaks into the shared state; `castle.test.js` checks who can see a hand-over
@@ -362,9 +364,11 @@ smoke test after deployment.
     estate, and Claudia walking and talking. `Music.vista` scores it, and as it ends it is
     already playing the link into the next room's piece.
   - **What really happened.** `scenes/truth.js` ends the game with a film of it, shot in the
-    real castle with the real cast: where the poison changed hands, who wrote whom, the
-    turret, the door that was knocked on. `core/history-replay.js` writes the words over it,
-    and tells it as cards instead when films are off.
+    real castle with the real cast. It is under 40 seconds however many people played: the
+    Traitors, then the moments the game turned on in quick cuts (the first poisoning, whoever
+    changed sides, a Traitor caught, the worst mistake), then who got closest. `Truth.plan`
+    picks what is in it. `core/history-replay.js` writes the words over it, and tells the
+    same edit as cards when films are off.
   - **Private things stay private.** Both role cards share one sound, and nothing only you
     know changes what your speaker plays.
   - **Writing more.** The pieces are code: see `scripts/score/README.md`. A name in the map
@@ -381,7 +385,7 @@ smoke test after deployment.
 
 ```
 ?bots=1                     the whole game, hand dealt from the seed (five seats)
-?bots=all&n=8               a table of eight
+?bots=all&n=12              a table of twelve
 ?bots=tasks,table           a day in the castle and the round table
 ?bots=finale                the fire and nothing else
 ?bots=all&traitor=you       you are a Traitor (and carry the poison)

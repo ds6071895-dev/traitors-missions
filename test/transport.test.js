@@ -41,7 +41,7 @@ function makeBus() {
 function makeParty(selfId, isHost, hostId, bus) {
   const listeners = new Map();
   const party = {
-    connected: true, isHost, hostId, MAX: 8,
+    connected: true, isHost, hostId, MAX: 12,
     selfId: () => selfId,
     roster: () => PLAYERS.map((p, i) => ({ id: p.id, name: p.name, seat: i, host: p.id === hostId })),
     on(evt, fn) {

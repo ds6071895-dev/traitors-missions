@@ -1,8 +1,8 @@
 /* ------------------------------------------------------------------
    rules.test.js — the programme's shape, played thousands of times.
 
-   Five to eight contestants, one Traitor at five or six and two at
-   seven or eight. Each day is three minutes in the castle — jobs,
+   Five to twelve contestants: one Traitor at five or six, two from
+   seven, three from ten. Each day is three minutes in the castle — jobs,
    letters and, somewhere, the poison — then the round table, a night
    in which the poison takes, and a breakfast at which the body is
    found. Days run until four or fewer are left, and then the Fire of
@@ -30,7 +30,7 @@ function fresh() {
   return ctx;
 }
 
-const NAMES = ['Ana', 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus', 'Hal'];
+const NAMES = ['Ana', 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kit', 'Lou'];
 const roster = (n) => NAMES.slice(0, n).map((name, i) => ({ id: name.toLowerCase(), name, local: i === 0 }));
 
 /* Everybody in one room, a step apart: reach and witnesses are always
@@ -158,9 +158,9 @@ function playGame(ctx, seed, n, opts = {}) {
 
 section('rules — the cast');
 
-test('one Traitor at five or six, two at seven or eight, and every chair can be one', () => {
+test('one Traitor at five or six, two from seven, three from ten, and every chair can be one', () => {
   const ctx = fresh();
-  for (const [n, k] of [[5, 1], [6, 1], [7, 2], [8, 2]]) {
+  for (const [n, k] of [[5, 1], [6, 1], [7, 2], [8, 2], [9, 2], [10, 3], [12, 3]]) {
     const seen = new Set();
     for (let seed = 1; seed <= 200; seed++) {
       ctx.Session.startParty({ seed, players: roster(n), mode: 'host' });
@@ -190,6 +190,10 @@ test('the host may choose one, two, or one-or-two; a hidden count is not told', 
   eq(Object.keys(sizes(5, { count: '2' })), ['2'], 'two at five');
   const both = sizes(6, { count: 'random' });
   ok(both[1] > 140 && both[2] > 140, 'one or two, about evenly: ' + JSON.stringify(both));
+  const big = sizes(12, { count: 'random' });
+  ok(big[1] > 90 && big[2] > 90 && big[3] > 90, 'one, two or three at a big table: ' + JSON.stringify(big));
+  eq(Object.keys(sizes(8, { count: '3' })), ['3'], 'three at eight');
+  eq(Object.keys(sizes(6, { count: '3' })), ['2'], 'but never half the table');
   const none = sizes(7, { count: '2', none: 0.25 });
   ok(none[0] > 60 && none[0] < 140 && none[2] > 260, 'a quarter with nobody: ' + JSON.stringify(none));
   eq(S.state.cast, { count: '2', none: 0.25 }, 'the choice is public');
@@ -293,24 +297,24 @@ test('two Traitors know each other; Faithfuls know nothing', () => {
   }
 });
 
-test('eight seats, and a ninth is never seated', () => {
+test('twelve seats, and a thirteenth is never seated', () => {
   const ctx = fresh();
-  ctx.Session.startParty({ seed: 3, players: roster(8).concat([{ id: 'ivy', name: 'Ivy' }]), mode: 'host' });
-  eq(ctx.Session.state.players.length, 8);
+  ctx.Session.startParty({ seed: 3, players: roster(12).concat([{ id: 'max', name: 'Max' }]), mode: 'host' });
+  eq(ctx.Session.state.players.length, 12);
 });
 
 section('rules — the shape of a game');
 
 test('every game terminates, and the days match the table size', () => {
-  for (const n of [5, 6, 7, 8]) {
+  for (const n of [5, 6, 7, 8, 9, 10, 11, 12]) {
     let fires = 0;
-    for (let seed = 1; seed <= 150; seed++) {
+    for (let seed = 1; seed <= (n > 8 ? 60 : 150); seed++) {
       const ctx = fresh();
       const log = playGame(ctx, seed * 13 + n, n);
       eq(log.phase, 'verdict', n + 'p seed ' + seed + ' reaches a verdict');
       ok(log.outcome && log.outcome.roles.length === n, 'with every card face up');
       if (log.aliveAtFire !== null) { fires++; ok(log.aliveAtFire <= 4, 'the fire with four or fewer, saw ' + log.aliveAtFire); }
-      ok(log.days >= 1 && log.days <= 8, 'between one and eight days, saw ' + log.days);
+      ok(log.days >= 1 && log.days <= 12, 'between one and twelve days, saw ' + log.days);
     }
     ok(fires > 0, n + ' players reach the fire on some games');
   }
@@ -319,7 +323,7 @@ test('every game terminates, and the days match the table size', () => {
 test('the poison is the only way anybody dies, and never more than one a night', () => {
   for (let seed = 1; seed <= 400; seed++) {
     const ctx = fresh();
-    const log = playGame(ctx, seed, 5 + (seed % 4));
+    const log = playGame(ctx, seed, 5 + (seed % 8));
     ok(log.deathsPerNight.every(d => d <= 1), 'one death a night at most, seed ' + seed);
     ok(log.deaths.every(id => log.poisons.indexOf(id) >= 0), 'every death was poisoned first, seed ' + seed);
     eq(log.victimsWereTraitors, 0, 'and no Traitor ever died of it');

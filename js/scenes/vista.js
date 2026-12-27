@@ -643,7 +643,7 @@ const Vista = (() => {
     const aim = S.aim ? new THREE.Vector3(...S.aim) : null;
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), v = new THREE.Vector3(), r = new THREE.Vector3();
     const P = (u, out) => pos.getPointAt(U.clamp(u, 0, 1), out);
-    function pose(t, out) {
+    function raw(t, out) {
       const u = at(t);
       P(u, out.pos);
       if (ahead) {
@@ -666,6 +666,39 @@ const Vista = (() => {
         r.set(-v.z, 0, v.x).normalize();
         out.roll = U.clamp(a.dot(r) / 9.8 * .42, -.3, .3);
       }
+      return out;
+    }
+    /* The keys are places, and a spline through them changes its mind at
+       each one: small, but at this speed it reads as a twitch. So the
+       flight is flown once here, thirty times a second, each sample
+       averaged with a third of a second round it, and what is drawn is a
+       curve through that. Off either end it carries straight on. */
+    const HZ = 30, N = Math.max(2, Math.ceil(secs * HZ)), REACH = 10, F = 7;
+    const line = new Float64Array((N + 1 + 2 * REACH) * F), p = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 0, roll: 0 };
+    const row = (i) => (i + REACH) * F;
+    for (let i = 0; i <= N; i++) {
+      raw(i / N * secs, p);
+      line.set([p.pos.x, p.pos.y, p.pos.z, p.look.x, p.look.y, p.look.z, p.roll], row(i));
+    }
+    for (let k = 1; k <= REACH; k++) for (let c2 = 0; c2 < F; c2++) {
+      line[row(-k) + c2] = 2 * line[row(0) + c2] - line[row(Math.min(N, k)) + c2];
+      line[row(N + k) + c2] = 2 * line[row(N) + c2] - line[row(Math.max(0, N - k)) + c2];
+    }
+    const flown = new Float64Array((N + 1) * F), W = 7;
+    for (let i = 0; i <= N; i++) for (let c2 = 0; c2 < F; c2++) {
+      let sum = 0, n = 0;
+      for (let k = -W; k <= W; k++) { const w = 1 + Math.cos(Math.PI * k / (W + 1)); sum += w * line[row(i + k) + c2]; n += w; }
+      flown[i * F + c2] = sum / n;
+    }
+    function pose(t, out) {
+      const x = U.clamp(t / secs, 0, 1) * N, i = Math.min(N - 1, Math.floor(x)), f = x - i;
+      const g = (c2) => {
+        const y1 = flown[i * F + c2], y2 = flown[(i + 1) * F + c2];
+        const y0 = i > 0 ? flown[(i - 1) * F + c2] : 2 * y1 - y2, y3 = i + 2 <= N ? flown[(i + 2) * F + c2] : 2 * y2 - y1;
+        return y1 + .5 * f * (y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0)));
+      };
+      out.pos.set(g(0), g(1), g(2)); out.look.set(g(3), g(4), g(5));
+      out.fov = S.fov; out.roll = S.fly ? g(6) : 0;
       return out;
     }
     return { pose, secs };
@@ -692,7 +725,17 @@ const Vista = (() => {
       out.y = floorAt(out.x, out.z);
       return out;
     };
-    return { len, at, yaw: (s) => { at(s - .35, end); const x = end.x, z = end.z; at(s + .35, end); return Math.atan2(end.x - x, end.z - z); } };
+    /* The ground a camera rides on. Averaged over two metres either way
+       and kept, because a step taken on a long lens is a jolt. */
+    const G = .1, S0 = -8, M = Math.ceil((len + 24) / G), REACH = 20, ground = [], flat = [];
+    for (let i = -REACH; i <= M + REACH; i++) ground.push(at(S0 + i * G, end).y);
+    for (let i = 0; i <= M; i++) {
+      let y = 0, n = 0;
+      for (let k = -REACH; k <= REACH; k++) { const w = 1 + Math.cos(Math.PI * k / (REACH + 1)); y += w * ground[i + REACH + k]; n += w; }
+      flat.push(y / n);
+    }
+    const level = (s) => { const x = U.clamp((s - S0) / G, 0, M - .001), i = Math.floor(x); return U.lerp(flat[i], flat[i + 1], x - i); };
+    return { len, at, level, yaw: (s) => { at(s - .35, end); const x = end.x, z = end.z; at(s + .35, end); return Math.atan2(end.x - x, end.z - z); } };
   }
 
   /* Each camera is a function of her: where she is (`s` metres along),
@@ -724,8 +767,8 @@ const Vista = (() => {
     },
     // on the ground, as she comes past
     low(k, o, t, s) {
-      const at = Math.max(k.s0 + (o.at || 7), s + 2.2);     // and never under her feet
-      k.at(at, k.pos); k.off(k.pos, at, (o.out || 1.25) * o.side); k.pos.y += .42 + .12 * smooth(t / 6);
+      const at = U.smoothMax(k.s0 + (o.at || 7), s + 2.2, 1.6);     // and never under her feet
+      k.at(at, k.pos); k.off(k.pos, at, (o.out || 1.25) * o.side); k.pos.y = k.level(at) + .42 + .12 * smooth(t / 6);
       k.head(k.look, -.05, 0, s);
       return 42;
     },
@@ -848,13 +891,13 @@ const Vista = (() => {
       sh.scale.set(.85, 1, .85); w.mine.add(sh);
       if (f.prop) { this.prop = f.prop === 'umbrella' ? umbrellaProp() : lanternProp(); w.mine.add(this.prop); }
       if (f.prop === 'umbrella') { c.userData.holdWant = c.userData.holding = .74; }   // low enough to see her mouth
-      const p = _v(), q = _v(), way = this.way;
+      const p = _v(), way = this.way;
       const kit = this.kit = {
         at: way.at, pos: this.pose.pos, look: this.pose.look, floorAt: w.floorAt, s0: 0, mark: 0,
         // sideways off the path, on her left (+1) or right
         off(v, s, d) { const y = way.yaw(s); v.x += Math.cos(y) * d; v.z -= Math.sin(y) * d; return v; },
-        // the height of the ground, without its bumps
-        level(s) { let y = 0; for (let i = -2; i <= 2; i++) y += way.at(s + i * .55, q).y; return y / 5; },
+        // the height of the ground, without its bumps or its steps
+        level: way.level,
         // her face, and a little to one side of it, which is where a face goes in a frame
         head: (out, dy, dx, s, fwd = 0) => {
           way.at(s, p); const y = way.yaw(s);
@@ -961,13 +1004,17 @@ const Vista = (() => {
       const c = this.claudia, pace = this.walk.slow || SPEED;
       let want = pace;
       if (this.stopping) {
-        const left = this.kit.mark - this.s;
-        want = left <= .02 ? 0 : Math.min(pace, .22 + left * .95);
-        if (left <= .02) this.v = 0;
+        // an even braking, all the way to nothing: a stop cut short shows in a close-up
+        const left = Math.max(0, this.kit.mark - this.s), from = this.brake || (this.brake = Math.max(.3, left));
+        want = left < .003 ? 0 : Math.min(pace, pace * Math.sqrt(left / from));
+        this.v = Math.min(this.v, want);
+      } else {
+        this.brake = 0;
+        // the end of the path is a place she comes to a halt at, not a wall
+        want = Math.min(pace, pace * Math.sqrt(Math.max(0, this.way.len - .05 - this.s) / 1.1));
+        this.v = Math.min(U.damp(this.v, want, 5, dt), want);
       }
-      if (this.s >= this.way.len - .05) { want = 0; this.v = 0; }
-      this.v = U.damp(this.v, want, 5, dt);
-      this.s += this.v * dt;
+      this.s += Math.min(this.v * dt, Math.max(0, (this.stopping ? this.kit.mark : this.way.len - .05) - this.s));
       if (this.stopping) { this.stop = 1 - this.v / pace; this.turn = Math.min(1, this.turn + dt * (this.stop > .3 ? .8 : 0)); }
       this._place(dt);
       Figure.setLocomotion(c, this.v, 0);

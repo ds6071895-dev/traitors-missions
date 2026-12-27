@@ -53,8 +53,8 @@
    did.
 
    The roles, drawn once from the seed: one Traitor at five or six, two
-   at seven or eight. You are told your own role and nobody else's. A
-   Traitor is also told who the other Traitor is. Everything private —
+   from seven to nine, three from ten. You are told your own role and
+   nobody else's. A Traitor is also told who the other Traitors are. Everything private —
    the role, the partner, the poison, your list of jobs, what you have
    seen with your own eyes, a recruit's offer — leaves this file as a
    per-player `privateView()` that the transport addresses to that one
@@ -68,10 +68,10 @@
 const Session = (() => {
 
   const V = 5;
-  const SEATS = 8;                 // the most the castle seats
+  const SEATS = 12;                // the most the castle seats
   const MIN_PLAYERS = 5;           // the fewest the show is written for
   const FINALE_AT = 4;             // four or fewer alive after breakfast: the fire
-  const MAX_DAYS = 8;              // a guard, never a plan: the table count decides
+  const MAX_DAYS = 12;             // a guard, never a plan: the table count decides
   const FLOOR_SECONDS = 30;        // one turn, when the floor goes round
   const LAST_WORDS_SECONDS = 12;   // the banished, before their pouch
   const TASK_SECONDS = 180;        // the day loose in the castle, unless the host shortened it
@@ -84,7 +84,7 @@ const Session = (() => {
   /* Later days are shorter. The first day is the host's length; then a
      tenth off a day, to seven tenths, in quarter-minutes — never under
      the shortest day the host may set. A table of four does not need
-     the house for as long as a table of eight did. */
+     the house for as long as a full one did. */
   const PACE = [1, 0.9, 0.8, 0.7];
   const pacedSeconds = (asked, day) => {
     const k = PACE[Math.min(PACE.length - 1, Math.max(0, day | 0))];
@@ -106,7 +106,7 @@ const Session = (() => {
     const n = Math.round(Number(v));
     return Number.isFinite(n) && n > 0 ? Math.max(TABLE_MIN, Math.min(TABLE_MAX, n)) : null;
   };
-  const tableSeconds = (n) => (state && state.tableTalk) || Math.min(240, 50 + 22 * n);
+  const tableSeconds = (n) => (state && state.tableTalk) || Math.min(TABLE_MAX, 50 + 22 * n);
 
   let state = null;
   let mode = 'host';               // 'host' owns the reducer, 'guest' mirrors it
@@ -212,12 +212,17 @@ const Session = (() => {
     count:    0x7f4a7c15,
   };
 
-  const traitorCount = (n) => (n >= 7 ? 2 : 1);
+  const BIG_TABLE = 10;            // from here up there is a third Traitor
+  const traitorCount = (n) => (n >= BIG_TABLE ? 3 : n >= 7 ? 2 : 1);
+  // the most `random` may deal, and what the host asked for as this table can hold it
+  const randomMost = (n) => (n >= BIG_TABLE ? 3 : 2);
+  const askedCount = (count, n) => (+count === 3 && n < 7 ? 2 : +count);
   const isTwist = (id) => !!(state && state.twist && state.twist.day === state.day && state.twist.id === id);
 
   /* ---------------- the cast ----------------
-     The host chooses how many: `auto` (one, or two from seven up), `1`,
-     `2`, or `random` — one or two, the seed's choice. On top of that a
+     The host chooses how many: `auto` (one, two from seven up, three from
+     ten up), `1`, `2`, `3`, or `random` — one or two, or up to three at a
+     big table, the seed's choice. On top of that a
      chance, up to a half, that nobody is dealt at all. Whenever the
      count is not fixed the room is not told it (`dealt` is null) and
      Claudia says only that there may be Traitors.
@@ -227,7 +232,7 @@ const Session = (() => {
      nobody's chance goes under WANT_MIN or over WANT_MAX, however the
      rest of the table answered. The wants reach the host and nobody
      else, and are never written into `state`. */
-  const CAST_MODES = ['auto', '1', '2', 'random'];
+  const CAST_MODES = ['auto', '1', '2', '3', 'random'];
   const NONE_MAX = 0.5;
   const WANT_WEIGHT = { '-2': 0.1, '-1': 0.4, 0: 1, 1: 2.5, 2: 10 };
   const WANT_MIN = 0.03, WANT_MAX = 0.9;
@@ -243,8 +248,8 @@ const Session = (() => {
   function castSize(seed, n, cast) {
     const r = rngFor(SALT.count, seed);
     if (cast.none > 0 && r() < cast.none) return 0;
-    const k = cast.count === '1' ? 1 : cast.count === '2' ? 2
-      : cast.count === 'random' ? r.int(1, 2) : traitorCount(n);
+    const k = +cast.count ? askedCount(cast.count, n)
+      : cast.count === 'random' ? r.int(1, randomMost(n)) : traitorCount(n);
     return Math.min(k, Math.max(1, n - 1));
   }
 
@@ -731,7 +736,7 @@ const Session = (() => {
   }
 
   /* Any Traitor may point; the last one pointed at when the clock runs
-     out is the Wise One. With two of them, each sees the other's pick. */
+     out is the Wise One. Each of them sees the others' picks. */
   function doWisePick(a) {
     const w = state.wise;
     if (state.phase !== 'hill' || !w || w.done) return false;
@@ -1245,9 +1250,9 @@ const Session = (() => {
   }
 
   /* One Traitor's say in the turret: who carries tomorrow (`carrier`),
-     a seat to offer (`recruit`), or nothing more to do (`none`). With
-     two of them, the night is decided when they agree; the clock
-     decides when they do not. */
+     a seat to offer (`recruit`), or nothing more to do (`none`). The
+     night is decided when they all agree; the clock decides when they
+     do not. */
   function doTurretPick(a) {
     if (state.phase !== 'night' || !state.night || state.night.done) return false;
     if (secret.offer || secret.resolvedAt || Date.now() >= secret.pickBy) return false;
@@ -1324,13 +1329,21 @@ const Session = (() => {
     nightTick();
   }
 
-  /* The clock decides. Two Traitors who never agreed on a carrier get
-     the seed's choice between them; an offer nobody agreed on is never
-     made. */
+  /* The clock decides. With three or more of them, what most of them
+     pointed at is what happens: one Traitor who dithers does not cost
+     the others their choice. Otherwise the carrier with the most votes
+     has it, the seed settles a tie, and an offer that was not agreed on
+     is never made. */
   function forceNight() {
     const r = rngFor(SALT.night ^ (state.day * 0x51), state.seed);
-    const picks = traitorsAlive().map(q => secret.picks[q.id]).filter(Boolean)
-      .filter(x => x.kind === 'carrier' && (playerById(x.targetId) || {}).alive);
+    const up = traitorsAlive();
+    const said = up.map(q => secret.picks[q.id]).filter(Boolean);
+    const votes = (x) => said.filter(y => y.kind === x.kind && y.targetId === x.targetId).length;
+    const agreed = said.find(x => x.kind === 'recruit' && votes(x) * 2 > up.length && eligibleRecruit(playerById(x.targetId)));
+    if (agreed && state.night.canRecruit) { lockNight(agreed); return; }
+    const named = said.filter(x => x.kind === 'carrier' && (playerById(x.targetId) || {}).alive);
+    const most = Math.max(0, ...named.map(votes));
+    const picks = named.filter(x => votes(x) === most);
     if (picks.length) secret.carrier = picks[r.int(0, picks.length - 1)].targetId;
     resolveNight();
   }
@@ -1396,7 +1409,9 @@ const Session = (() => {
     const groups = [];
     // later mornings come down in bigger groups: the walk-in is known by now
     const most = state.day >= 2 ? 3 : 2;
-    while (coming.length) groups.push(coming.splice(0, Math.min(coming.length, r.int(1, most))));
+    // a big house comes down in pairs, or breakfast would be a procession
+    const pairs = coming.length > 7;
+    while (coming.length) groups.push(coming.splice(0, Math.min(coming.length, pairs ? r.int(2, 3) : r.int(1, most))));
     secret.queue = groups;
     /* How the morning is staged: the walk-in, or Claudia calling them
        down by name. Never the roll call two mornings running, and never
@@ -1404,7 +1419,7 @@ const Session = (() => {
     const prev = state.lastBreakfastStyle || 'walk';
     const style = state.day === 0 || prev === 'rollcall' ? 'walk' : (r() < 0.55 ? 'rollcall' : 'walk');
     state.lastBreakfastStyle = style;
-    state.breakfast = { day: state.day, arrived: [], groups: 0, cars: 0, revealed: false, style,
+    state.breakfast = { day: state.day, arrived: [], groups: 0, cars: 0, revealed: false, style, pairs,
                         victim: null, name: null, shielded: null, shieldName: null };
     setPhase('breakfast', true);
     return true;
@@ -1418,12 +1433,14 @@ const Session = (() => {
       const car = secret.queue[0];
       const carFirst = !b.inCar;
       if (carFirst) { b.cars = (b.cars | 0) + 1; b.inCar = true; }
-      const id = car.shift();
+      // two together at a big table — but the very last one always walks in alone
+      const two = b.pairs && car.length > 1 && !(secret.queue.length === 1 && car.length === 2);
+      const ids = car.splice(0, two ? 2 : 1);
       const carDone = !car.length;
       if (carDone) { secret.queue.shift(); b.inCar = false; }
-      b.arrived.push(id);
+      b.arrived.push(...ids);
       b.groups++;
-      emit('arrive', { ids: [id], car: b.cars, carFirst, carDone, last: !secret.queue.length });
+      emit('arrive', { ids, car: b.cars, carFirst, carDone, last: !secret.queue.length });
       return true;
     }
     b.revealed = true;
@@ -1731,7 +1748,7 @@ const Session = (() => {
     if (!set && !text) return;
     const vars = {};
     for (const k of Object.keys(a.vars || {}).slice(0, 8)) vars[k] = String(a.vars[k]).slice(0, 80);
-    const near = Array.isArray(a.near) ? a.near.slice(0, 8).map(x => String(x).slice(0, 40)) : undefined;
+    const near = Array.isArray(a.near) ? a.near.slice(0, SEATS).map(x => String(x).slice(0, 40)) : undefined;
     emit('cue', { set, text, vars, voice: !!a.voice, quiet: !!a.quiet, id: String(a.id || '').slice(0, 40), near });
   }
 
@@ -2270,7 +2287,7 @@ const Session = (() => {
     finaleNext, beganAlone, holdNight, pacedSeconds, stakes, changedVote,
     SEATS, MIN_PLAYERS, FINALE_AT, NIGHT_SECONDS, RECRUIT_NIGHT_EXTRA, nightSeconds, PICK_SECONDS, TASK_SECONDS, TASK_MIN, BELL_AT,
     RECRUIT_SECONDS, LAST_WORDS_SECONDS, FLOOR_SECONDS, WISE_SECONDS,
-    tableSeconds, TABLE_MIN, TABLE_MAX, traitorCount, castChances, cleanCast,
+    tableSeconds, TABLE_MIN, TABLE_MAX, traitorCount, randomMost, askedCount, castChances, cleanCast,
     CAST_MODES, NONE_MAX, WANT_MIN, WANT_MAX,
 
     /* Host-only: who is standing next to whom, and who can see it. The

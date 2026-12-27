@@ -79,16 +79,22 @@ const Lobby = (() => {
       if (Party.isHost) publishAI(list, ai);
       el('lobby-roster').innerHTML = list.map(p => {
         const you = p.id === mine;
-        return '<div class="lr-seat' + (you ? ' you' : '') + '">'
-             + '<span class="lr-seat-n">' + (p.seat + 1) + '</span>'
+        // your own chair is a way into the dressing room
+        const tag = you ? 'button type="button" title="Change your character" data-nav data-you' : 'div';
+        return '<' + tag + ' class="lr-seat' + (you ? ' you' : '') + '">'
+             + face(p.look, p.seat + 1)
              + '<span class="lr-name">' + escape(p.name || 'Player') + '</span>'
-             + '<span class="lr-tag">' + (p.host ? 'host' : (you ? 'you' : '')) + '</span>'
-             + '</div>';
+             + '<span class="lr-tag">' + (p.host && you ? 'you · host' : p.host ? 'host' : (you ? 'you' : '')) + '</span>'
+             + (you ? '</button>' : '</div>');
       }).join('') + ai.map((b, i) => '<div class="lr-seat ai">'
-             + '<span class="lr-seat-n">' + (list.length + i + 1) + '</span>'
+             + face(b.look, list.length + i + 1)
              + '<span class="lr-name">' + escape(b.name) + '</span>'
              + '<span class="lr-tag">' + (b.ready ? 'AI' : 'AI · ' + escape(b.status || 'waking')) + '</span>'
              + '</div>').join('') + emptySeats(list.length + ai.length);
+      const looks = list.map(p => p.look).concat(ai.map(b => b.look));
+      el('lobby-roster').querySelectorAll('.lr-face').forEach((c, i) => { if (looks[i]) Portrait.into(c, looks[i], 'head'); });
+      const own = el('lobby-roster').querySelector('[data-you]');
+      if (own) own.onclick = change;
 
       const n = list.length + ai.length;
       const full = n >= Party.MAX;
@@ -96,7 +102,7 @@ const Lobby = (() => {
       const aiWaiting = ai.some(b => !b.ready)
         || (typeof AIPlayers !== 'undefined' && Party.isHost && AIPlayers.wantsClaudia && !AIPlayers.claudia);
       /* A guest with no roster yet has not been let in — it has only
-         opened a door. Saying "0/8" there reads as an empty room the
+         opened a door. Saying "0/12" there reads as an empty room the
          host is sitting in, which is the one thing it is not. */
       el('lobby-status').textContent = Party.reconnecting ? 'Reconnecting…' : (!Party.isHost && !list.length)
         ? 'Looking for the room…'
@@ -138,9 +144,13 @@ const Lobby = (() => {
     return AIPlayers.seats(humans);
   }
 
+  // a face, or the number of the chair for somebody whose look has not arrived
+  const face = (look, n) => (look && typeof look === 'object' ? '<canvas class="lr-face" width="184" height="184" aria-hidden="true"></canvas>'
+    : '<span class="lr-seat-n">' + n + '</span>');
+
   function publishAI(humans, ai) {
     // Share display data only, never the host's key or agent configuration.
-    const seats = ai.map(b => ({ id: b.id, name: b.name, ready: !!b.ready, status: b.status }));
+    const seats = ai.map(b => ({ id: b.id, name: b.name, ready: !!b.ready, status: b.status, look: b.look }));
     const rules = rulesList();
     const snapshot = JSON.stringify([Party.code, humans.map(p => p.id), seats, rules]);
     if (snapshot === publishedAI) return;
@@ -166,6 +176,29 @@ const Lobby = (() => {
     const name = Look.setName(el('lobby-name').value || Look.getName() || 'Player');
     el('lobby-name').value = name;
     return { name: name || 'Player', look: Look.get() };
+  }
+
+  /* Your name as you type it, and your face as you change it: before you
+     have a room and while you are sitting in one. Everybody in it is
+     told, a moment after you stop typing. */
+  let nameT = null;
+  function paintYou() { Portrait.into(el('lobby-portrait'), Look.get(), 'head'); }
+  function rename(now) {
+    clearTimeout(nameT);
+    const go = () => {
+      const typed = el('lobby-name').value.replace(/\s+/g, ' ').trim();
+      if (!typed) { if (now) el('lobby-name').value = Look.getName(); return; }
+      if (typed === Look.getName() && !now) return;
+      const p = now ? profile() : { name: Look.setName(typed), look: Look.get() };
+      const mine = Party.connected && Party.self();
+      if (mine && mine.name !== p.name) { Party.setProfile(p); paint(); }
+    };
+    if (now) go(); else nameT = setTimeout(go, 500);
+  }
+  function change() {
+    rename(true);
+    AudioBus.play('ui-click');
+    Dressing.open('lobby');
   }
 
   async function host() {
@@ -222,6 +255,7 @@ const Lobby = (() => {
 
   function start() {
     if (!Party.isHost || started || Party.reconnecting) return;
+    rename(true);                    // a name still being typed counts
     const list = Party.roster();
     const ai = aiSeats(list.length);
     const total = list.length + ai.length;
@@ -310,10 +344,12 @@ const Lobby = (() => {
   /* The night's rules in a few words each, for the line everybody can
      read: the host builds it from its settings and sends it with the
      seats; a guest shows what it was sent. */
+  const tableSize = () => { const n = Party.roster().length; return Math.max(Party.MIN, n + aiSeats(n).length); };
+  const rangeWords = () => (Session.randomMost(tableSize()) > 2 ? '1 to 3' : '1 or 2');
   function rulesList() {
     const c = castChoice();
     const t = taskTime();
-    const count = { auto: 'Auto', 1: '1', 2: '2', random: '1 or 2' }[c.count] || 'Auto';
+    const count = c.count === 'random' ? rangeWords() : +c.count ? String(Session.askedCount(c.count, tableSize())) : 'Auto';
     return [
       { k: 'Traitors', v: count + (c.none ? ' · ' + Math.round(c.none * 100) + '% none' : '') },
       { k: 'Jobs', v: clock(t) },
@@ -353,7 +389,7 @@ const Lobby = (() => {
   /* How many Traitors, and the chance of none: the host's to set and
      remembered on this machine. Everybody is told the choice — that is
      how Claudia knows to say "there may be" — and never the hand. */
-  const CAST_MODES = ['auto', '1', '2', 'random'];
+  const CAST_MODES = ['auto', '1', '2', '3', 'random'];
   function castChoice() {
     const mode = String(GameState.settings.castTraitors || 'auto');
     const none = Math.round(Number(GameState.settings.castNone) || 0);
@@ -364,6 +400,7 @@ const Lobby = (() => {
     const c = castChoice();
     document.querySelectorAll('#lobby-cast [data-cast]').forEach(b => {
       const on = b.dataset.cast === c.count;
+      if (b.dataset.cast === 'random') b.textContent = rangeWords();
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
@@ -437,8 +474,10 @@ const Lobby = (() => {
     });
 
     el('lobby-name').value = Look.getName();
-    el('lobby-name').addEventListener('change', () => profile());
-    el('lobby-name').addEventListener('blur', () => profile());
+    el('lobby-name').addEventListener('input', () => rename(false));
+    el('lobby-name').addEventListener('change', () => rename(true));
+    el('lobby-name').addEventListener('blur', () => rename(true));
+    el('lobby-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); el('lobby-name').blur(); } });
 
     const task = el('lobby-task');
     if (task) task.addEventListener('input', () => {
@@ -508,7 +547,8 @@ const Lobby = (() => {
     el('lobby-leave').onclick = leave;
     el('lobby-start').onclick = start;
     el('lobby-mic-btn').onclick = toggleMic;
-    el('lobby-dress').onclick = () => Dressing.open('lobby');
+    el('lobby-dress').onclick = change;
+    el('lobby-face').onclick = change;
     el('lobby-back').onclick = () => { leave(); Screens.show('play'); };
 
     Party.on('roster', () => {
@@ -530,7 +570,8 @@ const Lobby = (() => {
       }
       if (from !== Party.hostId || !Array.isArray(data && data.seats)) return;
       sharedAI = data.seats.slice(0, Party.MAX).filter(b => b && typeof b.name === 'string')
-        .map(b => ({ id: b.id, name: b.name, ready: !!b.ready, status: String(b.status || 'waking') }));
+        .map(b => ({ id: b.id, name: b.name, ready: !!b.ready, status: String(b.status || 'waking'),
+                     look: b.look && typeof b.look === 'object' ? Look.normalise(b.look) : null }));
       sharedRules = Array.isArray(data.rules) ? data.rules.slice(0, 8).filter(r => r && r.k && r.v)
         .map(r => ({ k: String(r.k).slice(0, 16), v: String(r.v).slice(0, 24), hot: !!r.hot })) : null;
       paint();
@@ -563,6 +604,7 @@ const Lobby = (() => {
           Party.setLobby();
         }
         el('lobby-name').value = Look.getName();
+        paintYou();
         /* Nothing here opens a room. Arriving used to be able to, if
            you had come through a CREATE ROOM on the front door, and a
            screen that quietly hands you a four-letter code you then

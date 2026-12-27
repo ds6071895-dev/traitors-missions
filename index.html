@@ -75,7 +75,7 @@
     <nav class="play-deck" aria-label="Main menu">
       <button id="play-go" data-nav>
         <span>Play the Game</span>
-        <small>5–8 players <i></i> AI fills empty seats</small>
+        <small>5–12 players <i></i> AI fills empty seats</small>
       </button>
       <button id="play-dressing" data-nav>
         <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -133,12 +133,15 @@
     </header>
 
     <div class="lobby-you">
+      <button type="button" class="ly-face" id="lobby-face" aria-label="Change your character" title="Change your character" data-nav>
+        <canvas id="lobby-portrait" width="184" height="184"></canvas>
+      </button>
       <label class="field">
         <span>Your name</span>
         <input id="lobby-name" type="text" maxlength="16" spellcheck="false"
                autocomplete="off" placeholder="Type a name" data-nav>
       </label>
-      <button class="chip" id="lobby-dress" data-nav>Dressing room</button>
+      <button class="chip" id="lobby-dress" data-nav>Change character</button>
       <button class="chip" id="lobby-mic-btn" data-nav>Mic: off</button>
     </div>
 
@@ -146,7 +149,7 @@
       <div class="panel lobby-panel">
         <div class="lp-head"><svg class="lp-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="12" r="4"/><path d="M11.5 12H21M18 12v3.2M15 12v2.2"/></svg>Create a room</div>
         <p class="lp-note">You become the host. Read the four letters out to the
-          other two.</p>
+          others.</p>
         <button class="btn primary wide" id="lobby-host" data-nav>CREATE ROOM</button>
       </div>
 
@@ -176,7 +179,7 @@
         </div>
         <div class="lobby-roster" id="lobby-roster"></div>
       </div>
-      <div class="lr-status" id="lobby-status">Waiting for players… 1/8</div>
+      <div class="lr-status" id="lobby-status">Waiting for players… 1/12</div>
       <!-- Everybody's own, and only the host hears it: it leans the deal,
            never decides it. -->
       <label class="lr-row lr-want" for="lobby-want">
@@ -205,6 +208,7 @@
               <button type="button" class="chip" data-cast="auto" data-nav>Auto</button>
               <button type="button" class="chip" data-cast="1" data-nav>1</button>
               <button type="button" class="chip" data-cast="2" data-nav>2</button>
+              <button type="button" class="chip" data-cast="3" data-nav>3</button>
               <button type="button" class="chip" data-cast="random" data-nav>1 or 2</button>
             </div>
           </div>
@@ -281,26 +285,36 @@
 
 <!-- ============ DRESSING ROOM ============ -->
 <section class="screen dressing" data-screen="dressing">
+  <!-- under the figure: who they are, and something for them to do -->
+  <div class="dress-stage">
+    <div class="dress-plate"><b id="dress-plate">Player</b><small id="dress-line"></small></div>
+    <div class="dress-poses" id="dress-poses" role="group" aria-label="Pose">
+      <button type="button" class="chip on" data-pose="idle" aria-pressed="true" data-nav>Stand</button>
+      <button type="button" class="chip" data-pose="walk" aria-pressed="false" data-nav>Walk</button>
+      <button type="button" class="chip" data-pose="wave" aria-pressed="false" data-nav>Wave</button>
+      <button type="button" class="chip" data-pose="talk" aria-pressed="false" data-nav>Talk</button>
+    </div>
+    <div class="dress-hint">Drag to turn</div>
+  </div>
+
   <div class="dress-inner">
     <div class="dress-head">
       <div class="brand-kicker">Dressing Room</div>
-      <h2>How you turn up</h2>
-      <p>Saved on this machine. The other two see exactly this.</p>
+      <h2>Who are you tonight?</h2>
+      <p id="dress-note">Saved on this machine. The others see exactly this.</p>
     </div>
-
-    <div class="dress-panel panel">
-      <label class="field">
-        <span>Name</span>
-        <input id="dress-name" type="text" maxlength="16" spellcheck="false"
-               autocomplete="off" placeholder="Type a name" data-nav>
-      </label>
-      <div class="dress-rows" id="dress-rows"></div>
-    </div>
-
+    <label class="field dress-name">
+      <span>Your name</span>
+      <input id="dress-name" type="text" maxlength="16" spellcheck="false"
+             autocomplete="off" placeholder="Type a name" data-nav>
+    </label>
+    <div class="dress-tabs" id="dress-tabs" role="tablist" aria-label="What to change"></div>
+    <div class="dress-rows" id="dress-rows" role="tabpanel"></div>
     <div class="dress-actions">
       <button class="btn ghost" id="dress-random" data-nav>Surprise me</button>
-      <button class="btn ghost" id="dress-back" data-kbd="Esc" data-back data-nav>Back</button>
-      <button class="btn primary" id="dress-save" data-nav>Save</button>
+      <button class="btn ghost" id="dress-undo" data-nav disabled>Undo</button>
+      <button class="btn ghost" id="dress-back" data-kbd="Esc" data-back data-nav>Cancel</button>
+      <button class="btn primary" id="dress-save" data-nav>Done</button>
     </div>
   </div>
 </section>
@@ -544,6 +558,7 @@
 <script src="js/scenes/claudia-lines.js"></script>
 <script src="js/world/ceremony.js"></script>
 <script src="js/scenes/stage.js"></script>
+<script src="js/core/portrait.js"></script>
 <script src="js/scenes/dressing.js"></script>
 <script src="js/scenes/reveal.js"></script>
 <script src="js/scenes/hill.js"></script>

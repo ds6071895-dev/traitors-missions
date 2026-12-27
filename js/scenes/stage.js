@@ -177,6 +177,7 @@ const Stage = (() => {
 
     const props = new THREE.Group();
     scene.add(props);
+    const tableEnd = longTableEnd(o.dress === 'breakfast' ? seats : []);
     const ceremony = o.ceremony ? Ceremony.build(props, cPos, seats) : null;
     let fire = null, table = null;
 
@@ -275,6 +276,8 @@ const Stage = (() => {
       return v;
     }
 
+    // a big welcome stands further out from her, and the lens stays behind it
+    const stepBack = o.ceremony ? Math.max(0, ring - 3.75) : 0;
     const SHOTS = {
       // low in the grass, looking up the hill at her
       handover: () => ({pos: firstPerson.pos.clone().add(V(0, firstPerson.eye, 0)), look: cPos.clone().add(V(0,1.52,0)), fov:64, speed:2}),
@@ -315,9 +318,9 @@ const Stage = (() => {
          so the sightline goes *past* the table or the fire rather than
          through it. Straight down the middle put a candle, or a metre
          of flame, in the middle of her face. */
-      claudia: () => ({ pos: fire ? V(2.45, summitY + EYE + 0.30, .95) : V(1.55, summitY + EYE + 0.30, 1.45),
+      claudia: () => ({ pos: fire ? V(2.45, summitY + EYE + 0.30, .95) : V(1.55, summitY + EYE + 0.30, 1.45 + stepBack),
                         look: V(cPos.x, cPos.y + 1.52, cPos.z), fov: 38, speed: 1.5 }),
-      claudiaTight: () => ({ pos: V(1.85, summitY + EYE + 0.34, 0.45),
+      claudiaTight: () => ({ pos: V(1.85, summitY + EYE + 0.34, 0.45 + stepBack),
                              look: V(cPos.x, cPos.y + 1.55, cPos.z), fov: 30, speed: 1.9 }),
       /* Side on, from off to her left and back past the circle, so the
          handover has somewhere to happen: she is on one side of the
@@ -417,8 +420,19 @@ const Stage = (() => {
       targetFov: camera.fov,
       speed: 1,
       shake: 0,
+      // how fast each is moving: a new shot sets off from here, never from a standing jerk
+      vPos: V(0, 0, 0), vLook: V(0, 0, 0), vFov: 0,
     };
     const cameraDir = V(0, 0, -1);
+    const settle = () => { scripted.vPos.set(0, 0, 0); scripted.vLook.set(0, 0, 0); scripted.vFov = 0; };
+    const sprung = { x: 0, v: 0 };
+    function ease3(p, v, to, dt) {
+      for (const k of ['x', 'y', 'z']) {
+        U.spring(p[k], v[k], to[k], scripted.speed, dt, sprung);
+        p[k] = sprung.x; v[k] = sprung.v;
+      }
+    }
+    const knock = V(0, 0, 0), aimAt = V(0, 0, 0);
 
     function setShot(name, opts = {}) {
       if (!scripted.active) return;
@@ -433,6 +447,7 @@ const Stage = (() => {
       if (opts.cut) {
         scripted.pos.copy(scripted.targetPos);
         scripted.look.copy(scripted.targetLook);
+        settle();
         camera.fov = scripted.targetFov;
         camera.updateProjectionMatrix();
         /* A cut that then creeps in: start a little further out and a
@@ -463,6 +478,7 @@ const Stage = (() => {
         scripted.targetPos.copy(scripted.pos);
         scripted.targetLook.copy(scripted.look);
         scripted.targetFov = camera.fov;
+        settle();
         setControls(false);
         if (shot) setShot(shot, opts);
       } else {
@@ -567,7 +583,7 @@ const Stage = (() => {
          had their say could put you inside one, and from inside a wall
          every step is refused, which is being stuck in it. */
       const blockers = (o.dress === 'none' || o.dress === 'bedroom' ? []
-        : o.dress === 'breakfast' ? [-1.7, -0.6, 0.5, 1.6, 2.7, 3.4].map(z => ({ pos: V(0, 0, z), r: 0.95 }))
+        : o.dress === 'breakfast' ? [-1.7, -0.6, 0.5, 1.6, 2.7, 3.4].concat(tableEnd > 4.2 ? [tableEnd - 0.75] : []).map(z => ({ pos: V(0, 0, z), r: 0.95 }))
         : [{ pos: V(0, 0, 0), r: PROP_R + 0.35 }])
         .concat(ceremony ? ceremony.blockers : [])
         .concat(claudia.visible ? [{ pos: claudia.position, r: 0.62 }] : [])
@@ -598,18 +614,24 @@ const Stage = (() => {
       firstPerson.eye = U.damp(firstPerson.eye, firstPerson.walk || !seatedDress ? 1.62 : 1.22, 5, dt);
       if (scripted.active) {
         if (tracking) scripted.targetLook.set(tracking.position.x, tracking.position.y + 1.45, tracking.position.z);
-        const k = 1 - Math.exp(-scripted.speed * dt);
-        scripted.pos.lerp(scripted.targetPos, k);
-        scripted.look.lerp(scripted.targetLook, k);
-        camera.fov = U.damp(camera.fov, scripted.targetFov, scripted.speed, dt);
+        ease3(scripted.pos, scripted.vPos, scripted.targetPos, dt);
+        ease3(scripted.look, scripted.vLook, scripted.targetLook, dt);
+        U.spring(camera.fov, scripted.vFov, scripted.targetFov, scripted.speed, dt, sprung);
+        camera.fov = sprung.x; scripted.vFov = sprung.v;
         camera.updateProjectionMatrix();
         camera.position.copy(scripted.pos);
+        aimAt.copy(scripted.look);
+        /* A knock is a swing that dies away, not a new random place each
+           frame. It carries the aim with it, and a long lens gets less of
+           it, or a close-up would jump about the screen. */
         if (!GameState.data.settings.reducedMotion && scripted.shake > 0.001) {
-          camera.position.x += (Math.random() - 0.5) * scripted.shake * 0.08;
-          camera.position.y += (Math.random() - 0.5) * scripted.shake * 0.06;
+          const a = scripted.shake * 0.02 * Math.min(1, camera.fov / 46);
+          knock.set(a * (Math.sin(t * 29) * 0.6 + Math.sin(t * 41 + 1.3) * 0.4),
+                    a * (Math.sin(t * 34 + 0.7) * 0.6 + Math.sin(t * 23) * 0.4), 0).applyQuaternion(camera.quaternion);
+          camera.position.add(knock); aimAt.add(knock);
           scripted.shake = U.damp(scripted.shake, 0, 4.5, dt);
         }
-        camera.lookAt(scripted.look);
+        camera.lookAt(aimAt);
       } else {
         camera.fov = 64;
         camera.updateProjectionMatrix();
@@ -917,7 +939,7 @@ const Stage = (() => {
     return {
       view: { scene, camera, exterior: land.exterior }, scene, camera,
       land, claudia, figures, seats, props, fire, table, parkedCar, ceremony,
-      summitY, claudiaPos: cPos, indoors,
+      summitY, claudiaPos: cPos, indoors, tableEnd,
       mySeat,
       setShot, setSpeaking, setControls, setCinematic, shotOn, update, dispose,
       walkIn, walkPath, hideFigure, setSeated: setSeatedAll, setWalk, claudiaCircle, claudiaEnter,
@@ -931,7 +953,11 @@ const Stage = (() => {
         if (look) scripted.targetLook.copy(look);
         scripted.targetFov = opts3.fov || scripted.targetFov;
         scripted.speed = opts3.speed || 1.2;
-        if (opts3.cut) { scripted.pos.copy(pos); if (look) scripted.look.copy(look); }
+        if (opts3.cut) {
+          scripted.pos.copy(pos); if (look) scripted.look.copy(look);
+          settle();
+          camera.fov = scripted.targetFov; camera.updateProjectionMatrix();
+        }
       },
       track(fig) { tracking = fig || null; },
       letLeave(id, ms = 30000) { if (id) leaving.set(id, Date.now() + Math.max(0, Math.min(45000, ms))); },
@@ -963,14 +989,15 @@ const Stage = (() => {
 
   /* ---------------- where everybody sits ----------------
      Every layout answers `at(i)` with a position, a bearing and what
-     that person faces. Eight is the design case for all of them. */
+     that person faces. Every one of them has to hold twelve. */
   function seatLayout(dress, n, cPos, indoors) {
     const TAU = Math.PI * 2;
     if (dress === 'welcome') {
-      // Everyone faces the host with the castle behind her, even at eight.
-      const ring = 3.75;
+      // Everyone faces the host with the castle behind her. Past eight the
+      // arc steps back and opens out, so nobody stands on anybody's feet.
+      const more = Math.max(0, n - 8), ring = 3.75 + more * .15;
       return { ring, at(i) {
-        const a = Math.PI/2 + (i - (n-1)/2) * Math.min(.42,1.78/Math.max(1,n-1));
+        const a = Math.PI/2 + (i - (n-1)/2) * Math.min(.42,(1.78 + more * .105)/Math.max(1,n-1));
         return { x: Math.cos(a)*ring, z: cPos.z+Math.sin(a)*ring, a };
       } };
     }
@@ -986,7 +1013,8 @@ const Stage = (() => {
       } };
     }
     if (dress === 'breakfast') {
-      /* Two rows down the long table, filled from the head. */
+      /* Two rows down the long table, filled from the head. A sixth row
+         gets a longer table (`longTableEnd`). */
       return { ring: 2.0, at(i) {
         const row = Math.floor(i / 2), side = i % 2 ? 1 : -1;
         const z = -1.35 + row * 1.2;
@@ -1011,6 +1039,9 @@ const Stage = (() => {
       return { x: Math.cos(a) * ring, z, a, face: null };
     } };
   }
+
+  // where the breakfast table stops: past the last pair of chairs
+  const longTableEnd = (seats) => Math.max(4.15, ...seats.map(s => s.pos.z + 0.75));
 
   /* ---------------- props ---------------- */
 
@@ -1150,7 +1181,7 @@ const Stage = (() => {
     g.position.set(0, y, 0);
     const m = furnitureMats('velvet');
     const dark = EstateMaterials.material('timber', { color: '#6e4c36', roughness: 0.45 });
-    const len = 6.6, width = 1.5, cz = 0.85, TOP = 0.8;
+    const head = -2.45, len = longTableEnd(seats) - head, width = 1.5, cz = head + len / 2, TOP = 0.8;
     const top = new THREE.Mesh(new THREE.BoxGeometry(width, 0.08, len), m.wood);
     EstateMaterials.uv(top.geometry, 1.4);
     top.position.set(0, TOP - 0.04, cz); g.add(top);

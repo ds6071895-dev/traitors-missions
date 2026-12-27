@@ -22,7 +22,7 @@ const PLAYERS = [{ id: 'host', name: 'Ana' }, { id: 'gst1', name: 'Bo' }, { id: 
 function makeParty(selfId, bus) {
   const listeners = new Map();
   const party = {
-    connected: true, isHost: selfId === 'host', hostId: 'host', MAX: 8,
+    connected: true, isHost: selfId === 'host', hostId: 'host', MAX: 12,
     selfId: () => selfId,
     roster: () => PLAYERS.map((p, i) => ({ id: p.id, name: p.name, seat: i, host: p.id === 'host' })),
     on(evt, fn) {

@@ -115,13 +115,33 @@ test('the frame also removes eliminations when no network event is delivered', (
   stage.dispose();
 });
 
-test('breakfast guests clear every chair and the table on both sides, then sit and tuck in', () => {
+test('no layout puts two people on top of each other, or on Claudia, at any size up to twelve', () => {
+  const { ctx } = fresh(cast());
+  for (const [dress, z, indoors, apart] of [['welcome', -3.4, false, 0.8], ['table', -3.4, true, 1.0], ['breakfast', -3.4, true, 1.15],
+                                            ['fire', -3.4, true, 1.0], ['none', -3.4, true, 0.9]]) {
+    for (let n = 2; n <= 12; n++) {
+      const lay = ctx.Stage.seatLayout(dress, n, new Vector3(0, 0, z), indoors);
+      const at = Array.from({ length: n }, (_, i) => lay.at(i));
+      at.forEach((p, i) => {
+        for (let j = 0; j < i; j++) {
+          const d = Math.hypot(p.x - at[j].x, p.z - at[j].z);
+          ok(d >= apart, dress + ' at ' + n + ': chairs ' + j + ' and ' + i + ' are ' + d.toFixed(2) + ' m apart');
+        }
+        ok(Math.hypot(p.x, p.z - z) > 0.9, dress + ' at ' + n + ': clear of Claudia');
+      });
+    }
+  }
+});
+
+for (const seated of [8, 10, 12]) test('breakfast guests clear every chair and the table on both sides, then sit and tuck in: ' + seated, () => {
   const { BreakfastScene } = H.load(['js/scenes/breakfast.js'], { THREE: { Vector3 }, CastleScene: class {} });
   const breakfast = new BreakfastScene();
-  const players = Array.from({ length: 8 }, (_, seat) => ({ id: String(seat), seat, alive: true }));
+  const players = Array.from({ length: seated }, (_, seat) => ({ id: String(seat), seat, alive: true }));
   const { ctx } = fresh(players);
-  // Use the unfurnished stage and stand-ins for the eight chair meshes.
+  // Use the unfurnished stage and stand-ins for the chair meshes.
   const stage = breakfast.stage = ctx.Stage.build({ room: 'hall', players });
+  const end = Math.max(4.15, -1.35 + Math.floor((seated - 1) / 2) * 1.2 + 0.75);
+  Object.defineProperty(stage, 'tableEnd', { value: end });
   stage.seats.forEach((s, i) => {
     const side = i % 2 ? 1 : -1, z = -1.35 + Math.floor(i / 2) * 1.2;
     s.home.set(side * 1.18, 0, z);
@@ -139,7 +159,7 @@ test('breakfast guests clear every chair and the table on both sides, then sit a
       stage.update(1 / 30);
       if (!f.userData.walk || f.userData.walk.sitting) continue;
       const { x, z } = f.position;
-      ok(Math.abs(x) > 0.94 || z > 4.35, 'clear the table');
+      ok(Math.abs(x) > 0.94 || z > end + 0.2, 'clear the table');
       for (const s of stage.seats) {
         const p = s.chair.position;
         ok(Math.abs(x - p.x) > 0.44 || Math.abs(z - p.z) > 0.5, 'clear chair ' + s.id);

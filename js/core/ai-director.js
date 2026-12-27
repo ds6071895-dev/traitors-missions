@@ -377,11 +377,12 @@ const AIDirector = (() => {
   /* What the room was told about the count — and so what an AI may
      reason from. A hidden count is told as the range, never the hand. */
   const mostDealt = (s) => (s.dealt !== null && s.dealt !== undefined ? (s.dealt || 1)
-    : s.cast && s.cast.count === '1' ? 1 : 2);
+    : s.cast && +s.cast.count ? Session.askedCount(s.cast.count, s.players.length) : Session.randomMost(s.players.length));
   function dealtWords(s) {
     if (s.dealt !== null && s.dealt !== undefined) return 'Traitors dealt at the start: ' + (s.dealt || 1) + '.';
     const none = s.cast && s.cast.none > 0;
-    const range = s.cast && s.cast.count === '1' ? 'one' : s.cast && s.cast.count === '2' ? 'two' : 'one or two';
+    const most = mostDealt(s), W = ['none', 'one', 'two', 'three'];
+    const range = s.cast && +s.cast.count ? W[most] : most > 2 ? 'one, two or three' : 'one or two';
     return 'Traitors dealt at the start: ' + range + (none ? ', or possibly none at all' : '')
       + ' (the host kept the exact number secret).';
   }
@@ -2992,7 +2993,7 @@ const AIDirector = (() => {
     return bots.filter(b => {
       const p = Session.playerById(b.id);
       if (!p || !p.alive || !inEarshot(humanId, b.id)) return false;
-      // in the turret at night, only the other Traitor is there
+      // in the turret at night, only the other Traitors are there
       if (s.phase === 'night') { const v = Session.privateView(b.id); return !!v && v.role === 'traitor'; }
       return true;
     });

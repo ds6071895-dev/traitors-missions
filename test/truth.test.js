@@ -28,14 +28,15 @@ const O = { you: 'Ana', roles: NAMES.map(name => ({ name, role: GAME.traitors.in
 
 section('truth — the edit');
 
-test('it opens at the door, ends on whoever got closest, and tells the days in order', () => {
+test('it opens on the title, ends on whoever got closest, and tells the days in order', () => {
   const f = T.plan(GAME, O), kinds = f.map(s => s.kind);
-  eq(kinds.slice(0, 6), ['door', 'flight', 'traitor', 'traitor', 'traitor', 'wise']);
+  eq(kinds.slice(0, 4), ['flight', 'traitor', 'traitor', 'traitor']);
+  eq(f[0].card.title, 'WHAT REALLY HAPPENED');
   eq(kinds[kinds.length - 1], 'closest');
   const days = f.filter(s => s.set === 'in' && s.day !== undefined).map(s => s.day);
   eq(days, days.slice().sort((a, b) => a - b), 'a day at a time');
-  // out, in, out: the castle is built once
-  eq(f.map(s => s.set).filter((x, i, a) => x !== a[i - 1]), ['out', 'in', 'out']);
+  // in, and then out: each place is built once
+  eq(f.map(s => s.set).filter((x, i, a) => x !== a[i - 1]), ['in', 'out']);
   ok(kinds.indexOf('stalk') < kinds.indexOf('poison') && kinds.indexOf('poison') < kinds.indexOf('slates'), 'the poison, then the table');
 });
 
@@ -43,39 +44,49 @@ test('the poison is told as it was: who, whom, where, and whether the shield hel
   const f = T.plan(GAME, O), p = f.filter(s => s.kind === 'poison');
   eq(p.map(s => [s.by, s.to, s.shield]), [['Morag', 'Isla', false], ['Ana', 'Bo', true]]);
   eq(p[0].spot.room, 'library');
-  ok(/the Library/.test(f.find(s => s.kind === 'stalk').card.kicker), 'the room it was in');
-  ok(/^You slipped/.test(p[1].card.lines[0]) && /shield held/.test(p[1].card.lines[0]), 'you are You');
+  ok(/the Library/.test(p[0].card.kicker), 'the room it was in');
+  eq(p[1].card.title, 'YOU → BO', 'you are You');
+  ok(/shield held/i.test(p[1].card.lines[0]));
   eq(f.filter(s => s.kind === 'unused').map(s => s.name), ['Ana']);
 });
 
 test('a slate is gold only if that person was a Traitor when it was written', () => {
-  const f = T.plan(GAME, O), s = f.filter(x => x.kind === 'slates');
+  const G = Object.assign({}, GAME, { slates: [ballot(0, 'table', 0, [['Bo', 'Senga'], ['Ana', 'Hamish'], ['Isla', 'Senga']]), GAME.slates[3]] });
+  const s = T.plan(G, O).filter(x => x.kind === 'slates');
   eq(s[0].votes.map(v => v.hit), [false, false, false], 'Hamish had not been asked yet');
   eq(s[s.length - 1].votes.map(v => v.hit), [true, false, true], 'by the fire, Hamish had');
 });
 
-test('each banishment follows the ballot that decided it, and a tie is not one', () => {
+test('each banishment comes off the ballot that decided it, and a tie is not one', () => {
   const f = T.plan(GAME, O), b = f.filter(s => s.kind === 'banished');
   eq(b.map(s => [s.name, s.guilty, s.set]), [['Senga', false, 'in'], ['Fergus', false, 'in'], ['Morag', true, 'out']]);
+  eq(b.map(s => s.card.title), ['WORST MISTAKE', 'WRONG!', 'GOT ONE!']);
   const first = f.findIndex(s => s.kind === 'slates');
-  eq(f[first + 1].kind, 'slates', 'the revote comes straight after the tie');
-  eq(f[first + 2].kind, 'banished');
+  eq(f[first].votes.length, 2, 'the revote, not the tie before it');
+  eq(f[first].card.title, '2 VOTES FOR SENGA');
+  eq(f[first + 1].kind, 'banished');
 });
 
-test('nobody at all is a film too; an eight-hour game is not an eight-hour film', () => {
+test('nobody at all is a film too; a table of twelve is no longer a film than a table of five', () => {
   const none = T.plan({ traitors: [], nights: [], poisonings: [], slates: [], thoughts: [], closest: [] }, {});
-  eq(none.map(s => s.kind), ['door', 'flight', 'nobody', 'closest']);
+  eq(none.map(s => s.kind), ['flight', 'nobody', 'closest']);
   eq(T.plan(null), []);
-  const big = Object.assign({}, GAME, { poisonings: [], slates: [], nights: [], thoughts: [] });
-  for (let d = 0; d < 6; d++) {
-    big.poisonings.push({ day: d, by: 'Ana', target: 'Bo', shield: false });
-    big.slates.push(ballot(d, 'table', 0, NAMES.map((n, i) => [n, NAMES[(i + 1) % 8]])));
-    big.nights.push({ day: d, by: ['Ana', 'Morag'], carrier: 'Ana', offer: null });
-    for (const n of NAMES) big.thoughts.push({ day: d, name: n, text: 'Something quite long about how everybody has behaved.' });
+  const cast = NAMES.concat(['Rab', 'Struan', 'Mhairi', 'Dougal']);
+  const big = { traitors: ['Morag', 'Ana', 'Hamish', 'Rab'], poisonings: [], slates: [], nights: [], thoughts: [], closest: [] };
+  const o = { you: 'Callum', roles: cast.map(name => ({ name, role: big.traitors.includes(name) ? 'traitor' : 'faithful' })), banished: [] };
+  for (let d = 0; d < 9; d++) {
+    big.poisonings.push({ day: d, by: 'Ana', target: cast[(d + 4) % 12], shield: d === 3 });
+    big.slates.push(ballot(d, 'table', 0, cast.map((n, i) => [n, i % 2 ? cast[(d * 5) % 12] : cast[(i + 1) % 12]])));
+    big.nights.push({ day: d, by: ['Ana', 'Morag'], carrier: 'Ana', offer: d === 5 ? { name: 'Rab', accepted: true } : d === 2 ? { name: 'Struan', accepted: false } : null });
+    o.banished.push({ name: cast[(d * 5) % 12], day: d });
   }
-  const f = T.plan(big, O);
-  ok(T.length(f) <= 125, 'about two minutes at the outside: ' + T.length(f).toFixed(0));
-  eq(f.filter(s => s.kind === 'poison').length, 6, 'and every poisoning is still in it');
+  const f = T.plan(big, o), titles = f.map(s => s.card.title);
+  ok(T.length(f) <= T.CAP && T.CAP <= 40, 'under forty seconds: ' + T.length(f).toFixed(1));
+  ok(Math.max(...f.slice(1, -1).map(s => s.secs)) < 3, 'no shot in the middle outstays three seconds');
+  eq(f.filter(s => s.kind === 'traitor').length, 4, 'every Traitor');
+  eq(f.filter(s => s.kind === 'stalk').length, 1, 'the first poisoning is crept up on, and only the first');
+  for (const t of ['CHANGED SIDES', 'WORST MISTAKE', 'GOT ONE!']) ok(titles.includes(t), 'never cut: ' + t);
+  ok(f.some(s => s.kind === 'poison' && s.to === 'Callum'), 'and what happened to you is in yours');
 });
 
 test('everything Claudia says over it is in her book, with nothing left unfilled', () => {
@@ -110,21 +121,25 @@ test('the turns by the fire are promised only on the round that has them', () =>
     const el = () => { const kids = {}; const e = { className: '', textContent: '', innerHTML: '', style: {}, offsetWidth: 1, addEventListener() {}, appendChild() {},
       querySelector(q) { return kids[q] || (kids[q] = el()); } }; return e; };
     const waits = [];
+    let clock = 1.7e12;                              // moves on by whatever was waited for
+    class Clock extends Date { static now() { return clock; } }
     const c = H.load(['js/core/history-replay.js'], { document: { createElement: el, body: el() }, Truth,
-      setTimeout: (fn) => { waits.push(fn); setImmediate(fn); return 1; }, addEventListener() {}, removeEventListener() {} });
-    c.waits = waits; return c;
+      Date: Clock,
+      setTimeout: (fn, ms) => { waits.push(fn); clock += ms || 0; setImmediate(fn); return 1; }, addEventListener() {}, removeEventListener() {} });
+    c.waits = waits; c.took = () => (clock - 1.7e12) / 1000; return c;
   };
   await atest('the film is shown instead of the cards, and the cards if there cannot be one', async () => {
     let seen = null;
-    const a = page({ wanted: () => true, play: async (h, o) => { seen = o; ok(a.HistoryReplay.playing, 'the panel waits for it'); return true; } });
+    const a = page({ plan: T.plan, wanted: () => true, play: async (h, o) => { seen = o; ok(a.HistoryReplay.playing, 'the panel waits for it'); return true; } });
     await a.HistoryReplay.play(GAME, { you: 'Ana', players: [] });
     ok(seen && seen.ui && seen.you === 'Ana');
     eq(a.waits.length, 0, 'no cards after it');
     ok(!a.HistoryReplay.playing);
-    for (const t of [{ wanted: () => false }, { wanted: () => true, play: async () => false }]) {
+    for (const t of [{ plan: T.plan, wanted: () => false }, { plan: T.plan, wanted: () => true, play: async () => false }]) {
       const b = page(t);
       await b.HistoryReplay.play(GAME, { you: 'Ana', players: [] });
       ok(b.waits.length > 20, 'the cards');
+      ok(b.took() < 45, 'and not for long: ' + b.took().toFixed(0) + ' s');
     }
   });
   H.report();

@@ -81,6 +81,11 @@ const ClaudiaLines = (() => {
       [ "One of you is a Traitor.", "Perhaps two. Only they know." ],
       [ "Amongst you, there are Traitors.", "They could be anyone." ]
     ],
+    "roleIntroUpToThree": [
+      [ "Among the {count} of you, there are Traitors.", "One, two or three. I will not say." ],
+      [ "One of you is a Traitor.", "Perhaps two. Perhaps three. Only they know." ],
+      [ "Amongst you, there are Traitors.", "They could be anyone." ]
+    ],
     "roleIntroMaybe": [
       [ "Among the {count} of you, there may be Traitors.", "There may be none at all." ],
       [ "Tonight there may be Traitors here.", "Or none. Trust nobody." ]
@@ -89,8 +94,16 @@ const ClaudiaLines = (() => {
       [ "Among the {count} of you, there are two Traitors." ],
       [ "Two of you are Traitors.", "They are about to meet." ]
     ],
+    "roleIntroThree": [
+      [ "Among the {count} of you, there are three Traitors." ],
+      [ "Three of you are Traitors.", "They are about to meet." ]
+    ],
     "traitorPartner": [
       [ "You are not alone.", "Your fellow Traitor is {name}." ],
+      [ "Look for {name} tonight.", "You are in this together." ]
+    ],
+    "traitorPartners": [
+      [ "You are not alone.", "Your fellow Traitors are {name}." ],
       [ "Look for {name} tonight.", "You are in this together." ]
     ],
     "roleFaithful": [
@@ -1249,12 +1262,12 @@ const ClaudiaLines = (() => {
      name read a moment too late would be the murder. */
 
   const VISTA_FIRE_AT = 4;     // Session.FINALE_AT: this few left is the fire
-  const VISTA_MAX_DAYS = 8;    // Session's guard on the length of a game
+  const VISTA_MAX_DAYS = 12;   // Session's guard on the length of a game
   const VISTA_SKY = { storm: 'vistaStorm', rain: 'vistaRain', snow: 'vistaSnow',
                       fog: 'vistaFog', mist: 'vistaFog', overcast: 'vistaOvercast', clear: 'vistaClear' };
   const VISTA_GENERAL = { tasks: 'vistaTasks', night: 'vistaNight', breakfast: 'vistaBreakfast',
                           table: 'vistaTable', finale: 'vistaFinale' };
-  const COUNT_WORDS = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+  const COUNT_WORDS = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 
   const vistaRng = (seed, salt) => U.makeRng(((((seed | 0) ^ hash(salt)) >>> 0) || 1));
 

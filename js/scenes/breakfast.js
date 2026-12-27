@@ -105,10 +105,10 @@ class BreakfastScene extends CastleScene {
     const seat = this.stage.seats.find(s => s.id === id);
     if (!seat) return null;
     const side = Math.sign(seat.home.x);
-    const lane = 2.45, gap = seat.home.z + 0.6;
+    const lane = 2.45, gap = seat.home.z + 0.6, round = (this.stage.tableEnd || 4.15) + 1;
     const pts = [this._door(), V(5, 3.5)];
     if (side > 0) pts.push(V(lane, 3.5));
-    else pts.push(V(lane, 5.15), V(-lane, 5.15));
+    else pts.push(V(lane, round), V(-lane, round));
     pts.push(V(side * lane, gap), V(side * 1.06, gap), seat.home.clone());
     return pts;
   }

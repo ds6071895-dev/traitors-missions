@@ -13,6 +13,7 @@ const Engine = (() => {
   const updaters = new Set();      // global updaters (run every frame)
   let onFrame = null;              // the active view's update fn
   let resolutionScale = 1, frameSeconds = 0, frameCount = 0;
+  let quick = 0, raisedAt = -1e9, holdUntil = 0;   // when the picture may be sharpened again
 
   const size = { w: 1, h: 1, dpr: 1 };
   const listeners = { resize: new Set() };
@@ -57,13 +58,22 @@ const Engine = (() => {
     const average = frameSeconds / frameCount;
     frameSeconds = frameCount = 0;
     // Reduce GPU work after sustained slow frames; keep DOM text full resolution.
+    /* Every change makes the browser allocate a new picture, which is a
+       hitch of its own. A machine that is quick at .8 and slow at 1 used
+       to swap between them every two seconds for ever, so the way back up
+       is asked for three times running, and a rise that had to be taken
+       back is not tried again for a minute. */
     if (average > 1 / 28 && resolutionScale > .5) {
+      quick = 0;
+      if (last - raisedAt < 12) holdUntil = last + 60;
       resolutionScale = Math.max(.5, resolutionScale * .8); resize();
     } else if (average < 1 / 50 && resolutionScale < 1) {
       // and give it back once the stall has passed, or one shader
       // compile leaves every mission after it at half resolution
+      if (++quick < 3 || last < holdUntil) return;
+      quick = 0; raisedAt = last;
       resolutionScale = Math.min(1, resolutionScale * 1.25); resize();
-    }
+    } else quick = 0;
   }
 
   function setView(v, frameFn) {
@@ -176,6 +186,28 @@ const Engine = (() => {
     if (v.after) v.after(renderer);
   }
 
+  /* A small picture for the page: drawn into a corner of the game's own
+     canvas and copied out in the same task. The frame that follows draws
+     over it, so it may only be asked for from an updater, and never while
+     a new view is warming up and the old picture is being held. */
+  function snap(scene, camera, to) {
+    if (!renderer || !view || warmUp) return false;
+    const w = to.width, h = to.height, dpr = renderer.getPixelRatio();
+    if (w > canvas.width || h > canvas.height) return false;
+    renderer.setViewport(0, 0, w / dpr, h / dpr);
+    renderer.setScissor(0, 0, w / dpr, h / dpr);
+    renderer.setScissorTest(true);
+    try {
+      renderer.render(scene, camera);
+      to.getContext('2d').drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
+    } finally {
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, size.w, size.h);
+      renderer.setScissor(0, 0, size.w, size.h);
+    }
+    return true;
+  }
+
   /* Resolves once the current view has really been drawn, warm-up and
      all, so a cover can stay up over the old picture until there is a
      new one to show. Capped, so a lost context never strands a fade. */
@@ -228,7 +260,8 @@ const Engine = (() => {
 
   return {
     init, start, setView, clearView, renderView, addUpdater, onResize, resize,
-    setPaused, isPaused, disposeObject, retire, drawn,
+    setPaused, isPaused, disposeObject, retire, drawn, snap,
+    get canSnap() { return !!renderer && !!view && !warmUp; },
     get renderer() { return renderer; },
     get hasView() { return !!view; },
     get size() { return size; },

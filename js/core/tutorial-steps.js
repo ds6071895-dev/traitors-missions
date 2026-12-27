@@ -50,7 +50,7 @@ const TutorialSteps = (() => {
         nextLabel: 'Show me' },
       { target: '#play-go',
         title: 'Play the Game',
-        text: 'The full game, for <b>5 to 8 people on voice chat</b> — fill empty chairs with AI players. '
+        text: 'The full game, for <b>5 to 12 people on voice chat</b> — fill empty chairs with AI players. '
             + 'Work the castle for the pot while a <b style="color:#ff6b82">Traitor</b> slips poison to '
             + 'somebody in plain sight. Then banish who you think did it.' },
       { target: '#play-dressing',
@@ -69,7 +69,7 @@ const TutorialSteps = (() => {
     lobby: [
       { target: '.lobby-you .field',
         title: 'Your name',
-        text: 'Type the name the others will see. The <b>Dressing room</b> button changes your look.' },
+        text: 'Type the name the others will see. <b>Change character</b> opens the dressing room — before you join a room or while you wait in one.' },
       { target: '#lobby-host',
         title: 'Host a game',
         text: '<b>Create a room</b>, then read the four-letter code out loud to your friends.' },

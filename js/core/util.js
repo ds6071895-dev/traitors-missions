@@ -30,6 +30,22 @@ const U = (() => {
   };
   // frame-rate independent exponential smoothing
   const damp = (a, b, lambda, dt) => lerp(a, b, 1 - Math.exp(-lambda * dt));
+  /* One step of a critically damped spring from `x` (moving at `v`) to
+     `to`. It sets off from rest and comes to rest, where `damp` starts
+     at full speed: the difference between a camera that moves and one
+     that is yanked. Exact for any `dt`, so an uneven frame rate draws
+     the same curve. `rate` is in the same units as `damp`'s. */
+  const spring = (x, v, to, rate, dt, out) => {
+    const w = rate * 2, y = x - to, j = v + w * y, e = Math.exp(-w * dt);
+    out.x = to + (y + j * dt) * e;
+    out.v = (v - w * j * dt) * e;
+    return out;
+  };
+  // the larger of two, with the corner between them rounded off over `k`
+  const smoothMax = (a, b, k) => {
+    const d = Math.max(0, k - Math.abs(a - b));
+    return Math.max(a, b) + d * d / (4 * k);
+  };
   const angLerp = (a, b, t) => {
     let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
     if (d < -Math.PI) d += Math.PI * 2;
@@ -121,7 +137,7 @@ const U = (() => {
      bandwidth, and nobody has ever seen a raven move a centimetre. */
   const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
-  return { makeRng, clamp, lerp, smoothstep, damp, angLerp, noise1, fbm1,
+  return { makeRng, clamp, lerp, smoothstep, damp, spring, smoothMax, angLerp, noise1, fbm1,
            money, clockTime, wrapAngle, TAU, dailySeed, randomSeed,
            courseName, forestName, r3, r2 };
 })();

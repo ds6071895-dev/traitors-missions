@@ -587,8 +587,10 @@ const CastleInterior = (() => {
         onWall(W, c, g, 'masonry');
       }
       const spring = y1 - rise;
-      // mullion and transom, in dressed stone
-      if (wo > 1.25) onWall(W, c, lbox(0.11, spring - y0 + 0.02, T * 0.7, 0, y0 + (spring - y0) / 2, -T / 2), 'dressed');
+      // mullion and transom, in dressed stone: the upright runs all the
+      // way to the crown of the arch and a little into it, never short of it
+      const crown = spec.arch ? spring + Math.min(hw, rise - 0.04) + 0.03 : y1 + 0.02;
+      if (wo > 1.25) onWall(W, c, lbox(0.11, crown - y0, T * 0.7, 0, (y0 + crown) / 2, -T / 2), 'dressed');
       const transom = y0 + (spring - y0) * 0.68;
       if (h > 2.6) onWall(W, c, lbox(wo, 0.1, T * 0.7, 0, transom, -T / 2), 'dressed');
       // leading

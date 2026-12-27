@@ -458,6 +458,7 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
 #interlude.on .il-chip:nth-child(3){transition-delay:.65s} #interlude.on .il-chip:nth-child(4){transition-delay:.7s}
 #interlude.on .il-chip:nth-child(5){transition-delay:.75s} #interlude.on .il-chip:nth-child(6){transition-delay:.8s}
 #interlude.on .il-chip:nth-child(7){transition-delay:.85s} #interlude.on .il-chip:nth-child(8){transition-delay:.9s}
+#interlude.on .il-chip:nth-child(n+9){transition-delay:.95s}
 .il-chip.you{border-color:var(--gold); color:var(--gold)}
 #interlude.on .il-chip.gone{opacity:.55}
 .il-chip.gone{border-color:rgba(255,255,255,.16); text-decoration:line-through; text-decoration-color:rgba(255,255,255,.45)}
@@ -1507,7 +1508,7 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
 .vote-panel.overrule .vote-title{color:var(--gold)}
 
 /* A full table of names. Up to four sit in a row on a wide screen; more
-   than that become a grid, so eight players are two short rows rather
+   than that become a grid, so a full table is three short rows rather
    than a list that runs off the bottom. */
 .vote-panel.many .vote-options{display:grid; grid-template-columns:repeat(4,minmax(0,1fr))}
 .vote-panel.many .btn.vote-btn{max-width:none; padding:12px 10px}
@@ -1529,6 +1530,8 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
   background:rgba(4,9,16,.72)}
 .verdict-panel{width:min(560px, 96vw); text-align:center; margin:auto; flex-shrink:0}
 .verdict-title{padding-top:.08em}
+.verdict-panel:has(.vc:nth-child(9)){width:min(780px, 96vw)}
+.verdict-panel:has(.vc:nth-child(9)) .vc{flex-basis:108px}
 /* Claudia's last subtitle is not left hanging over the result. */
 body:has(.screen.verdict.active) .cine-caption{display:none}
 .verdict-title{
@@ -1622,12 +1625,16 @@ body.nav-mode .btn:focus{outline:none}
   .cap-text{font-size:15.5px}
   .cine-caption{bottom:calc(13vh + env(safe-area-inset-bottom)); width:92vw}
   /* Every name on screen at once, never a scroll: two to a row, as
-     many rows as it takes (four, at most), each a thumb tall and no
+     many rows as it takes (six, at most), each a thumb tall and no
      taller. An odd one out gets the whole last row. */
   .vote-panel{width:100%; gap:9px}
   .vote-options, .vote-panel.many .vote-options{display:grid; gap:8px;
     grid-template-columns:repeat(2,minmax(0,1fr))}
   .vote-options[data-n="1"]{grid-template-columns:1fr}
+  /* nine to twelve names are five or six rows: each a little shorter */
+  .vote-options:is([data-n="9"],[data-n="10"],[data-n="11"],[data-n="12"],[data-n="13"]){gap:6px !important}
+  .vote-panel.many .vote-options:is([data-n="9"],[data-n="10"],[data-n="11"],[data-n="12"],[data-n="13"]) .btn.vote-btn{
+    min-height:44px; padding:5px 8px}
   .vote-options > .vote-btn:last-child:nth-child(odd){grid-column:1 / -1}
   .btn.vote-btn, .vote-panel.many .btn.vote-btn{max-width:none; min-height:56px; padding:10px 8px;
     justify-content:center; border-radius:14px}
@@ -1642,7 +1649,7 @@ body.nav-mode .btn:focus{outline:none}
   .screen.say{padding-bottom:calc(15vh + env(safe-area-inset-bottom))}
   .screen.vote{padding:max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
     calc(11vh + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left))}
-  /* the whole cast in two rows of four, so the verdict is one screen */
+  /* the whole cast four to a row, so the verdict is one screen */
   .verdict-cast{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px}
   .verdict-task{padding:11px 12px 12px}
   .vt-text{font-size:13px}
@@ -1798,10 +1805,12 @@ select.nav-on{outline-offset:2px}
   padding-left:.18em;
 }
 .lobby-roster{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px}
-@media (max-width:520px){ .lobby-roster{grid-template-columns:1fr} }
+@media (max-width:520px){ .lobby-roster{grid-template-columns:1fr}
+  /* as a list, eight rows are enough: more chairs appear as they fill */
+  .lr-seat.empty:nth-child(n+9){display:none} }
 .lr-seat{
-  display:grid; grid-template-columns:26px 1fr auto; align-items:center; gap:10px;
-  padding:10px 13px; border-radius:10px; text-align:left;
+  display:grid; grid-template-columns:38px 1fr auto; align-items:center; justify-items:start; gap:10px;
+  padding:6px 13px 6px 8px; min-height:50px; border-radius:10px; text-align:left;
   background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.09);
 }
 .lr-seat.you{border-color:rgba(242,193,78,.42); background:rgba(242,193,78,.09)}
@@ -1896,50 +1905,80 @@ select.nav-on{outline-offset:2px}
 .chip.on{border-color:rgba(125,252,208,.5); color:var(--mint)}
 
 /* ---------------- dressing room ----------------
-   The figure is on the canvas behind this, left of centre, so the
-   panel lives on the right and the page never covers them up. */
-
-/* Weighted to the right, because the figure is on the left: the
-   controls get a surface and the turntable stays in clear water. */
+   The figure stands on the canvas behind this, in the middle of whatever
+   the panel leaves free (`Dressing.measure`): beside it on a wide
+   screen, above it on a tall one. */
 .screen.dressing{
-  align-items:center; justify-content:flex-end; overflow-y:auto;
-  background:linear-gradient(90deg, rgba(6,16,28,0) 0%, rgba(6,16,28,.10) 42%,
-                                    rgba(6,16,28,.78) 74%, rgba(6,16,28,.92) 100%);
-  cursor:grab;
+  align-items:stretch; justify-content:flex-end; padding:0; overflow:hidden; cursor:grab;
+  background:linear-gradient(90deg, rgba(10,6,10,0) 48%, rgba(10,6,10,.55) 100%);
 }
 .screen.dressing:active{cursor:grabbing}
-.dress-inner{cursor:auto}
 .dress-inner{
-  width:min(420px,100%); display:flex; flex-direction:column; gap:14px; margin:auto 0;
+  cursor:auto; position:relative; width:min(500px,46vw); min-height:0; display:flex; flex-direction:column; gap:14px;
+  margin:max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) 0;
+  padding:22px 22px 18px; border-radius:22px; text-align:left;
+  background:linear-gradient(180deg, rgba(27,19,24,.9), rgba(14,11,17,.93));
+  border:1px solid rgba(242,193,78,.26);
+  box-shadow:0 30px 80px rgba(0,0,0,.55), inset 0 0 0 5px rgba(0,0,0,.22), inset 0 0 0 6px rgba(242,193,78,.12);
+  -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
 }
-.dress-head h2{
-  font-family:var(--display); font-size:30px; margin:4px 0 4px;
-  letter-spacing:.02em; text-transform:uppercase;
+.dress-head h2{font-family:var(--display); font-size:clamp(24px,2.6vw,34px); line-height:1.05; margin:4px 0 6px; letter-spacing:.02em; font-weight:400}
+.dress-head p{margin:0; font-size:12.5px; color:#c9bfb4; line-height:1.45}
+.dress-name input{width:100%; font-family:var(--display); font-size:20px; letter-spacing:.04em}
+
+.dress-tabs{display:grid; grid-template-columns:1.55fr repeat(5,1fr); gap:3px; padding:4px; border-radius:13px;
+  background:rgba(0,0,0,.36); border:1px solid rgba(255,255,255,.07)}
+.dress-tab{appearance:none; border:0; background:transparent; color:#b9aea5; font:700 12.5px/1 var(--body); padding:10px 2px;
+  border-radius:10px; cursor:var(--cur-hand, pointer); transition:background .18s, color .18s}
+.dress-tab:hover{color:#fff}
+.dress-tab.on{background:linear-gradient(180deg,#ffd877,#d9a53a); color:#1f1405; box-shadow:0 4px 14px rgba(242,193,78,.25)}
+.dress-tab:focus-visible, .dress-tab.nav-on{outline:none; box-shadow:0 0 0 3px rgba(242,193,78,.4)}
+
+.dress-rows{flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:18px;
+  margin:0 -8px; padding:3px 8px 6px; scrollbar-width:thin; scrollbar-color:rgba(242,193,78,.35) transparent}
+.dr-label{font-size:10px; letter-spacing:.2em; text-transform:uppercase; color:#d9b469; font-weight:800; margin-bottom:9px}
+.dr-tiles{display:grid; grid-template-columns:repeat(auto-fill,minmax(98px,1fr)); gap:10px}
+.dr-tile{
+  appearance:none; position:relative; display:block; padding:0; overflow:hidden; border-radius:14px; cursor:var(--cur-hand, pointer);
+  background:#1b2433; border:1px solid rgba(255,255,255,.12); color:var(--paper); text-align:center;
+  transition:transform .18s cubic-bezier(.2,.8,.3,1.2), border-color .18s, box-shadow .18s;
 }
-.dress-head p{margin:0; font-size:12.5px; color:#b6cade; line-height:1.5}
-.dress-panel{display:flex; flex-direction:column; gap:14px; padding:20px}
-.dress-rows{display:flex; flex-direction:column; gap:9px}
-.dress-row{display:grid; grid-template-columns:66px 1fr auto; gap:10px; align-items:center}
-.dr-label{
-  font-size:10px; letter-spacing:.16em; text-transform:uppercase;
-  color:var(--muted); font-weight:700;
+.dr-tile canvas{display:block; width:100%; aspect-ratio:1; object-fit:cover}
+.dr-tile.dr-body canvas{aspect-ratio:3/4}
+.dr-tile span{position:absolute; left:0; right:0; bottom:0; padding:16px 5px 7px; font:700 11.5px/1.1 var(--body); letter-spacing:.02em;
+  background:linear-gradient(180deg, rgba(9,8,14,0), rgba(9,8,14,.86) 62%); text-shadow:0 1px 3px #000}
+.dr-tile:hover{transform:translateY(-2px); border-color:rgba(242,193,78,.55)}
+.dr-tile.on{border-color:var(--gold); box-shadow:0 0 0 2px var(--gold), 0 8px 26px rgba(242,193,78,.24)}
+.dr-tile.on span{color:var(--gold)}
+.dr-tile:focus-visible, .dr-tile.nav-on{outline:none; box-shadow:0 0 0 2px var(--gold), 0 0 0 6px rgba(242,193,78,.28)}
+.dr-dabs{display:flex; flex-wrap:wrap; gap:11px; padding:2px}
+.dr-dab{appearance:none; width:38px; height:38px; padding:0; border-radius:50%; cursor:var(--cur-hand, pointer);
+  background:radial-gradient(circle at 34% 28%, rgba(255,255,255,.42), rgba(255,255,255,0) 46%), var(--dab);
+  border:2px solid rgba(0,0,0,.35); box-shadow:0 0 0 1px rgba(255,255,255,.22), inset 0 -7px 12px rgba(0,0,0,.28); transition:transform .16s}
+.dr-dab:hover{transform:scale(1.09)}
+.dr-dab.on{box-shadow:0 0 0 3px #17101a, 0 0 0 5px var(--gold), inset 0 -7px 12px rgba(0,0,0,.28)}
+.dr-dab:focus-visible, .dr-dab.nav-on{outline:none; box-shadow:0 0 0 3px #17101a, 0 0 0 6px #fff}
+.dress-actions{display:flex; gap:9px; align-items:center; padding-top:12px; border-top:1px solid rgba(255,255,255,.09)}
+.dress-actions .btn{padding:12px 14px; font-size:12px; letter-spacing:.06em; white-space:nowrap}
+.dress-actions .btn.primary{flex:1}
+.dress-actions .btn:disabled{opacity:.35; cursor:default}
+
+/* under their feet */
+.dress-stage{position:absolute; left:0; right:min(518px,calc(46vw + 18px)); bottom:max(26px, env(safe-area-inset-bottom));
+  display:flex; flex-direction:column; align-items:center; gap:12px; pointer-events:none}
+.dress-plate{padding:11px 34px 10px; text-align:center; border-radius:4px; color:#2a1b05;
+  background:linear-gradient(180deg,#f7dc93,#cf9d3c 55%,#a97722); border:1px solid #ffe9b0;
+  box-shadow:0 10px 26px rgba(0,0,0,.5), inset 0 0 0 3px rgba(94,60,10,.28)}
+.dress-plate b{display:block; font:400 clamp(22px,2.4vw,32px)/1 var(--display); letter-spacing:.06em}
+.dress-plate small{display:block; margin-top:5px; font:700 11px/1.2 var(--body); letter-spacing:.03em; opacity:.78}
+.dress-poses{display:flex; gap:7px; pointer-events:auto; cursor:auto}
+.dress-poses .chip{background:rgba(14,11,17,.72)}
+.dress-poses .chip.on{border-color:rgba(242,193,78,.7); color:var(--gold)}
+.dress-hint{font-size:11px; color:rgba(238,228,214,.6); letter-spacing:.06em}
+@media (max-width:1040px) and (min-width:721px){
+  .dress-actions{flex-wrap:wrap}
+  .dress-actions .btn.primary{flex:1 1 100%; order:9}
 }
-.dr-select{
-  font-family:var(--body); font-size:14px; font-weight:700; color:var(--paper);
-  background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.16);
-  border-radius:9px; padding:9px 11px; width:100%; cursor:var(--cur-hand, pointer);
-  appearance:none; -webkit-appearance:none; outline:none;
-}
-.dr-select:focus, .dr-select.nav-on{
-  border-color:var(--gold); background:rgba(242,193,78,.12);
-  box-shadow:0 0 0 3px rgba(242,193,78,.22);
-}
-.dr-select option{background:var(--ink-2); color:var(--paper)}
-.dr-swatch{
-  width:26px; height:26px; border-radius:7px; border:1px solid rgba(255,255,255,.28);
-  box-shadow:inset 0 -6px 10px rgba(0,0,0,.3);
-}
-.dress-actions{display:flex; gap:9px; justify-content:flex-end; flex-wrap:wrap}
 
 /* ---------------- the floor ----------------
    Above the subtitle so it is never hidden behind it, and never a
@@ -2235,10 +2274,23 @@ body[data-screen]:not([data-screen=""]):not([data-screen^="hud"]) #agenda-chip{d
 
 @media (max-width:720px){
   .lobby-cols{grid-template-columns:1fr}
-  .screen.dressing{justify-content:center; align-items:flex-end}
-  .dress-inner{width:100%; margin:0}
-  .dress-panel{padding:16px}
-  .dress-row{grid-template-columns:60px 1fr auto}
+  /* a phone held up: them above, the choices in a sheet below */
+  .screen.dressing{align-items:flex-end; background:none}
+  .dress-inner{width:100%; height:58vh; height:58dvh; margin:0; gap:10px; border-radius:22px 22px 0 0; border-width:1px 0 0;
+    padding:12px 14px max(12px, env(safe-area-inset-bottom))}
+  .dress-head{display:none}
+  .dress-name{flex-direction:row; align-items:center}
+  .dress-name span{flex:none}
+  .dress-name input{padding-top:8px; padding-bottom:8px; font-size:17px}
+  .dress-tab{font-size:12px; padding:11px 0; letter-spacing:-.01em}
+  .dr-tiles{grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px}
+  .dr-tile span{font-size:10.5px}
+  .dr-dab{width:42px; height:42px}
+  .dress-actions{padding-top:9px; gap:6px}
+  .dress-actions .btn{padding:11px 10px; font-size:11px}
+  .dress-stage{right:0; bottom:calc(58vh + 8px); bottom:calc(58dvh + 8px); gap:7px}
+  .dress-plate, .dress-hint{display:none}
+  .dress-poses .chip{padding:6px 11px; min-height:32px}
   #field{top:auto; min-width:0;
     bottom:max(calc(env(safe-area-inset-bottom) + 96px), calc(var(--br-foot) + 8px))}
   .fd-row{padding:5px 8px}
@@ -2256,8 +2308,16 @@ body[data-screen]:not([data-screen=""]):not([data-screen^="hud"]) #agenda-chip{d
   .brand.small .brand-title{font-size:26px}
   .lr-code{font-size:38px}
   .lobby-panel{padding:14px}
-  .dress-panel{padding:14px}
-  .dress-rows{gap:6px}
+  .dress-inner{width:min(460px,54vw); margin:8px 8px 8px 0; padding:10px 12px; gap:8px}
+  .dress-head, .dress-plate, .dress-hint{display:none}
+  .dress-name{flex-direction:row; align-items:center}
+  .dress-name span{flex:none}
+  .dress-name input{padding-top:6px; padding-bottom:6px; font-size:16px}
+  .dress-tab{padding:8px 0}
+  .dress-actions{flex-wrap:nowrap; padding-top:7px}
+  .dress-actions .btn{padding:8px 9px; min-height:38px; font-size:11px}
+  .dress-actions .btn.primary{flex:1; order:0}
+  .dress-stage{right:min(476px,calc(54vw + 16px)); bottom:10px}
   #floor-bar{padding:6px 6px 6px 12px; gap:9px}
   .fb-clock{font-size:18px}
 }
@@ -2266,7 +2326,6 @@ body[data-screen]:not([data-screen=""]):not([data-screen^="hud"]) #agenda-chip{d
    is the one control a thumb genuinely gets right. */
 @media (pointer:coarse){
   .code-field{padding:12px 6px; font-size:32px}
-  .dr-select{padding:12px}
   .fb-done{padding:9px 15px}
 }
 
@@ -3341,7 +3400,12 @@ button.cg-thing.got{box-shadow:0 0 0 3px #ff4d5e, 0 0 12px rgba(255,77,94,.6); b
 .screen.lobby.active .lobby-inner > :nth-child(4){animation-delay:.14s}
 .screen.lobby.active .lobby-inner > :nth-child(n+5){animation-delay:.22s}
 
-/* Who you are, on one bar. */
+/* Who you are, on one bar: a face to press, a name to type. */
+.ly-face{appearance:none; flex:none; width:62px; height:62px; padding:0; border-radius:50%; overflow:hidden; cursor:var(--cur-hand, pointer);
+  background:#1b2433; border:2px solid var(--gold); box-shadow:0 0 0 3px rgba(242,193,78,.18), 0 8px 22px rgba(0,0,0,.4); transition:transform .18s}
+.ly-face canvas{display:block; width:100%; height:100%}
+.ly-face:hover{transform:scale(1.05)}
+.ly-face:focus-visible, .ly-face.nav-on{outline:none; box-shadow:0 0 0 4px rgba(242,193,78,.5)}
 .lobby-you{
   width:auto; max-width:100%; padding:12px 14px; border-radius:16px;
   background:rgba(8,15,25,.62); border:1px solid rgba(255,255,255,.08);
@@ -3417,6 +3481,12 @@ button.cg-thing.got{box-shadow:0 0 0 3px #ff4d5e, 0 0 12px rgba(255,77,94,.6); b
 .lr-code-hint{font-size:9.5px; letter-spacing:.24em; text-transform:uppercase; color:#6f88a3}
 
 .lr-seat{transition:border-color .2s, background .2s}
+.lr-face{width:38px; height:38px; border-radius:50%; display:block; background:#1b2433; border:1.5px solid rgba(242,193,78,.55)}
+.lr-seat.ai .lr-face{border-color:rgba(125,252,208,.55)}
+.lr-seat.you .lr-face{border-color:var(--gold); box-shadow:0 0 0 2px rgba(242,193,78,.25)}
+button.lr-seat{appearance:none; font:inherit; color:inherit; cursor:var(--cur-hand, pointer)}
+button.lr-seat:hover{border-color:var(--gold)}
+button.lr-seat:focus-visible, button.lr-seat.nav-on{outline:none; box-shadow:0 0 0 3px rgba(242,193,78,.4)}
 .lr-seat-n{
   width:24px; height:24px; display:grid; place-items:center; border-radius:50%;
   font-size:13px; line-height:1; border:1px solid rgba(255,255,255,.16);
@@ -3448,25 +3518,30 @@ button.cg-thing.got{box-shadow:0 0 0 3px #ff4d5e, 0 0 12px rgba(255,77,94,.6); b
     position:absolute; width:164px; z-index:2;
     left:calc(50% + var(--x) * var(--rx)); top:calc(50% + var(--y) * var(--ry));
     transform:translate(-50%,-50%);
-    grid-template-columns:24px minmax(0,1fr); column-gap:9px; row-gap:1px; padding:8px 11px;
+    grid-template-columns:38px minmax(0,1fr); column-gap:9px; row-gap:0; padding:5px 11px 5px 6px; min-height:50px; align-content:center;
     background:rgba(12,20,32,.9);
   }
   .lr-table .lr-seat.you{background:rgba(44,34,12,.92)}
   .lr-table .lr-seat.ai{background:rgba(10,30,30,.9)}
   .lr-table .lr-seat.empty{background:rgba(12,20,32,.55)}
-  .lr-table .lr-seat-n{grid-row:1 / span 2}
+  .lr-table .lr-seat-n, .lr-table .lr-face{grid-row:1 / span 2; align-self:center; justify-self:center}
+  .lr-table .lr-name{max-width:100%}
   .lr-table .lr-name{font-size:14px; white-space:nowrap}
   .lr-table .lr-tag{grid-column:2; font-size:8.5px}
   .lr-table .lr-tag:empty{display:none}
-  /* clockwise from the top left, eight chairs a 45° step apart */
-  .lr-table .lr-seat:nth-child(1){--x:-.383; --y:-.924}
-  .lr-table .lr-seat:nth-child(2){--x: .383; --y:-.924}
-  .lr-table .lr-seat:nth-child(3){--x: .924; --y:-.383}
-  .lr-table .lr-seat:nth-child(4){--x: .924; --y: .383}
-  .lr-table .lr-seat:nth-child(5){--x: .383; --y: .924}
-  .lr-table .lr-seat:nth-child(6){--x:-.383; --y: .924}
-  .lr-table .lr-seat:nth-child(7){--x:-.924; --y: .383}
-  .lr-table .lr-seat:nth-child(8){--x:-.924; --y:-.383}
+  /* clockwise from the top left: three along each side of the table */
+  .lr-table .lr-seat:nth-child(1){--x:-0.7; --y:-1}
+  .lr-table .lr-seat:nth-child(2){--x:0; --y:-1.02}
+  .lr-table .lr-seat:nth-child(3){--x:0.7; --y:-1}
+  .lr-table .lr-seat:nth-child(4){--x:0.95; --y:-0.48}
+  .lr-table .lr-seat:nth-child(5){--x:0.98; --y:0}
+  .lr-table .lr-seat:nth-child(6){--x:0.95; --y:0.48}
+  .lr-table .lr-seat:nth-child(7){--x:0.7; --y:1}
+  .lr-table .lr-seat:nth-child(8){--x:0; --y:1.02}
+  .lr-table .lr-seat:nth-child(9){--x:-0.7; --y:1}
+  .lr-table .lr-seat:nth-child(10){--x:-0.95; --y:0.48}
+  .lr-table .lr-seat:nth-child(11){--x:-0.98; --y:0}
+  .lr-table .lr-seat:nth-child(12){--x:-0.95; --y:-0.48}
 }
 
 /* A start button that cannot start looked exactly like one that can. */
@@ -3858,8 +3933,6 @@ body:not(.touch) #mic-btn[data-kbd]::after, body:not(.touch) #music-btn[data-kbd
 #history-replay .hr-card.wise .hr-title{color:#ffe7a8}
 #history-replay .hr-lines{margin-top:1.1em; font-size:clamp(14px,1.9vw,18px); line-height:1.6; color:rgba(238,244,251,.88)}
 #history-replay .hr-lines p{margin:.2em 0}
-#history-replay .hr-card.chalk .hr-lines{font-family:'Cinzel', var(--display); letter-spacing:.06em;
-  display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:2px 18px}
 #history-replay .hr-skip{position:absolute; right:max(16px,env(safe-area-inset-right)); bottom:max(16px,env(safe-area-inset-bottom))}
 /* the same words over the film (scenes/truth.js): low, and out of the way of it.
    The picture is the point, so the panel lets it through. */
@@ -3874,12 +3947,6 @@ body:not(.touch) #mic-btn[data-kbd]::after, body:not(.touch) #music-btn[data-kbd
 #history-replay.film .hr-title{font-size:clamp(24px,4.6vw,56px)}
 #history-replay.film .hr-title:empty{display:none}
 #history-replay.film .hr-lines{margin-top:.45em; line-height:1.4; text-shadow:0 1px 10px #000, 0 0 2px #000}
-#history-replay.film .hr-card.thought .hr-lines{font-style:italic; font-size:clamp(17px,2.3vw,25px)}
-#history-replay.film .hr-card.chalk .hr-title{font-size:clamp(18px,2.4vw,28px)}
-#history-replay.film .hr-card.chalk .hr-lines{grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); font-size:clamp(12px,1.5vw,16px)}
-#history-replay.film .hr-lines .hit,#history-replay.film .hr-lines .miss{opacity:0; animation:hr-fade .3s ease-out calc(1s + var(--i) * .32s) forwards}
-#history-replay.film .hr-lines .hit{color:#ffd46b}
-#history-replay.film .hr-lines .miss{color:#ffb3b9}
 #history-replay.film .hr-card.open{max-width:none; width:100%; text-align:center; margin-bottom:22vh}
 #history-replay.film .hr-card.open .hr-title{font-size:clamp(28px,7vw,92px)}
 #history-replay.film .hr-skip{pointer-events:auto; z-index:2}

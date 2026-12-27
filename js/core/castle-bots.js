@@ -183,7 +183,7 @@ const CastleBots = (() => {
     buildGrid(opts.solid || []);
     rng = U.makeRng(((opts.seed || 1) ^ 0xb0b) >>> 0 || 1);
     bots = ids.map((id, n) => {
-      const at = (opts.spawn && opts.spawn(id)) || { x: (n - ids.length / 2) * 1.2, z: 12 };
+      const at = (opts.spawn && opts.spawn(id)) || { x: (n - ids.length / 2) * Math.min(1.2, 12 / ids.length), z: 12 };
       return { id, x: at.x, z: at.z, h: Math.PI, route: [], plan: null, wait: rng.range(0.4, 2.2),
                g: null, hold: 0, social: null, convo: null, convoCool: new Map(), aloneWith: null, aloneFor: 0,
                stalkAfter: rng.range(28, 55), rethink: 0, repick: 0, speed: SPEED * rng.range(0.9, 1.1),

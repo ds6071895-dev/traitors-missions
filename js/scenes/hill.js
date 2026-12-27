@@ -87,12 +87,14 @@ class HillScene {
     };
 
     const count = s.players.length;
-    /* A hidden count is never said: `random` is one or two, and a chance
+    /* A hidden count is never said: `random` is a range, and a chance
        of none makes it "there may be". */
     const hidden = s.dealt === null;
     const maybe = hidden && !!(s.cast && s.cast.none > 0);
-    const two = hidden ? !maybe : (s.dealt || 1) > 1;
-    const intro = maybe ? 'roleIntroMaybe' : hidden ? 'roleIntroOneOrTwo' : two ? 'roleIntroTwo' : 'roleIntro';
+    const dealt = hidden ? 0 : (s.dealt || 1);
+    const several = hidden ? !maybe : dealt > 1;
+    const intro = maybe ? 'roleIntroMaybe' : hidden ? (Session.randomMost(count) > 2 && !+s.cast.count ? 'roleIntroUpToThree' : 'roleIntroOneOrTwo')
+      : dealt > 2 ? 'roleIntroThree' : several ? 'roleIntroTwo' : 'roleIntro';
     // a night with a Traitor and a round table in it has a Wise One — and so, for show, does one that may not
     const wiseOn = s.dealt !== 0 && (!s.parts || s.parts.indexOf('table') >= 0);
     const partners = role === 'traitor'
@@ -100,7 +102,9 @@ class HillScene {
       : [];
 
     // the opening titles: tonight's cast, one name a bar, over the welcome
-    const castNames = s.players.map(p => (p.local ? 'You' : p.name));
+    let castNames = s.players.map(p => (p.local ? 'You' : p.name));
+    // a big table goes up two names at a time, or the titles outlast the welcome
+    if (castNames.length > 8) castNames = castNames.reduce((out, x, i) => { if (i % 2) out[out.length - 1] += ' & ' + x; else out.push(x); return out; }, []);
     Scenes.run([
       { then: () => { if (typeof Titles !== 'undefined') this._castTitles = Titles.cast(castNames, { kicker: 'Tonight in the castle' }); } },
       ...speak('welcome', { count }, ['grass', 'rise', 'loch']),
@@ -120,7 +124,7 @@ class HillScene {
           sub: role === 'traitor'
             ? 'Nobody else is told. Poison them in plain sight, lie at the table, and be sitting there at the end.'
             : maybe ? 'Nobody else is told. Find the Traitors, if there are any, before they find you.'
-            : 'Nobody else is told. Find the Traitor' + (two ? 's' : '') + ' before they find you.',
+            : 'Nobody else is told. Find the Traitor' + (several ? 's' : '') + ' before they find you.',
           tone: role === 'traitor' ? 'traitor' : 'faithful',
         }),
         // and a sting that only you hear: a braam, or bells
@@ -135,14 +139,14 @@ class HillScene {
       // she has said it: now, and not before, a Traitor gets their chat button
       { then: () => { if (typeof VoiceChat !== 'undefined' && VoiceChat.setRoleTold) VoiceChat.setRoleTold(true); } },
       { card: null, wait: 0.5, then: () => Scenes.Drama.end(this.stage, null) },
-      // the other Traitor, if there is one: only the Traitors see this
+      // the other Traitors, if there are any: only the Traitors see this
       ...(partners.length ? [
         { shot: 'claudiaTight',
-          card: () => ({ cls: 'ceremony', kicker: 'Your fellow Traitor', tone: 'traitor',
+          card: () => ({ cls: 'ceremony', kicker: 'Your fellow Traitor' + (partners.length > 1 ? 's' : ''), tone: 'traitor',
                          title: partners.map(p => p.name.toUpperCase()).join(' & '),
                          sub: 'Tonight you meet in the turret. Only you can hear.' }),
           wait: 1.2 },
-        ...speak('traitorPartner', { name: partners.map(p => p.name).join(' and ') }),
+        ...speak(partners.length > 1 ? 'traitorPartners' : 'traitorPartner', { name: partners.map(p => p.name).join(' and ') }),
         { card: null, wait: 0.4 },
       ] : []),
 

@@ -462,7 +462,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     const id = str(msg.id, 36);
     if (!AI_ID.test(id) || id === CLAUDIA_LINE_ID || s.room.members.has(id)) return;
     if (host !== (id === CLAUDIA_ID)) return;
-    if (!s.seats.has(id) && [...s.seats.values()].filter(x => !x.host).length >= 7 && !host) return;
+    if (!s.seats.has(id) && [...s.seats.values()].filter(x => !x.host).length >= 11 && !host) return;
     const seat = s.seats.get(id) || { id, history: [], notes: [], job: null };
     seat.host = host;
     seat.name = str(msg.name, 24) || (host ? 'Claudia' : 'Guest');
@@ -849,7 +849,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     const reqId = str(msg.reqId, 40);
     const reply = (m) => say(s, Object.assign({ op: 'decided', reqId }, m));
     if (!s.brainKey) return reply({ error: 'no brain' });
-    const candidates = (Array.isArray(msg.candidates) ? msg.candidates : []).slice(0, 8)
+    const candidates = (Array.isArray(msg.candidates) ? msg.candidates : []).slice(0, 12)
       .map(c => ({ id: str(c && c.id, 36), name: str(c && c.name, 24), note: str(c && c.note, 160) }))
       .filter(c => s.seats.has(c.id) && c.name);
     if (!candidates.length) return reply({ id: null });
@@ -1050,7 +1050,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
 
   function listen(s, msg) {
     const want = new Map();
-    for (const h of (Array.isArray(msg.humans) ? msg.humans : []).slice(0, 8)) {
+    for (const h of (Array.isArray(msg.humans) ? msg.humans : []).slice(0, 12)) {
       const id = str(h && h.id, 36);
       if (s.room.members.has(id)) want.set(id, str(h.name, 24));
     }

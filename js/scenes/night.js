@@ -406,8 +406,8 @@ class NightScene extends CastleScene {
     await this._waitFor(() => Session.state.phase !== 'night');
   }
 
-  /* The panel. With two Traitors: who carries it tomorrow, each marked
-     with what the other has pointed at. When a seat may be offered: an
+  /* The panel. With more than one Traitor: who carries it tomorrow, each
+     marked with what the others have pointed at. When a seat may be offered: an
      offer to each Faithful, or none. */
   _paintChoice(v) {
     if (!this._panelOpen || !v.night || v.night.locked) return;
@@ -441,7 +441,7 @@ class NightScene extends CastleScene {
       }
     }
     const left = Math.max(0, Math.round(((v.night.endsAt || Date.now()) - Date.now()) / 1000));
-    const agree = partners.size > 1 ? 'You must all point at the same thing. '
+    const agree = partners.size > 1 ? 'All agree, or the most votes decide. '
       : partners.size ? 'You must both point at the same thing. ' : '';
     this._openVote({
       kicker: v.night.canRecruit ? 'One empty cloak' : 'The turret',
