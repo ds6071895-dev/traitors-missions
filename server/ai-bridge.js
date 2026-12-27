@@ -54,6 +54,30 @@ const LISTEN_TAIL_MS = 1500;        // enough audio silence for endpointing
 const SILENCE = Buffer.alloc(FRAME);
 const ASSEMBLY_CHUNK = FRAME * 5;   // AssemblyAI likes 50–100 ms a message
 
+// Keep the hints specific to this game. The same public vocabulary goes
+// to every microphone, regardless of who holds which role or item.
+const GAME_TERMS = [
+  'Claudia', 'Traitor', 'Traitors', 'Faithful', 'Faithfuls', 'Wise One',
+  'Round Table', 'banish', 'banished', 'banishment', 'revote', 'overrule',
+  'murdered', 'poison', 'poisoned', 'sealed letter', 'shield', 'shield holder',
+  'recruited', 'turret', 'Great Hall', 'prize pot', 'Fire of Truth',
+  'pouch', 'Banish Again', 'End the Game',
+];
+
+function speechTerms(s, speakers) {
+  const terms = new Map();
+  function add(name) {
+    const term = (name || '').trim().replace(/\s+/g, ' ');
+    if (term && !terms.has(term.toLowerCase())) terms.set(term.toLowerCase(), term);
+  }
+  // People still talk about eliminated players. Keep the whole lobby
+  // in stable order even when the list of live microphones shrinks.
+  for (const [id, member] of s.room.members) add(speakers.get(id) || member.profile?.name);
+  for (const seat of s.seats.values()) add(seat.name);
+  GAME_TERMS.forEach(add);
+  return [...terms.values()];
+}
+
 /* ---------------- what every contestant is told ----------------
    The same for every seat: what the game is, how to talk, how to win.
    Everything that is one contestant's alone comes in its briefing. */
@@ -344,7 +368,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     let s = rooms.get(room.code);
     if (!s) {
       s = { room, speech: null, speechKey: null, brainKey: null, model: LLM.DEFAULT_MODEL, paidFallback: false,
-            seats: new Map(), ears: new Map(), names: new Map(), readers: new Map(),
+            seats: new Map(), ears: new Map(), readers: new Map(),
             floor: null, waiting: [], status: 'off', info: {}, configSerial: 0 };
       rooms.set(room.code, s);
     }
@@ -448,7 +472,6 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     seat.functions = cleanFunctions(msg.functions);
     if (host) seat.prompt = str(msg.prompt, 30000);
     s.seats.set(id, seat);
-    s.names.set(id, seat.name);
     if (!s.brainKey) return say(s, { op: 'error', id, message: 'Connect OpenRouter first.' });
     say(s, { op: 'ready', id });
   }
@@ -818,7 +841,6 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     if (!seat) return;
     cancel(s, seat);
     s.seats.delete(id);
-    s.names.delete(id);
   }
 
   /* ---------------- the judge: who answers? ---------------- */
@@ -1032,12 +1054,20 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
       const id = str(h && h.id, 36);
       if (s.room.members.has(id)) want.set(id, str(h.name, 24));
     }
-    s.keyterms = [...new Set([...want.values(), ...s.names.values(), 'Claudia', 'Traitor', 'Faithful'].filter(Boolean))].slice(0, 24);
-    for (const [id, ear] of s.ears) if (!want.has(id)) {
-      closeEar(ear); s.ears.delete(id); requestPCM(s.room, id, false);
+    const terms = speechTerms(s, want);
+    const changed = !s.keyterms || terms.length !== s.keyterms.length || terms.some((t, i) => t !== s.keyterms[i]);
+    s.keyterms = terms;
+    for (const [id, ear] of s.ears) {
+      if (!want.has(id)) {
+        closeEar(ear); s.ears.delete(id); requestPCM(s.room, id, false);
+      } else if (changed && ear.assembly) {
+        if (ear.ready) updateAssemblyTerms(s, ear);
+      } else if (changed) {
+        // Nova-3 takes keyterms on the connection URL.
+        closeEar(ear); s.ears.delete(id);
+      }
     }
-    for (const [id, name] of want) {
-      s.names.set(id, name);
+    for (const id of want.keys()) {
       if (s.ears.has(id) || !s.speechKey) continue;
       openEar(s, id, s.room.voiceCodec === 'opus' ? 'opus' : 'pcm');
     }
@@ -1063,7 +1093,8 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
       const q = new URLSearchParams(codec === 'opus' ? {} : { encoding: 'linear16', sample_rate: '24000', channels: '1' });
       for (const [k, v] of Object.entries({ model: 'nova-3', punctuate: 'true', smart_format: 'true', interim_results: 'true',
         endpointing: '400', utterance_end_ms: '1200' })) q.set(k, v);
-      (s.keyterms || []).forEach(k => q.append('keyterm', k));
+      q.set('redact_usage', 'true');
+      s.keyterms.forEach(k => q.append('keyterm', k));
       url = listenUrl + '?' + q; headers = { Authorization: 'Token ' + s.speechKey };
     }
     let ws;
@@ -1132,15 +1163,19 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     return ear;
   }
 
+  function updateAssemblyTerms(s, ear) {
+    if (ear.ws.readyState === 1) {
+      ear.ws.send(JSON.stringify({ type: 'UpdateConfiguration', keyterms_prompt: s.keyterms }));
+    }
+  }
+
   /* AssemblyAI's turns: each Turn replaces the last one of the same
      turn_order; a turn is over when it is both ended and formatted. */
   function assemblyMessage(s, ear, m, opened) {
     const id = ear.id;
     if (m.type === 'Begin') {
+      updateAssemblyTerms(s, ear);  // before draining any buffered speech
       opened();
-      if (s.keyterms && s.keyterms.length && ear.ws.readyState === 1) {
-        ear.ws.send(JSON.stringify({ type: 'UpdateConfiguration', keyterms_prompt: s.keyterms }));
-      }
       return;
     }
     if (m.type === 'Turn') {

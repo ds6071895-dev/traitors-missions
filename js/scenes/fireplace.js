@@ -538,8 +538,11 @@ class FinaleScene {
       said++;
       if (end) ends++; else banishes++;
       // the fire answers: gold for an End, blood for a Banish
-      this._burstEmbers(end ? '#ffcf6a' : '#d4142a', decides ? 1 : 0.35 + 0.4 * heat);
-      if (this.stage && this.stage.flare) this.stage.flare(decides ? 1 : 0.3 + 0.4 * heat);
+      const colour = end ? '#ffcf6a' : '#ff1834';
+      this.stage.setShot('fire', { cut: true });
+      this._settle = Reveal.ignite(this.stage.fire, colour, decides ? 3.4 : 1.6 + heat, true);
+      this._burstEmbers(colour, decides ? 1 : 0.35 + 0.4 * heat);
+      if (decides) AudioBus.play('fire-whoosh');
       Scenes.Drama.hit(this.stage, null, null, {
         shake: decides ? 0.9 : 0.1 + 0.4 * heat,
         flash: end ? 'rgba(255,196,90,' + (decides ? 0.7 : 0.15 + 0.25 * heat).toFixed(2) + ')'
@@ -809,6 +812,12 @@ class FinaleScene {
     this._riser = this.music && this.music.build
       ? this.music.build({ shape: 'pouch', secs: hold + Figure.THROW_AT * 0.95, gain: spec.last ? 1.15 : 1 }) : null;
     this._big = !!spec.last;
+    // Draw down to the coals so the pouch stays visible in flight.
+    this._settle = null;
+    const { light, base } = this.stage.fire.userData;
+    light.color.copy(base.colour);
+    light.distance = base.range;
+    this.stage.flare(.38);
     // bars in, the edges of the frame go dark, the camera creeps in
     Scenes.Drama.hush(this.stage, null, 'fireTight', { hold: 0, silent: false, speed: 0.32 });
     await Scenes.wait(hold);
@@ -831,7 +840,7 @@ class FinaleScene {
     AudioBus.play('pouch-toss');
     Figure.setHolding(claudia, false);
     // down in the grass, looking up the flame, for what comes out of it
-    this.stage.setShot('fireHero', { speed: 0.85 });
+    this.stage.setShot('fireHero', { speed: 2.6 });
     await Scenes.wait(0.85);
 
     // the answer
@@ -865,6 +874,7 @@ class FinaleScene {
   // a ceremony that will not be finishing: stop everything it started
   _abort() {
     this._endHeldBeat();
+    if (this.stage) this.stage.flare(1);
     this._meWalk = null;
     if (this.music) this.music.silence(false);
     this._clearPouch();
@@ -1330,26 +1340,24 @@ class FinaleScene {
 
   update(dt, t) {
     if (!this.stage) return;
+    /* The fire cools back to firelight after a reveal. It holds the
+       colour for a beat first — a column that starts shrinking while
+       she is still drawing breath undoes the whole thing. */
+    if (this._settle && this.stage.fire) {
+      const s = this._settle;
+      s.t += dt;
+      const k = s.quick ? U.smoothstep(.35, 1.4, s.t) : U.smoothstep(1.1, 6.6, s.t);
+      const data = this.stage.fire.userData;
+      data.light.color.copy(s.from).lerp(data.base.colour, k);
+      data.light.distance = U.lerp(90, data.base.range, k);
+      data.want = U.lerp(s.column, 1, s.quick ? k : U.smoothstep(.85, 3.5, s.t));
+      if (k >= 1) this._settle = null;
+    }
     this.stage.update(dt);
     if (this._wx) this._wx.step(dt);
     this._stepMe(dt);
     this._updatePouch(dt);
     this._updateEmbers(dt);
-
-    /* The fire cools back to firelight after a reveal. It holds the
-       colour for a beat first — a column that starts shrinking while
-       she is still drawing breath undoes the whole thing. */
-    if (this._settle && this.stage.fire) {
-      this._settle.t += dt;
-      const k = U.clamp((this._settle.t - 1.1) / 5.5, 0, 1);
-      const fire = this.stage.fire;
-      fire.userData.light.color.copy(this._settle.from).lerp(fire.userData.base.colour, k);
-      fire.userData.light.distance = U.lerp(90, 34, k);
-      if (this._settle.t > 0.9) {
-        fire.userData.want = U.lerp(fire.userData.want, 1.25, 1 - Math.exp(-1.1 * dt));
-      }
-      if (k >= 1) this._settle = null;
-    }
   }
 
   dispose() {

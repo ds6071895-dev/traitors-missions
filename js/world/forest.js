@@ -500,7 +500,8 @@ const ForestKit = (() => {
       fire.add(log);
     }
     const flames = [];
-    for (let i = 0; i < 4; i++) {
+    const count = o.flames === false ? 0 : 4;  // the estate supplies its own flames
+    for (let i = 0; i < count; i++) {
       const fl = new THREE.Mesh(new THREE.ConeGeometry(0.34 - i * 0.06, 1.0 + i * 0.25, 5),
                                 new THREE.MeshBasicMaterial({
                                   color: i < 2 ? '#ffd166' : '#ff7a2c',

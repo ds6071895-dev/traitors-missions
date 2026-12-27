@@ -117,6 +117,10 @@ function fakes() {
   });
   const wss = new WebSocketServer({ server });
   wss.on('connection', (ws, req) => {
+    if (req.url.startsWith('/v1/listen')) {
+      seen.ears.push({ url: req.url, auth: req.headers.authorization, ws });
+      return;
+    }
     if (!req.url.startsWith('/v3/ws')) return ws.close();
     const ear = { url: req.url, auth: req.headers.authorization, ws, audio: 0 };
     seen.ears.push(ear);
@@ -433,7 +437,12 @@ test('thinking is off where a model allows it, and as little as it allows where 
       ok(/speech_model=assemblyai-stt-3-7-realtime-agent/.test(ear.url) && /encoding=pcm_s16le/.test(ear.url) && /sample_rate=24000/.test(ear.url), ear.url);
       eq(ear.auth, 'aai-good');
       await until(() => fx.seen.keyterms.length === 1);
-      ok(fx.seen.keyterms[0].includes('Bo') && fx.seen.keyterms[0].includes('Fergus'), 'names are key terms');
+      const terms = fx.seen.keyterms[0];
+      for (const term of ['Ana', 'Bo', 'Fergus', 'Claudia', 'Wise One', 'Round Table', 'shield', 'Banish Again']) {
+        ok(terms.includes(term), 'missing keyterm ' + term);
+      }
+      ok(!terms.includes('X'), 'ignores non-members');
+      eq(new Set(terms.map(t => t.toLowerCase())).size, terms.length, 'unique hints');
       for (let n = 0; n < 3; n++) B.Party.room.sendAudio(new Int16Array(480).fill(1000).buffer);
       await until(() => ops('heard').length, 6000);
       const h = ops('heard')[0];
@@ -447,6 +456,10 @@ test('thinking is off where a model allows it, and as little as it allows where 
       const n = ear.audio;
       await delay(150);
       eq(ear.audio, n, 'padding stops when they do');
+      A.Party.ai({ op: 'listen', humans: [{ id: B.Party.selfId(), name: '  Bo   Jo  ' }] });
+      await until(() => fx.seen.keyterms.length === 2);
+      ok(fx.seen.keyterms[1].includes('Bo Jo') && !fx.seen.keyterms[1].includes('Bo'), 'refreshes a renamed player');
+      eq(fx.seen.ears.length, 1, 'updates AssemblyAI in place');
     });
 
     await atest('a turn left open is ended once the speaker has gone quiet', async () => {
@@ -506,6 +519,24 @@ test('thinking is off where a model allows it, and as little as it allows where 
       host.ai({ op: 'ask', id: f, text: 'Say hello.' });
       await until(() => events.some(m => m.op === 'done' && m.id === f), 6000);
       ok(/model=aura-2-zeus-en/.test(fx.seen.speak.at(-1).url) && fx.seen.speak.at(-1).auth === 'Token dg-good', 'in its Deepgram voice');
+      const before = fx.seen.ears.length;
+      const listen = name => host.ai({ op: 'listen', humans: [{ id: host.selfId(), name }] });
+      listen('Dee & Jo');
+      await until(() => fx.seen.ears.length > before);
+      const ear = fx.seen.ears.at(-1);
+      eq(ear.auth, 'Token dg-good');
+      const q = new URL(ear.url, origin).searchParams;
+      eq(q.get('redact_usage'), 'true');
+      const terms = q.getAll('keyterm');
+      for (const term of ['Dee & Jo', 'Fergus', 'Claudia', 'Faithful', 'banishment', 'sealed letter', 'Fire of Truth']) {
+        ok(terms.includes(term), 'missing Deepgram keyterm ' + term);
+      }
+      ok(!terms.includes('Ana'), 'names stay in their room');
+      listen('Dee & Jo');
+      listen('Dee');
+      await until(() => fx.seen.ears.length > before + 1);
+      const updated = new URL(fx.seen.ears.at(-1).url, origin).searchParams.getAll('keyterm');
+      ok(updated.includes('Dee') && !updated.includes('Dee & Jo'), 'Nova reconnects only for a changed roster');
       host.ai({ op: 'end' });
       await until(() => !app.ai.rooms.has(host.code));
       host.leave();

@@ -118,8 +118,7 @@ const Ceremony = (() => {
         const beat = rise && !reduced ? Math.sin(Math.PI * (1-rise/duration)**2) : 0;
         for (let i=0;i<2;i++) {
           const time = reduced ? i : t+i;
-          ForestKit.animateFire(fires[i],time,1+beat*1.7);
-          EstateFire.update(fires[i],time);
+          EstateFire.update(fires[i], time, 1 + beat * 1.7);
           const geo = banners[i].geometry;
           if (reduced && geo.userData.still) continue;
           geo.userData.still = reduced;

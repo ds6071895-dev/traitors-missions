@@ -312,7 +312,7 @@ const Stage = (() => {
          so the sightline goes *past* the table or the fire rather than
          through it. Straight down the middle put a candle, or a metre
          of flame, in the middle of her face. */
-      claudia: () => ({ pos: V(1.55, summitY + EYE + 0.30, 1.45),
+      claudia: () => ({ pos: fire ? V(2.45, summitY + EYE + 0.30, .95) : V(1.55, summitY + EYE + 0.30, 1.45),
                         look: V(cPos.x, cPos.y + 1.52, cPos.z), fov: 38, speed: 1.5 }),
       claudiaTight: () => ({ pos: V(1.85, summitY + EYE + 0.34, 0.45),
                              look: V(cPos.x, cPos.y + 1.55, cPos.z), fov: 30, speed: 1.9 }),
@@ -324,16 +324,16 @@ const Stage = (() => {
                             look: V(0.35, cPos.y + 1.30, 0.15), fov: 52, speed: 1.0 }),
       // over your shoulder at the other two
       players: () => overYou(othersAt(), 46),
-      // the fire, from your seat
-      fire: () => ({ pos: V(0.4, summitY + 1.35, 4.4),
-                     look: V(0, summitY + 0.75, 0.2), fov: 44, speed: 1.3 }),
-      fireTight: () => ({ pos: V(0.15, summitY + 1.0, 2.6),
-                          look: V(0, summitY + 0.6, 0.1), fov: 32, speed: 2.1 }),
+      // Stay inside the ring of players, including the two nearest seats.
+      fire: () => ({ pos: V(1.05, summitY + 1.45, 2.8),
+                     look: V(0, summitY + 1.8, 0), fov: 68, speed: 1.3 }),
+      fireTight: () => ({ pos: V(0.15, summitY + 1.35, 2.94),
+                          look: V(0, summitY + 1.04, 0.1), fov: 44, speed: 2.1 }),
       /* Down in the grass looking up the flame. The reveal is a colour
          that goes twenty feet in the air, and it is worth nothing shot
          from standing height. */
-      fireHero: () => ({ pos: V(1.15, summitY + 0.42, 3.05),
-                         look: V(0, summitY + 2.4, 0), fov: 62, speed: 0.55 }),
+      fireHero: () => ({ pos: V(1.0, summitY + 0.94, 2.8),
+                         look: V(0, summitY + 2.38, 0), fov: 84, speed: 0.55 }),
       table: () => overYou(V(0, summitY + 0.95, 0), 46, 1.05, 0.45),
       /* Breakfast: from the head of the long table, down the room to the
          door everybody has to come through. */
@@ -688,9 +688,10 @@ const Stage = (() => {
 
       if (ceremony) ceremony.update(dt,t);
       if (fire) {
-        fireBoost = U.damp(fireBoost, fire.userData.want || 1, 3.4, dt);
-        ForestKit.animateFire(fire, t, fireBoost);
-        EstateFire.update(fire,t);
+        // Keep the sightline to faces clear during first-person discussion.
+        const target = scripted.active ? fire.userData.want : Math.min(.52, fire.userData.want);
+        fireBoost = U.damp(fireBoost, target, target > 1.5 && !GameState.data.settings.reducedMotion ? 9 : 3.4, dt);
+        EstateFire.update(fire, t, fireBoost);
       }
       if (table && table.userData.candles) {
         table.userData.candles.forEach((c, i) => {
@@ -1312,7 +1313,7 @@ const Stage = (() => {
 
   function buildFirePit(land, props) {
     const y = land.heightAt(0, 0);
-    const fire = EstateFire.build({ scale: 1.45, light: 3.1, range: 34, logs: 6 });
+    const fire = EstateFire.build({ scale: 1.45, light: 14, range: 34, logs: 6 });
     fire.position.set(0, y, 0);
     fire.userData.want = 1;
     props.add(fire);

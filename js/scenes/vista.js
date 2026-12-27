@@ -601,8 +601,7 @@ const Vista = (() => {
         m.visible = m.material.opacity > .004;
       }
       if (fire) {
-        ForestKit.animateFire(fire, t, 1.5);
-        EstateFire.update(fire, t);
+        EstateFire.update(fire, t, 1.5);
         fire.userData.glow.material.opacity = .5 + .06 * Math.sin(t * 9) + .05 * Math.sin(t * 13.7);
       }
     }

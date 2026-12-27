@@ -21,11 +21,11 @@
 const Reveal = (() => {
 
   const TONE = {
-    traitor:  { col: '#ff1f3a', deep: '#8c0a1c', word: 'TRAITOR',
+    traitor:  { col: '#ff1f3a', word: 'TRAITOR',
                 flashA: 'rgba(255,235,238,0.92)', flashB: 'rgba(255,20,50,0.5)',
                 column: 6.5, shake: 1.35, haptic: 110,
                 progression: 'dread', embers: 1 },
-    faithful: { col: '#5cffa0', deep: '#1f9c62', word: 'FAITHFUL',
+    faithful: { col: '#5cffa0', word: 'FAITHFUL',
                 flashA: 'rgba(238,255,246,0.85)', flashB: 'rgba(90,255,160,0.38)',
                 column: 4.8, shake: 0.95, haptic: 50,
                 progression: 'hymn', embers: 0.72 },
@@ -66,6 +66,16 @@ const Reveal = (() => {
     return p.local ? 'You were' : p.name + ' was';
   }
 
+  // Decision pouches burn for a beat. The role colour hangs in the air
+  // for several seconds after the column falls back into the pit.
+  function ignite(fire, colour, column, quick = false) {
+    const data = fire.userData;
+    data.want = column;
+    data.light.color.set(colour);
+    data.light.distance = 90;
+    return { t: 0, from: data.light.color.clone(), column, quick };
+  }
+
   /* ---------------- the reveal ----------------
      `stage` is required; `fire` is not. Returns the ember burst so the
      scene that owns the frame can keep updating it, and the settle
@@ -103,16 +113,8 @@ const Reveal = (() => {
 
     let embers = null, settle = null;
     if (fire) {
-      // a column, not a campfire: it comes back down over five seconds
-      fire.userData.want = T.column;
-      fire.userData.light.color.set(T.col);
-      fire.userData.light.distance = 90;
-      fire.userData.flames.forEach((fl, i) => {
-        fl.material.color.set(i < 2 ? T.col : T.deep);
-        fl.material.opacity = 1;
-      });
-      settle = { t: 0, from: new THREE.Color(T.col) };
-      embers = burstEmbers(stage, fire, T.col, T.embers);
+      settle = ignite(fire, T.col, T.column + (o.big ? 1 : 0));
+      embers = burstEmbers(stage, fire, T.col, T.embers * (o.big ? 1.3 : 1));
     }
 
     if (stage && stage.shake) stage.shake(T.shake);
@@ -167,20 +169,22 @@ const Reveal = (() => {
 
   function burstEmbers(stage, fire, colour, strength) {
     if (!stage || !fire) return null;
-    const N = Math.round(180 * strength);
+    if (GameState.data.settings.reducedMotion) return null;
+    const N = Math.round((GameState.data.settings.quality === 'low' ? 100 : 210) * strength);
     const pos = new Float32Array(N * 3);
     const vel = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {
       const a = Math.random() * 6.283;
-      const r = Math.random() * 0.42;
+      const r = Math.random() * 0.85;
       pos[i * 3] = Math.cos(a) * r;
       pos[i * 3 + 1] = 0.6 + Math.random() * 0.8;
       pos[i * 3 + 2] = Math.sin(a) * r;
       // mostly up: the spread is what makes it a burst rather than a jet
       const up = 4.2 + Math.random() * 7.5 * strength;
-      vel[i * 3] = Math.cos(a) * (0.6 + Math.random() * 2.6);
+      const speed = 1.1 + Math.random() * 3.8;
+      vel[i * 3] = Math.cos(a) * speed;
       vel[i * 3 + 1] = up;
-      vel[i * 3 + 2] = Math.sin(a) * (0.6 + Math.random() * 2.6);
+      vel[i * 3 + 2] = Math.sin(a) * speed;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -230,6 +234,6 @@ const Reveal = (() => {
     return null;
   }
 
-  return { flare, strike, nextFor, card, flash, nameOf, toneFor,
+  return { flare, ignite, strike, nextFor, card, flash, nameOf, toneFor,
            burstEmbers, updateEmbers, clearEmbers, TONE };
 })();
