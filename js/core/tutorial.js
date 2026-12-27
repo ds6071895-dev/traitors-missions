@@ -147,7 +147,7 @@ const Tutorial = (() => {
 
     window.addEventListener('resize', () => { if (cur) layout(); });
 
-    if (typeof Screens !== 'undefined') Screens.onShow((id) => onScreen(id));
+    if (typeof Screens !== 'undefined') Screens.onShow(id => onScreen(id, true));
   }
 
   /* ---------------- starting and stopping ---------------- */
@@ -479,7 +479,7 @@ const Tutorial = (() => {
   const steps = () => (typeof TutorialSteps !== 'undefined' ? TutorialSteps : null);
 
   let screenTimer = 0;
-  function onScreen(id) {
+  function onScreen(id, automatic = false) {
     // a menu tour belongs to its screen; walking away from it ends it
     if (cur && cur.kind === 'menu' && cur.screen !== id) {
       // walking off a tour counts as having seen it: a tour that chases
@@ -487,6 +487,8 @@ const Tutorial = (() => {
       stop(true);
     }
     clearTimeout(screenTimer);
+    // The title offers its tour through How to Play. Leave the menu usable on first visit.
+    if (automatic && id === 'play') return;
     const S = steps();
     if (!S || isOff() || !S.menus[id]) return;
     const tourId = 'menu:' + id;
@@ -500,7 +502,7 @@ const Tutorial = (() => {
          still reading, and a card must never be in the host's way. */
       const solo = !multiplayer() && id !== 'mparty' && id !== 'lobby';
       run(tourId, table, { kind: 'menu', screen: id, mode: 'guided', block: solo });
-    }, id === 'play' ? 1100 : 650);
+    }, automatic ? 650 : 0);
   }
 
   function missionStarted(id, instance) {

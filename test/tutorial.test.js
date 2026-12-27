@@ -164,10 +164,12 @@ test('storage that throws never breaks anything', () => {
 
 section('tutorial — the menus');
 
-test('the front door runs its tour once, after the screen settles', () => {
+test('the title stays clear until How to Play starts the tour', () => {
   const w = world();
   w.screen('play');
-  ok(!w.T.active, 'not before the screen has drawn');
+  w.runTimers();
+  ok(!w.T.active, 'first visit leaves the title menu usable');
+  w.T.onScreen('play');
   w.runTimers();
   ok(w.T.active);
   eq(w.T.current.kind, 'menu');
@@ -188,7 +190,7 @@ test('room screens never block the pointer', () => {
 
 test('walking to the end of a tour with Next finishes it', () => {
   const w = world();
-  w.screen('play'); w.runTimers();
+  w.screen('play'); w.T.onScreen('play'); w.runTimers();
   const n = w.S.menus.play.length;
   for (let i = 0; i < n; i++) w.part('.tut-next').fire('click');
   ok(!w.T.active && w.T.seen('menu:play'), 'seen, and gone');

@@ -526,8 +526,6 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
   backdrop-filter:blur(6px);
 }
 .btn.ghost:hover{background:rgba(20,36,56,.86); border-color:rgba(242,193,78,.45)}
-/* The lobby's two doors are full-width columns. The front door used to
-   be the only other user of this and is now built out of `.pcard`. */
 .btn.wide{width:100%}
 /* testing doors, marked as such so one never ships looking like a feature */
 .btn.dev{background:rgba(63,224,255,.05); border-color:rgba(63,224,255,.28);
@@ -535,8 +533,6 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
 .btn.dev:hover{background:rgba(63,224,255,.12)}
 
 /* ---------------- title ---------------- */
-/* Same problem as the front door, and worse: this one thinned out to
-   18% right where the mission cards are. See `.screen.play`. */
 .screen.title{
   align-items:stretch; justify-content:center; overflow-y:auto;
   /* A scrim, not a curtain. It only has to make text legible over the
@@ -778,18 +774,6 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
 .center-msg.bad .big{color:#ff5470}
 @keyframes pop{0%{transform:scale(1.5); opacity:0}45%{opacity:1}100%{transform:scale(1); opacity:1}}
 
-#mute-btn{
-  position:absolute; left:50%; bottom:20px; transform:translateX(-50%);
-  pointer-events:all; background:rgba(8,18,30,.45); border:1px solid rgba(255,255,255,.16);
-  color:var(--paper); width:34px; height:34px; border-radius:9px; cursor:var(--cur-hand, pointer);
-  display:grid; place-items:center; padding:0;
-}
-#mute-btn:hover{background:rgba(8,18,30,.85)}
-#mute-btn .slash{opacity:0; transition:opacity .15s}
-#mute-btn.muted .wave{opacity:0}
-#mute-btn.muted .slash{opacity:1}
-#mute-btn.muted{color:#ff8fa3}
-
 /* ---------------- touch ---------------- */
 #touch-controls{display:none; position:fixed; z-index:41; inset:auto 0 0 0; height:44vh;
   align-items:flex-end; justify-content:space-between; padding:0 6vw 6vh; pointer-events:none}
@@ -972,45 +956,189 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
    THE SHOW — play screen, cinematics, the table, the fire, the verdict
    ================================================================== */
 
-/* ---------------- the front door ---------------- */
-
-/* ==================================================================
-   THE FRONT DOOR
-   It was a headline and three stacked buttons: it told you what the
-   game was called and nothing at all about what was behind any of
-   them, and the two most interesting things in it — a party of three,
-   and one mission with a link — looked exactly like the dressing room.
-
-   So it is a call sheet. Four numbered cards in the order you are most
-   likely to want them, each one saying what it is, who it needs and
-   roughly how long it takes, and the one that is the whole game is the
-   one that looks like it.
-
-   The ocean is running live behind all of this and it is bright — a
-   daylit sea is close to white where the sun is on it — so the scrim
-   is opaque enough to be a surface everywhere anything is written, and
-   let go at the edges where the loch is.
-   ================================================================== */
+/* ---------------- title menu ---------------- */
 .screen.play{
-  align-items:center; justify-content:center; overflow-y:auto;
-  background:
-    /* the candle overhead */
-    radial-gradient(ellipse 130% 70% at 50% -6%, rgba(242,193,78,.16) 0%, rgba(0,0,0,0) 58%),
-    /* the fire, low and off to one side, which is where the night ends */
-    radial-gradient(ellipse 60% 45% at 82% 106%, rgba(216,30,64,.16) 0%, rgba(0,0,0,0) 60%),
-    radial-gradient(ellipse 78% 66% at 50% 48%, rgba(4,10,20,.84) 0%,
-                                                rgba(4,10,20,.40) 72%, rgba(0,0,0,0) 100%),
-    linear-gradient(180deg, rgba(4,11,21,.78) 0%, rgba(4,11,21,.26) 26%,
-                            rgba(4,11,21,.34) 58%, rgba(4,11,21,.88) 100%);
+  --brass:#e4bf78;
+  --fine:rgba(230,193,122,.36);
+  --title-font:'Cinzel', Georgia, 'Times New Roman', serif;
+  --gutter:clamp(28px,4vw,90px);
+  --row:clamp(48px,7.3vh,80px);
+  flex-direction:column; overflow-y:auto;
+  padding:max(3.8vh,env(safe-area-inset-top)) max(var(--gutter),env(safe-area-inset-right))
+          max(3.8vh,env(safe-area-inset-bottom)) max(var(--gutter),env(safe-area-inset-left));
+  background:#020d10;
+  color:#fff1d1;
+}
+.screen.play::before{
+  content:''; position:fixed; inset:0; pointer-events:none;
+  background:linear-gradient(90deg, #01080bc9, transparent 56%),
+             linear-gradient(0deg, #01090ec9, transparent 24%),
+             url('../assets/title.jpg') 65% 10% / cover no-repeat;
+}
+.play-frame{
+  position:fixed; inset:clamp(9px,1.9vmin,28px); border:1px solid var(--fine);
+  pointer-events:none;
+}
+.play-frame i{
+  position:absolute; width:clamp(34px,5vmin,76px); aspect-ratio:1;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Cpath d='M0 49V13L13 0H49M0 0H6L0 6ZM6 31V16L16 6H31M11 11L24 24' fill='none' stroke='%23cbac6b'/%3E%3Cpath fill='%23edcd8d' d='M12 12L20 15L23 23L15 20Z'/%3E%3C/svg%3E");
+}
+.play-frame i:nth-child(2){right:0; transform:scaleX(-1)}
+.play-frame i:nth-child(3){bottom:0; transform:scaleY(-1)}
+.play-frame i:nth-child(4){bottom:0; right:0; transform:scale(-1)}
+.play-inner{
+  position:relative; flex:none; width:min(42vw,83vh,810px); margin:auto 0 auto 1vw;
+  display:flex; flex-direction:column; align-items:center; gap:clamp(18px,3.8vh,50px);
+  padding:1.5vh 0;
+}
+.play-inner h1{width:100%; margin:0; filter:drop-shadow(0 6px 9px #000)}
+.play-inner img{width:100%; display:block; height:auto}
+.play svg{
+  width:1.45em; height:1.45em; fill:none; stroke:var(--brass); stroke-width:1.5;
+  stroke-linecap:round; stroke-linejoin:round; flex:none;
+}
+.play button{
+  cursor:var(--cur-hand,pointer); color:inherit; background:none; border:0; padding:0;
+  display:flex; align-items:center; gap:.8em;
+  transition:color .2s, background-color .2s, filter .2s, transform .2s;
+}
+.play button:hover, .play button:focus-visible{color:#ffe09a}
+.play button:active{transform:scale(.98)}
+.play-deck{width:76%; min-width:min(312px,100%); display:flex; flex-direction:column}
+.play-deck button{
+  position:relative; font:700 clamp(16px,1.37vw,26px)/1.2 var(--title-font);
+  letter-spacing:.045em; text-shadow:0 2px 5px #000;
+}
+.play-deck button:not(#play-go){
+  white-space:nowrap; height:var(--row); padding:0 6%;
+  border-bottom:1px solid; border-image:linear-gradient(90deg,transparent,var(--fine) 16% 84%,transparent) 1;
+}
+.play-deck button:not(#play-go)::after{
+  content:''; margin-left:auto; width:.38em; height:.38em; flex:none;
+  transform:rotate(45deg); border:solid var(--brass); border-width:1px 1px 0 0;
+  transition:translate .2s;
+}
+.play-deck button:not(#play-go):is(:hover,:focus-visible){
+  background:linear-gradient(90deg,transparent,#dfb57721 35% 70%,transparent);
+}
+.play-deck button:not(#play-go):is(:hover,:focus-visible)::after{translate:4px}
+#play-you{
+  flex:1; min-width:0; text-align:right; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  font:italic 1em Georgia,serif; color:#d5c199; letter-spacing:0;
+}
+#play-you:empty{display:none}
+#play-go{
+  --edge:polygon(12px 0,calc(100% - 12px) 0,100% 12px,100% calc(100% - 12px),calc(100% - 12px) 100%,12px 100%,0 calc(100% - 12px),0 12px);
+  isolation:isolate; clip-path:var(--edge); justify-content:center; flex-direction:column;
+  height:calc(1.42 * var(--row)); margin-bottom:calc(.22 * var(--row)); gap:.25em;
+  background:linear-gradient(110deg,#ad7533,#fff3bb 22%,#ba8145 46%,#fae2a2 78%,#a06624);
+  font-size:clamp(21px,1.82vw,34px); color:#fff1c0; text-transform:uppercase; letter-spacing:.105em;
+}
+#play-go::before,#play-go::after{
+  content:''; position:absolute; inset:2px; clip-path:var(--edge); z-index:-1;
+  background:linear-gradient(180deg,#d35240,#84152a 12%,#5f0812 88%,#310008);
+}
+#play-go::after{
+  inset:6px; border:1px solid #ffc7728c;
+  background:radial-gradient(ellipse at 50% 10%,#db333590,transparent 75%),
+             linear-gradient(90deg,#42060b,#a70f21 42% 58%,#42060b);
+}
+#play-go span::before,#play-go span::after{
+  content:''; position:absolute; top:50%; left:7%; width:.32em; aspect-ratio:1;
+  border:1px solid #f7cb75; transform:translateY(-50%) rotate(45deg); background:#ffdc866b;
+}
+#play-go span::after{left:auto; right:7%}
+#play-go small{
+  display:flex; align-items:center; gap:.65em;
+  font:600 clamp(11px,.85vw,16px)/1.2 var(--body); letter-spacing:.045em;
+  color:#ffe1c6; text-transform:none;
+}
+#play-go small i{width:3px; height:3px; border-radius:50%; background:currentColor}
+#play-go:is(:hover,:focus-visible,.nav-on){filter:brightness(1.28); transform:scale(1.025)}
+#play-go:active{transform:scale(.98)}
+.play-bank,.play-foot{
+  position:relative; display:flex; gap:.85em; align-items:center; flex:none;
+  min-height:44px; color:#e5d7b9; font:600 clamp(12px,.94vw,17px)/1 var(--body);
+}
+.play-bank{letter-spacing:.17em; text-transform:uppercase}
+.play-bank svg{font-size:1.35em}
+.play-bank b{font:700 1.55em var(--title-font); letter-spacing:.03em; color:var(--brass)}
+.play-foot button{font:inherit; letter-spacing:.04em; min-height:44px}
+.play-foot button + button::before{
+  content:''; height:1.6em; width:1px; margin:0 .8em; background:var(--fine);
+}
+#play-music[data-level="off"] svg{stroke:#fc897c}
+#play-options{
+  padding:0; width:min(380px,90vw); background:#081518; color:#faeaca;
+  border:1px solid var(--brass); box-shadow:0 18px 90px #000;
+}
+#play-options::backdrop{background:#010609b8; backdrop-filter:blur(5px)}
+#play-options form{padding:26px; display:grid; gap:14px}
+#play-options h2{margin:0 0 6px; font:700 24px var(--title-font); text-align:center; color:var(--brass)}
+#play-options label{
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  font-size:14px; min-height:44px; border-top:1px solid var(--fine); padding-top:12px;
+}
+#play-options input{width:20px; height:20px; accent-color:var(--brass)}
+#play-options select,#play-options button{
+  font:inherit; background:#142123; color:#fff1cd; border:1px solid var(--fine); padding:8px;
+}
+#play-options button{justify-content:center; color:var(--brass); margin-top:10px; min-height:44px}
+#play-options button:hover{border-color:var(--brass)}
+
+@media(max-aspect-ratio: 7/5){
+  .screen.play::before{
+    background-position:center,center,64% top;
+    background-size:auto,auto,126vw auto;
+    mask-image:linear-gradient(#000 54vw, transparent 71vw);
+  }
+  .play-inner{width:46vw; min-width:min(280px,100%); margin-left:0}
+  .play-deck{width:88%}
+}
+/* Stack the castle above the menu in portrait, keeping the moon in shot. */
+@media(max-aspect-ratio: 1/1){
+  .screen.play{--row:clamp(44px,6.6vh,70px); padding-block:max(18px,3vh,env(safe-area-inset-top)) max(16px,2vh,env(safe-area-inset-bottom))}
+  .screen.play::before{
+    mask-image:none;
+    background:linear-gradient(0deg,#020b0e 0% 32%,#020b0ef2 42%,transparent 71%),
+               url('../assets/title.jpg') 88% top / auto max(66vh,78vw) no-repeat;
+  }
+  .play-inner{width:min(92vw,55vh,100%); margin:auto auto 2vh; gap:1.8vh}
+  .play-deck{width:90%}
+  .play-foot{justify-content:center}
+  .play-bank{text-shadow:0 1px 4px #000,0 1px 10px #000}
+}
+@media(max-height:600px) and (orientation:landscape){
+  .screen.play{--row:clamp(38px,10.3vh,48px); padding-block:10px}
+  .play-inner{width:min(48vw,87vh); gap:1vh; padding:0; margin-left:0}
+  .play-bank,.play-foot,.play-foot button{min-height:36px; font-size:11px}
+  .play-deck{width:94%}
+  .play-deck button{font-size:14px}
+  #play-go{font-size:18px}
+  #play-go small{font-size:10px}
+}
+@media(max-width:375px),(max-height:360px){
+  #play-you{display:none}
+  .play-deck{width:100%}
+  .play-deck button{font-size:14px}
+  #play-go{font-size:17px}
+  .play-foot{gap:4px; font-size:11px}
+}
+@media(max-height:375px) and (orientation:landscape){
+  .play-bank{position:absolute; right:max(var(--gutter),env(safe-area-inset-right)); bottom:10px; text-shadow:0 2px 4px #000}
+  .play-inner{width:min(48vw,84vh); min-width:0}
+  #play-options form{padding:16px; gap:6px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .screen.play.active:not(:has(#estate-motion:checked)) .play-inner{animation:fadeUp .65s ease backwards}
+}
+.play:has(#estate-motion:checked) .play-embers{display:none}
+.play:has(#estate-motion:checked) button{transition:none}
+@media(prefers-reduced-motion:reduce){
+  .play-embers{display:none}
+  .play button{transition:none}
 }
 
-/* -------- embers --------
-   Ten of them, off the fire the night ends at. Pure decoration and
-   completely inert, so nothing here is ever in the way of a press. */
-/* Fixed, not absolute: the screen scrolls when the deck is taller than
-   the window, and an absolute layer scrolls with it — the mist's edge
-   and the end of the grain ride up into the middle of the page. Fixed
-   pins every backdrop layer to the window. */
 .play-embers{position:fixed; inset:0; overflow:hidden; pointer-events:none; z-index:0}
 .play-embers i{
   position:absolute; bottom:-12px; width:3px; height:3px; border-radius:50%;
@@ -1035,161 +1163,24 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
   100%{transform:translate(26px,-92vh) scale(1.15); opacity:0}
 }
 
-.play-inner{
-  position:relative; z-index:1;
-  width:min(700px, 100%); display:flex; flex-direction:column; align-items:center;
-  gap:clamp(18px,3vh,32px); text-align:center; margin:auto;
-  padding:clamp(8px,2vh,24px) 0;
-}
-
-/* -------- the mark -------- */
-.play-mark{display:flex; flex-direction:column; align-items:center; width:100%}
-.pm-seal{width:clamp(48px,7vw,64px); height:clamp(48px,7vw,64px); margin-bottom:12px}
-.pm-seal svg{width:100%; height:100%; display:block; overflow:visible}
-.ps-ring{fill:none; stroke:var(--gold); stroke-width:1.4; opacity:.55}
-.ps-ring.thin{stroke-width:.7; opacity:.32; stroke-dasharray:2.5 3.5;
-  transform-origin:50% 50%; animation:sealTurn 68s linear infinite}
-.ps-keep{fill:var(--paper); opacity:.9}
-.ps-blade{fill:var(--crimson)}
-.ps-bar{fill:var(--gold); opacity:.85}
-@keyframes sealTurn{to{transform:rotate(360deg)}}
-
-/* The rule draws itself in, once, when the door opens. */
-.pm-rule{height:2px; width:min(440px,84%); margin:14px auto 0; position:relative;
-  background:linear-gradient(90deg, transparent, rgba(242,193,78,.28), transparent)}
-.pm-rule i{position:absolute; inset:0; display:block; transform-origin:50% 50%;
-  background:linear-gradient(90deg, transparent, var(--gold), transparent)}
-.screen.play.active .pm-rule i{animation:ruleIn .9s cubic-bezier(.2,.7,.2,1) both}
-@keyframes ruleIn{from{transform:scaleX(0); opacity:0} to{transform:scaleX(1); opacity:1}}
-
-.play-blurb{
-  margin:16px 0 0; color:#c6d6e8; font-size:clamp(12.5px,1.45vw,15px); line-height:1.75;
-  max-width:52ch; text-shadow:0 2px 10px rgba(4,12,22,.9);
-}
-.play-blurb b{color:var(--paper); font-weight:800}
-
-/* -------- the deck --------
-   A card is a button. It is laid out as a grid rather than a flex row
-   so the numeral, the words and the two right-hand columns line up
-   down the whole stack — four cards whose titles start in four
-   different places is what a row of flex buttons gives you. */
-.play-deck{display:flex; flex-direction:column; gap:10px; width:100%}
-
-.pcard{
-  position:relative; overflow:hidden; width:100%; cursor:var(--cur-hand, pointer); text-align:left;
-  display:grid; grid-template-columns:auto 1fr auto auto; align-items:center;
-  gap:clamp(12px,2vw,20px);
-  padding:clamp(14px,2vw,19px) clamp(16px,2.4vw,22px);
-  border-radius:14px; color:var(--paper); font-family:var(--body);
-  background:linear-gradient(115deg, rgba(23,38,58,.90), rgba(10,19,31,.92));
-  border:1px solid rgba(255,255,255,.11);
-  box-shadow:0 10px 30px rgba(2,8,16,.42);
-  transition:transform .16s cubic-bezier(.2,.7,.2,1), border-color .2s,
-             box-shadow .22s, background .2s;
-}
-/* `backwards`, not `both`: a filled-forwards animation keeps owning
-   `transform` after it ends, which would quietly kill the hover lift
-   on every card. This holds the from-frame through the stagger delay
-   and then hands the card back to the ordinary rules. */
-.screen.play.active .pcard{animation:cardIn .5s cubic-bezier(.2,.75,.25,1) backwards}
-.screen.play.active .pcard:nth-child(1){animation-delay:.04s}
-.screen.play.active .pcard:nth-child(2){animation-delay:.10s}
-.screen.play.active .pcard:nth-child(3){animation-delay:.16s}
-.screen.play.active .pcard:nth-child(4){animation-delay:.22s}
-@keyframes cardIn{from{opacity:0; transform:translateY(14px)} to{opacity:1; transform:none}}
-
-/* The sheen. One pseudo-element swept across on hover, which reads as
-   candlelight moving over card stock rather than as a web page. */
-.pcard:before{
-  content:''; position:absolute; top:0; bottom:0; left:-60%; width:45%;
-  background:linear-gradient(100deg, transparent, rgba(255,255,255,.11), transparent);
-  transform:skewX(-18deg); transition:left .55s cubic-bezier(.3,.7,.3,1); pointer-events:none;
-}
-.pcard:hover:before, .pcard.nav-on:before{left:130%}
-
-.pcard:hover, .pcard.nav-on{
-  transform:translateY(-2px);
-  border-color:rgba(242,193,78,.55);
-  box-shadow:0 16px 40px rgba(2,8,16,.55), inset 0 0 0 1px rgba(242,193,78,.14);
-}
-.pcard:active{transform:translateY(1px) scale(.995)}
-
-.pc-n{
-  font-family:var(--display); font-size:clamp(26px,4vw,36px); line-height:1;
-  letter-spacing:.02em; color:transparent;
-  -webkit-text-stroke:1.4px rgba(242,193,78,.5);
-  transition:color .2s, -webkit-text-stroke-color .2s;
-}
-.pcard:hover .pc-n, .pcard.nav-on .pc-n{color:rgba(242,193,78,.92)}
-
-.pc-text{min-width:0; display:flex; flex-direction:column; gap:3px}
-.pc-main{
-  font-family:var(--display); font-size:clamp(19px,3vw,27px); line-height:1;
-  letter-spacing:.06em; text-transform:uppercase; color:var(--paper);
-}
-.pc-sub{font-size:12.5px; font-weight:600; color:#9fb4cc; letter-spacing:.02em;
-  overflow-wrap:break-word}
-
-.pc-meta{
-  display:flex; flex-direction:column; align-items:flex-end; gap:2px; text-align:right;
-  font-size:10px; letter-spacing:.16em; text-transform:uppercase; color:#6f88a3;
-  padding-right:clamp(2px,1vw,10px); border-right:1px solid rgba(255,255,255,.08);
-}
-.pc-meta b{font-family:var(--display); font-size:15px; letter-spacing:.06em; color:#b9cde2}
-.pc-meta i{font-style:normal; font-size:9.5px; letter-spacing:.14em}
-
-.pc-go{
-  font-size:19px; line-height:1; color:rgba(242,193,78,.55);
-  transform:translateX(-3px); transition:transform .2s, color .2s;
-}
-.pcard:hover .pc-go, .pcard.nav-on .pc-go{transform:translateX(2px); color:var(--gold)}
-
-/* -------- the one that is the whole game --------
-   A hero card is not a bigger card. It is the same card with the
-   crimson down its edge and a slow pulse behind it, so it wins the
-   glance without breaking the grid the other three line up on. */
-.pcard.hero{
-  padding-top:clamp(18px,2.6vw,25px); padding-bottom:clamp(18px,2.6vw,25px);
-  background:
-    radial-gradient(ellipse 70% 200% at 0% 50%, rgba(216,30,64,.22), rgba(0,0,0,0) 70%),
-    linear-gradient(115deg, rgba(34,26,34,.94), rgba(12,17,28,.94));
-  border-color:rgba(242,193,78,.42);
-  box-shadow:0 14px 40px rgba(2,8,16,.55), inset 0 1px 0 rgba(255,255,255,.07);
-}
-.pcard.hero:after{
-  content:''; position:absolute; left:0; top:0; bottom:0; width:3px;
-  background:linear-gradient(180deg, var(--gold), var(--crimson));
-  animation:heroPulse 3.6s ease-in-out infinite;
-}
-@keyframes heroPulse{0%,100%{opacity:.55} 50%{opacity:1}}
-.pcard.hero .pc-n{-webkit-text-stroke-color:rgba(255,140,164,.6)}
-.pcard.hero:hover .pc-n, .pcard.hero.nav-on .pc-n{color:#ff9db0}
-.pcard.hero .pc-main{font-size:clamp(22px,3.6vw,33px)}
-.pcard.hero .pc-sub{color:#cbd9e9}
-.pcard.hero:hover, .pcard.hero.nav-on{
-  border-color:rgba(255,140,164,.7);
-  box-shadow:0 18px 48px rgba(70,4,24,.5), inset 0 0 0 1px rgba(255,140,164,.16);
-}
-.pcard.hero .pc-go{color:rgba(255,140,164,.7)}
-.pcard.hero:hover .pc-go, .pcard.hero.nav-on .pc-go{color:#ff9db0}
-
-/* -------- the foot -------- */
-.play-foot{
-  display:flex; align-items:center; justify-content:center; gap:clamp(10px,2vw,18px);
-  flex-wrap:wrap; width:100%; padding-top:4px;
-}
-.play-ver{font-size:10px; letter-spacing:.24em; text-transform:uppercase; color:#5f778f}
-.pot.mini{display:flex; align-items:baseline; gap:7px}
-.pot.mini .pot-label{font-size:10.5px; letter-spacing:.18em; text-transform:uppercase; color:#a8bfd6}
-.pot.mini .pot-value{font-family:var(--display); font-size:19px; color:var(--gold)}
-
-/* Motion here is atmosphere, never information: every one of these is
-   safe to simply not happen. */
-@media (prefers-reduced-motion: reduce){
-  .play-embers{display:none}
-  .ps-ring.thin, .pcard.hero:after{animation:none}
-  .screen.play.active .pcard, .screen.play.active .pm-rule i{animation:none}
-  .pcard:before{display:none}
+.play-embers i:nth-child(11){left:4%;  animation-delay:-9.6s;  animation-duration:19s}
+.play-embers i:nth-child(12){left:14%; animation-delay:-5.2s;  animation-duration:11s}
+.play-embers i:nth-child(13){left:35%; animation-delay:-11.4s; animation-duration:20s}
+.play-embers i:nth-child(14){left:47%; animation-delay:-2.1s;  animation-duration:15s}
+.play-embers i:nth-child(15){left:58%; animation-delay:-14.6s; animation-duration:18s}
+.play-embers i:nth-child(16){left:77%; animation-delay:-8.8s;  animation-duration:13s}
+.play-embers i:nth-child(17){left:87%; animation-delay:-0.9s;  animation-duration:21s}
+.play-embers i:nth-child(18){left:24%; animation-delay:-16.3s; animation-duration:17s}
+.play-embers i:nth-child(even){animation-name:ember2}
+.play-embers i:nth-child(3n){width:2px; height:2px}
+.play-embers i:nth-child(4n){background:#ff8a5c; box-shadow:0 0 10px 3px rgba(255,110,60,.5)}
+.play-embers i:nth-child(5n){width:4px; height:4px; filter:blur(.6px)}
+@keyframes ember2{
+  0%  {transform:translate(0,0) scale(.7);       opacity:0}
+  14% {opacity:.8}
+  45% {transform:translate(-22px,-42vh) scale(1)}
+  72% {opacity:.45}
+  100%{transform:translate(8px,-96vh) scale(.8);  opacity:0}
 }
 
 /* ---------------- the cinematic overlay ----------------
@@ -1627,13 +1618,6 @@ body.nav-mode .btn:focus{outline:none}
 /* ---------------- small screens ---------------- */
 
 @media (max-width: 720px){
-  .play-inner{gap:16px}
-  .play-foot{gap:12px}
-  /* Three columns of card is two too many on a phone: the meta rail
-     goes, and the numeral shrinks to a marker rather than a feature. */
-  .pcard{grid-template-columns:auto 1fr auto; gap:12px; padding:14px 15px}
-  .pc-meta{display:none}
-  .pc-n{font-size:22px}
   .mp-cols{gap:10px}
   .cap-text{font-size:15.5px}
   .cine-caption{bottom:calc(13vh + env(safe-area-inset-bottom)); width:92vw}
@@ -1675,7 +1659,6 @@ body.nav-mode .btn:focus{outline:none}
   .btn{min-height:46px}
   .chip{min-height:38px}
   .btn.wide{padding-left:14px; padding-right:14px; letter-spacing:.08em}
-  .pc-sub{font-size:11.5px}
   .mission-side{width:96px}
   .mission-side > button{min-height:46px; font-size:10px}
 }
@@ -1707,10 +1690,7 @@ body.touch:has(#touch-shoot.visible) .cine-caption{bottom:calc(9vh + 142px + env
   .verdict-cast{display:grid; grid-template-columns:repeat(auto-fit,minmax(68px,1fr)); gap:5px}
   .vc{max-width:none; min-width:0; padding:7px 3px}
   .vc-name{font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-  .play-inner{gap:10px}
-  .pcard{padding-top:11px; padding-bottom:11px}
-  .pcard.hero{padding-top:13px; padding-bottom:13px}
-  .play-blurb, .pm-seal{display:none}
+
 }
 
 /* a pad plugged in gets bigger hit areas even on a desktop, because it
@@ -1718,9 +1698,6 @@ body.touch:has(#touch-shoot.visible) .cine-caption{bottom:calc(9vh + 142px + env
 @media (pointer: coarse){
 }
 
-/* the pot reads as a chip on the front door, not the banner it is on
-   the mission list */
-.pot.mini{padding:7px 14px; gap:7px}
 .title-foot .btn.ghost{align-self:center}
 /* a select carries its own focus ring badly, so it gets the same one */
 select.nav-on{outline-offset:2px}
@@ -2297,8 +2274,7 @@ body[data-screen]:not([data-screen=""]):not([data-screen^="hud"]) #agenda-chip{d
   #floor-bar, #board, #field, #agenda-chip{transition:none}
 }
 
-/* The microphone button. Deliberately not `#mute-btn`: game sound and
-   your own voice are different things and share no state. */
+/* The microphone button */
 #mic-btn{
   position:fixed; right:max(14px, env(safe-area-inset-right));
   bottom:max(14px, env(safe-area-inset-bottom)); z-index:48;
@@ -2925,9 +2901,7 @@ body.touch .tk-leave b{display:none}
 .destination-error{position:fixed; left:50%; top:45%; transform:translate(-50%,-50%); z-index:100; pointer-events:auto;
   background:rgba(9,20,25,.92); border:1px solid #8e8466; color:#fff6e6; border-radius:10px; padding:16px 20px; text-align:center}
 .destination-error button{margin:8px 6px 0; background:#17232c; color:#f4e9d4; border:1px solid #8e8466; border-radius:7px; padding:10px 16px; cursor:var(--cur-hand, pointer)}
-.estate-setting{display:inline-flex; align-items:center; gap:7px; text-transform:none; letter-spacing:0; font-size:11px}
-.estate-setting input{accent-color:#ebc47d}
-.estate-setting select{background:#17232c; color:#f4e9d4; border:0; padding:4px; min-height:24px}
+
 
 /* the puzzles' extra pieces */
 .cg-panel{position:relative; overflow:visible}
@@ -3349,132 +3323,7 @@ button.cg-thing.got{box-shadow:0 0 0 3px #ff4d5e, 0 0 12px rgba(255,77,94,.6); b
    out the rest of the cycle: a glint, not a strobe. */
 @keyframes titleSheen{0%{background-position:160% 0, 0 0} 28%,100%{background-position:-60% 0, 0 0}}
 
-/* -------- the front door: atmosphere -------- */
-
-/* A candle behind the name. Hung off the mark rather than the screen
-   so it stays behind the words whatever the window is doing. */
-.play-mark{position:relative}
-.play-mark:before{
-  content:''; position:absolute; z-index:-1; left:50%; top:46%;
-  width:min(820px,130vw); height:min(420px,70vw); transform:translate(-50%,-50%);
-  background:radial-gradient(ellipse 50% 50% at 50% 50%,
-    rgba(242,168,72,.20) 0%, rgba(216,30,64,.09) 42%, rgba(0,0,0,0) 72%);
-  pointer-events:none; animation:candle 5.2s ease-in-out infinite;
-}
-@keyframes candle{0%,100%{opacity:.82} 18%{opacity:1} 34%{opacity:.68} 52%{opacity:.94} 74%{opacity:.76}}
-
-/* Mist off the loch, two banks at two speeds. Each bank is twice the
-   width of the window with a tile exactly one window wide, so sliding
-   it one tile is a seamless loop. */
-.play-mist{
-  position:fixed; left:0; right:0; bottom:0; height:46vh; z-index:0;
-  overflow:hidden; pointer-events:none;
-  -webkit-mask-image:linear-gradient(180deg, transparent 0%, #000 60%);
-          mask-image:linear-gradient(180deg, transparent 0%, #000 60%);
-}
-.play-mist i{
-  position:absolute; left:-100%; width:200%; bottom:-12%; height:100%;
-  background:
-    radial-gradient(ellipse 20% 42% at 14% 70%, rgba(172,196,222,.15), rgba(172,196,222,0) 70%),
-    radial-gradient(ellipse 24% 36% at 41% 82%, rgba(172,196,222,.11), rgba(172,196,222,0) 70%),
-    radial-gradient(ellipse 18% 44% at 66% 72%, rgba(172,196,222,.14), rgba(172,196,222,0) 70%),
-    radial-gradient(ellipse 22% 38% at 89% 80%, rgba(172,196,222,.11), rgba(172,196,222,0) 70%);
-  background-size:50% 100%; background-repeat:repeat-x;
-  animation:mist 54s linear infinite;
-}
-.play-mist i:nth-child(2){bottom:-26%; opacity:.75; animation-duration:83s; animation-direction:reverse}
-@keyframes mist{from{transform:translate3d(0,0,0)} to{transform:translate3d(50%,0,0)}}
-
-/* Film grain over the backdrop only — it sits under the deck, so not
-   one letter of anything you read is grained. */
-.screen.play:after{
-  content:''; position:fixed; inset:0; z-index:0; pointer-events:none;
-  opacity:.07; mix-blend-mode:overlay;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
-/* Eight more embers, and not all of them the same ember. */
-.play-embers i:nth-child(11){left:4%;  animation-delay:-9.6s;  animation-duration:19s}
-.play-embers i:nth-child(12){left:14%; animation-delay:-5.2s;  animation-duration:11s}
-.play-embers i:nth-child(13){left:35%; animation-delay:-11.4s; animation-duration:20s}
-.play-embers i:nth-child(14){left:47%; animation-delay:-2.1s;  animation-duration:15s}
-.play-embers i:nth-child(15){left:58%; animation-delay:-14.6s; animation-duration:18s}
-.play-embers i:nth-child(16){left:77%; animation-delay:-8.8s;  animation-duration:13s}
-.play-embers i:nth-child(17){left:87%; animation-delay:-0.9s;  animation-duration:21s}
-.play-embers i:nth-child(18){left:24%; animation-delay:-16.3s; animation-duration:17s}
-.play-embers i:nth-child(even){animation-name:ember2}
-.play-embers i:nth-child(3n){width:2px; height:2px}
-.play-embers i:nth-child(4n){background:#ff8a5c; box-shadow:0 0 10px 3px rgba(255,110,60,.5)}
-.play-embers i:nth-child(5n){width:4px; height:4px; filter:blur(.6px)}
-@keyframes ember2{
-  0%  {transform:translate(0,0) scale(.7);       opacity:0}
-  14% {opacity:.8}
-  45% {transform:translate(-22px,-42vh) scale(1)}
-  72% {opacity:.45}
-  100%{transform:translate(8px,-96vh) scale(.8);  opacity:0}
-}
-
-/* -------- the front door: arrival --------
-   The seal, then the name, then the line under it, then the deck. */
-.screen.play.active .pm-seal{animation:sealIn 1s cubic-bezier(.2,.7,.2,1) both}
-.screen.play.active .brand-kicker{animation:fadeUp .8s .15s ease both}
-.screen.play.active .brand-title small{animation:theIn 1.2s .2s cubic-bezier(.2,.7,.2,1) both}
-.screen.play.active .brand-title span{
-  animation:nameIn 1.2s .3s cubic-bezier(.16,.8,.24,1) both,
-            titleSheen 8s ease-in-out 1.8s infinite;
-}
-.screen.play.active .pm-rule i{animation-delay:.7s}
-.screen.play.active .play-blurb{animation:fadeUp .8s .65s ease both}
-.screen.play.active .pcard:nth-child(1){animation-delay:.80s}
-.screen.play.active .pcard:nth-child(2){animation-delay:.90s}
-.screen.play.active .pcard:nth-child(3){animation-delay:1.0s}
-.screen.play.active .play-foot{animation:fadeUp .7s 1.15s ease backwards}
-@keyframes sealIn{from{opacity:0; transform:scale(.6) rotate(-30deg)} to{opacity:1; transform:none}}
 @keyframes fadeUp{from{opacity:0; transform:translateY(10px)} to{opacity:1; transform:none}}
-@keyframes theIn{from{opacity:0; letter-spacing:1.5em} to{opacity:1; letter-spacing:.7em}}
-@keyframes nameIn{
-  from{opacity:0; transform:translateY(22px) scale(1.05);
-       filter:blur(12px) drop-shadow(0 5px 0 rgba(4,12,22,0)) drop-shadow(0 0 34px rgba(216,30,64,0))}
-  to  {opacity:1; transform:none;
-       filter:blur(0) drop-shadow(0 5px 0 rgba(4,12,22,.55)) drop-shadow(0 0 34px rgba(216,30,64,.5))}
-}
-
-/* -------- the front door: the deck --------
-   Glass rather than card stock, so the estate is still there behind
-   it; the hero card's edge is a slow ring of gold and crimson. */
-.pcard{
-  background:linear-gradient(115deg, rgba(23,38,58,.78), rgba(10,19,31,.86));
-  -webkit-backdrop-filter:blur(10px) saturate(1.25); backdrop-filter:blur(10px) saturate(1.25);
-}
-@property --spin{syntax:'<angle>'; inherits:false; initial-value:0deg}
-.pcard.hero{
-  border:1px solid transparent;
-  background:
-    radial-gradient(ellipse 70% 200% at 0% 50%, rgba(216,30,64,.26), rgba(0,0,0,0) 70%) padding-box,
-    linear-gradient(115deg, rgba(36,24,34,.93), rgba(12,17,28,.93)) padding-box,
-    conic-gradient(from var(--spin, 0deg),
-      rgba(242,193,78,.22) 0%, rgba(242,193,78,.95) 10%, rgba(216,30,64,.9) 20%,
-      rgba(242,193,78,.22) 32%, rgba(242,193,78,.22) 58%, rgba(255,140,164,.85) 72%,
-      rgba(242,193,78,.22) 86%) border-box;
-  animation:heroSpin 8s linear infinite;
-}
-.screen.play.active .pcard.hero{
-  animation:cardIn .5s cubic-bezier(.2,.75,.25,1) backwards, heroSpin 8s linear infinite;
-  animation-delay:.8s, 0s;
-}
-@keyframes heroSpin{to{--spin:360deg}}
-.pcard.hero:hover, .pcard.hero.nav-on{
-  border-color:transparent;
-  box-shadow:0 18px 50px rgba(90,6,30,.55), 0 0 34px rgba(216,30,64,.22);
-}
-
-/* -------- the front door: the foot -------- */
-.play-foot{
-  width:auto; max-width:100%; padding:8px 12px; border-radius:18px;
-  background:rgba(8,15,25,.58); border:1px solid rgba(255,255,255,.08);
-  -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px);
-}
-
 /* -------- the party -------- */
 .screen.lobby{
   background:
@@ -3628,16 +3477,8 @@ button.cg-thing.got{box-shadow:0 0 0 3px #ff4d5e, 0 0 12px rgba(255,77,94,.6); b
   50%    {box-shadow:0 8px 36px rgba(242,193,78,.6), 0 0 0 4px rgba(242,193,78,.12)}
 }
 
-@media (max-height:560px) and (orientation:landscape){
-  .play-mist{display:none}
-}
-
 @media (prefers-reduced-motion:reduce){
-  .brand-title span, .play-mark:before, .play-mist i, .pcard.hero,
-  .screen.play.active .pcard.hero, #lobby-start:not(:disabled){animation:none}
-  .screen.play.active .pm-seal, .screen.play.active .brand-kicker,
-  .screen.play.active .brand-title small, .screen.play.active .brand-title span,
-  .screen.play.active .play-blurb, .screen.play.active .play-foot,
+  .brand-title span, #lobby-start:not(:disabled){animation:none}
   .screen.lobby.active .lobby-inner > *{animation:none}
   .lobby-panel:hover, .lobby-panel:focus-within{transform:none}
 }
@@ -3773,8 +3614,7 @@ body:not(.touch) [data-kbd]::after{
   background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.26); border-bottom-width:2px;
   color:var(--paper); opacity:.85; pointer-events:none;
 }
-body:not(.touch) #mic-btn[data-kbd]::after, body:not(.touch) #music-btn[data-kbd]::after,
-body:not(.touch) #mute-btn[data-kbd]::after{
+body:not(.touch) #mic-btn[data-kbd]::after, body:not(.touch) #music-btn[data-kbd]::after{
   position:absolute; right:-5px; bottom:-5px; margin:0;
   font-size:9px; padding:2px 4px 1px; background:rgba(8,18,30,.92);
 }

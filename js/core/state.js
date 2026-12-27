@@ -26,7 +26,7 @@ const GameState = (() => {
       prizePot: 0,
       round: 1,
       phase: 'lobby',            // lobby | tasks | night | roundtable | endgame
-      settings: { muted: false, quality: 'medium' },
+      settings: { quality: 'medium' },
       log: [],                   // narrative events, for a future recap screen
     };
   }
@@ -45,7 +45,7 @@ const GameState = (() => {
     // the missions are gone, and so is everything they kept here
     let stale = false;
     for (const k of ['missions']) if (Object.hasOwn(data, k)) { delete data[k]; stale = true; }
-    for (const k of ['setups', 'setup', 'camera']) if (data.settings && Object.hasOwn(data.settings, k)) { delete data.settings[k]; stale = true; }
+    for (const k of ['setups', 'setup', 'camera', 'muted']) if (data.settings && Object.hasOwn(data.settings, k)) { delete data.settings[k]; stale = true; }
     if (stale) save();
     try { localStorage.removeItem('traitors.ghosts.v1'); } catch (e) {}
     return data;

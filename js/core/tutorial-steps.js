@@ -59,9 +59,9 @@ const TutorialSteps = (() => {
       { target: '#play-castle',
         title: 'Explore the castle',
         text: 'Walk the house on your own before a game: the hall, the great hall, the round table and the turret.' },
-      { target: '.play-foot',
+      { target: '#play-settings',
         title: 'Settings',
-        text: 'Your banked prize money, sound, reduced motion and scenery detail. '
+        text: 'Adjust motion, films between rooms and scenery detail here. '
             + 'Use <b>Low</b> scenery if the game feels slow.',
         skipLabel: 'End tour' },
     ],

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
 <title>The Traitors</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a1119'/%3E%3Cpath d='M5 21h22l-3 5H8z' fill='%23d81e40'/%3E%3Cpath d='M11 20V9l11 11z' fill='%23f2c14e'/%3E%3C/svg%3E">
+<link rel="preload" as="image" href="assets/title.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@700&family=Cinzel:wght@700;800&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
@@ -15,7 +16,7 @@
 
 <canvas id="gl"></canvas>
 
-<!-- The rendered estate is the shared backdrop for the front door. -->
+<!-- The rendered estate is the shared backdrop for the lobby. -->
 <div id="menu-bg" aria-hidden="true"></div>
 
 <!-- world-anchored effects -->
@@ -52,96 +53,74 @@
 
 </div>
 
-<!-- ============ PLAY ============
-     The front door. It used to be a headline and three stacked
-     buttons, which told you what the game was called and nothing at
-     all about what was behind any of them.
-
-     It is a call sheet now. Three numbered cards, each one saying what
-     it is, who it needs and how long it takes, in the order you are
-     most likely to want them — and the one that is the whole game is
-     the one that looks like it. -->
+<!-- ============ PLAY ============ -->
 <section class="screen play" data-screen="play">
-
-  <!-- Embers off the fire the whole game ends at. Pure decoration,
-       pure CSS, and inert: nothing here is in the way of a click. -->
   <div class="play-embers" aria-hidden="true">
     <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
     <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
   </div>
-  <!-- The loch's mist rolling in under the deck. Same rules as the
-       embers: decoration, and inert. -->
-  <div class="play-mist" aria-hidden="true"><i></i><i></i></div>
+  <div class="play-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+  <div class="play-bank">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <ellipse cx="12" cy="10" rx="10" ry="4"/>
+      <path d="M2 10v12c0 4 10 5 14 3M2 14c0 3 8 5 13 4M2 18c0 3 8 5 12 4M22 10v3"/>
+      <circle cx="23" cy="21" r="7"/><path d="m23 17 2.5 4-2.5 4-2.5-4Z"/>
+    </svg>
+    Banked <b id="play-pot">£0</b>
+  </div>
 
   <div class="play-inner">
-
-    <header class="play-mark">
-      <div class="pm-seal" aria-hidden="true">
-        <svg viewBox="0 0 64 64">
-          <circle class="ps-ring" cx="32" cy="32" r="29"/>
-          <circle class="ps-ring thin" cx="32" cy="32" r="24.5"/>
-          <path class="ps-keep" d="M21 45V29h2.6v-3.6h2.6V29h3.5v-5.4h4.6V29h3.5v-3.6h2.6V29H43v16z"/>
-          <path class="ps-blade" d="M32 11.5l3.4 9.4h-6.8z"/>
-          <rect class="ps-bar" x="19" y="47.2" width="26" height="2.6" rx="1.3"/>
+    <h1><img src="assets/wordmark.svg" alt="The Traitors" width="648" height="202"></h1>
+    <nav class="play-deck" aria-label="Main menu">
+      <button id="play-go" data-nav>
+        <span>Play the Game</span>
+        <small>5–8 players <i></i> AI fills empty seats</small>
+      </button>
+      <button id="play-dressing" data-nav>
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M4 10 12 5Q16 9 20 5L28 10 31 18 25 20 23 16 24 28H8L9 16 7 20 1 18ZM12 5 16 17 20 5M10 7 9 12 12 13 11 15 16 20 21 15 20 13 23 12 22 7M16 17V28"/>
         </svg>
-      </div>
-
-      <div class="brand-kicker">Ardross Castle · The Highlands</div>
-      <h1 class="brand-title"><small>THE</small><span>TRAITORS</span></h1>
-      <div class="pm-rule"><i></i></div>
-
-      <p class="play-blurb">
-        Five to eight of you, one castle, and a poison passed in plain sight.
-        <b>Somebody here is a Traitor.</b>
-      </p>
-    </header>
-
-    <nav class="play-deck">
-      <button class="pcard hero" id="play-go" data-nav>
-        <span class="pc-n">01</span>
-        <span class="pc-text">
-          <span class="pc-main">Play the Game</span>
-          <span class="pc-sub">Work the castle. Watch who stands too close. Banish the poisoner.</span>
-        </span>
-        <span class="pc-meta"><b>5–8</b> players<i>AI fills seats</i></span>
-        <span class="pc-go" aria-hidden="true">→</span>
+        Dressing Room <span id="play-you"></span>
       </button>
-
-      <button class="pcard" id="play-dressing" data-nav>
-        <span class="pc-n">02</span>
-        <span class="pc-text">
-          <span class="pc-main">Dressing Room</span>
-          <span class="pc-sub">How you turn up</span>
-        </span>
-        <span class="pc-meta"><b id="play-you">You</b><i>saved here</i></span>
-        <span class="pc-go" aria-hidden="true">→</span>
+      <button id="play-castle" data-nav>
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M2 28H30M4 28V15L2 13V9H5V11H8V9H11V13L9 15V28M23 28V15L21 13V9H24V11H27V9H30V13L28 15V28M11 12H21M12 12V7L16 2 20 7V12M12 7H20M9 18H23M13 28V24Q13 18 19 22V28M6.5 18V21M25.5 18V21"/>
+        </svg>
+        Explore the Castle
       </button>
-
-      <button class="pcard" id="play-castle" data-nav>
-        <span class="pc-n">03</span>
-        <span class="pc-text">
-          <span class="pc-main">Explore the Castle</span>
-          <span class="pc-sub">The round table, the turret, the great hall</span>
-        </span>
-        <span class="pc-meta"><b>Solo</b><i>look around</i></span>
-        <span class="pc-go" aria-hidden="true">→</span>
+      <button id="play-howto" data-nav title="Replay the tutorials">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M16 10Q10 5 2 7V25Q10 23 16 28Q22 23 30 25V7Q22 5 16 10V28M6 12Q9 11 12 13M6 16Q9 15 12 17M20 13Q23 11 26 12M20 17Q23 15 26 16"/>
+        </svg>
+        How to Play
       </button>
     </nav>
-
-    <footer class="play-foot">
-      <div class="pot mini">
-        <span class="pot-label">Banked</span>
-        <span class="pot-value" id="play-pot">£0</span>
-      </div>
-      <button class="chip" id="play-mute" data-nav>Sound</button>
-      <button class="chip" id="play-music" data-kbd="M" data-nav title="Music under the voices (M)">Music normal</button>
-      <button class="chip" id="play-howto" data-nav title="Replay every tutorial from the start">How to play</button>
-      <label class="chip estate-setting"><input id="estate-motion" type="checkbox"> Reduced motion</label>
-      <label class="chip estate-setting"><input id="estate-films" type="checkbox" checked> Film scenes between rooms</label>
-      <label class="chip estate-setting">Scenery <select id="estate-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
-    </footer>
-
   </div>
+
+  <footer class="play-foot">
+    <button id="play-music" data-kbd="M" data-nav title="Change music volume (M)">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 18V6L21 3V15M9 10L21 7"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="15" rx="3" ry="2.5"/>
+      </svg>
+      <span>Music normal</span>
+    </button>
+    <button id="play-settings" data-nav aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M10 2H14L15 5 17 6 20 5 22 9 20 11V13L22 15 20 19 17 18 15 19 14 22H10L9 19 7 18 4 19 2 15 4 13V11L2 9 4 5 7 6 9 5Z"/><circle cx="12" cy="12" r="3.5"/>
+      </svg>
+      Settings
+    </button>
+  </footer>
+  <dialog id="play-options" aria-labelledby="play-options-heading">
+    <form method="dialog">
+      <h2 id="play-options-heading">Settings</h2>
+      <label>Reduced motion <input id="estate-motion" type="checkbox"></label>
+      <label>Film scenes between rooms <input id="estate-films" type="checkbox" checked></label>
+      <label>Scenery <select id="estate-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+      <button>Done</button>
+    </form>
+  </dialog>
 </section>
 
 <!-- ============ LOBBY ============ -->
@@ -338,15 +317,6 @@
   </div>
 </section>
 
-<button id="mute-btn" data-kbd="M" title="Mute (M)" aria-label="Mute" hidden>
-  <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-    <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/>
-    <path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"
-          fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-    <path class="slash" d="M4 20L20 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-  </svg>
-</button>
-
 <!-- The walking stick for a thumb, in every room of the castle. -->
 <div id="touch-shoot">
   <div class="move-zone"><div class="move-ring"></div><div class="move-knob"></div></div>
@@ -398,9 +368,7 @@
 <!-- Whoever you can hear right now, so a voice always has a name. -->
 <div id="talk-chip" aria-live="off"></div>
 
-<!-- Your own microphone, which is a different thing from game sound and
-     therefore a different button. Present whenever there is somebody to
-     talk to; V on a keyboard, Y/triangle on a pad. -->
+<!-- Voice chat has its own microphone control (V). -->
 <div id="mic-feedback" role="status" hidden></div>
 <button id="mic-btn" data-kbd="V" title="Mute microphone (V)" aria-label="Mute microphone" hidden>
   <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">

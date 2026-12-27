@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 648 202">
+  <title>The Traitors</title>
+  <defs>
+    <linearGradient id="gold" x2="0" y2="1">
+      <stop stop-color="#fff8d5"/>
+      <stop offset=".24" stop-color="#f7db9a"/>
+      <stop offset=".52" stop-color="#c18a40"/>
+      <stop offset=".56" stop-color="#ffeca7"/>
+      <stop offset=".83" stop-color="#d5a454"/>
+      <stop offset="1" stop-color="#93602c"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#9e642d"/><stop offset=".3" stop-color="#ffe4a5"/>
+      <stop offset=".55" stop-color="#fff5c7"/><stop offset="1" stop-color="#b98640"/>
+    </linearGradient>
+    <filter id="grain">
+      <feTurbulence type="fractalNoise" baseFrequency=".64" numOctaves="3" result="noise"/>
+      <feComposite in="noise" in2="SourceGraphic" operator="in" result="texture"/>
+      <feBlend in="SourceGraphic" in2="texture" mode="multiply"/>
+    </filter>
+    <path id="T" d="M0 21 2 0Q6 2 15 2H69Q78 2 82 0L84 21H82Q79 8 67 8H51V85Q51 98 64 99V101H20V99Q33 98 33 85V8H17Q5 8 2 21Z"/>
+    <path id="R" fill-rule="evenodd" d="M0 2H39C78 2 87 38 53 54L73 87Q80 97 85 99C70 101 63 102 52 86L34 58H29V86Q29 98 41 99V101H0V99Q11 98 11 86V17Q11 5 0 4ZM29 8V52H35C61 52 61 7 37 7Z"/>
+    <g id="name">
+      <use xlink:href="#T" x="3"/>
+      <use xlink:href="#R" x="91"/>
+      <path fill-rule="evenodd" d="M180 101V99Q181 98 184 84L219 0H221L258 87Q263 98 272 99V101H231V99Q242 97 237 86L231 71H197L191 87Q187 98 199 99V101ZM199 65H229L214 28Z"/>
+      <use xlink:href="#T" x="306"/>
+      <path fill-rule="evenodd" d="M442 0C511 0 510 103 441 103C373 103 372 0 442 0ZM440 6C399 6 403 97 443 97C484 97 480 6 440 6Z"/>
+      <use xlink:href="#R" x="496"/>
+      <path d="M642 25H640C635 -4 594 3 601 24C606 40 649 46 645 77C642 103 608 110 585 96L586 72H588C592 108 638 99 629 76C622 58 578 52 587 20Q594 -5 642 3Z"/>
+    </g>
+    <path id="line" d="M57 18 236 17 247 14 258 18 247 22 236 19ZM262 18 267 13 272 18 267 23Z"/>
+  </defs>
+  <g fill="#f8da97">
+    <use xlink:href="#line"/><use xlink:href="#line" transform="translate(648) scale(-1 1)"/>
+    <use xlink:href="#T" transform="translate(281 6) scale(.27)"/>
+    <path d="M312 6H322L320 8V18H328V8L326 6H336L334 8V31L336 33H326L328 31V20H320V31L322 33H312L314 31V8ZM346 6H364V11L361 8H354V18H360L362 16V22L360 20H354V31H362L366 27L365 33H346L348 31V8Z"/>
+  </g>
+  <use xlink:href="#name" y="64" fill="#54310e" stroke="#563918" stroke-width="1.5"/>
+  <use xlink:href="#name" y="61" fill="url(#gold)" stroke="url(#edge)" stroke-width="1.2" stroke-linejoin="round"/>
+  <use xlink:href="#name" y="61" fill="url(#gold)" opacity=".42" filter="url(#grain)"/>
+  <!-- The blade forms the I. -->
+  <g transform="translate(284)" stroke="#ffe5aa" stroke-width=".85" fill="url(#gold)">
+    <path d="M-9 85H9V148L0 199 -9 148Z" fill="url(#edge)"/>
+    <path d="M0 88 6 94 4 148 0 194Z" stroke="none" fill="#945523"/>
+    <path d="M-5 52H5L4 79H-4ZM0 37 8 47 0 57 -8 47Z"/>
+    <path d="M-19 74Q-14 81 0 78Q14 81 19 74L17 86 9 85 0 95 -9 85 -17 86Z"/>
+    <path d="M0 75 7 82 0 90 -7 82ZM0 41 4 47 0 52 -4 47Z" fill="#a2161c"/>
+  </g>
+</svg>

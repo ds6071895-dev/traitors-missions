@@ -1,6 +1,6 @@
 /* ------------------------------------------------------------------
    main.js — boot, the front screens, and the attract-mode estate that
-   sits behind the menus.
+   sits behind the lobby.
 
    PLAY opens the lobby; the lobby hands over to `Show`, which runs a
    whole game and owns the screen until it is finished. The dressing
@@ -104,12 +104,8 @@ const Game = (() => {
     }, OVERTURE_LIFT);
   }
 
-  /* The one rule, and every screen change and every mute goes through
-     it. Muting stops the band rather than turning it down: a sequencer
-     booking forty notes a bar into a master gain at zero is the most
-     expensive silence in the game. */
   function syncOverture(id = Screens.current) {
-    if (MENU_SCREENS.has(id) && !AudioBus.muted) startOverture();
+    if (MENU_SCREENS.has(id)) startOverture();
     else stopOverture();
   }
 
@@ -117,10 +113,8 @@ const Game = (() => {
 
   function renderPlay() {
     document.getElementById('play-pot').textContent = U.money(GameState.prizePot);
-    const you = document.getElementById('play-you');
-    if (you) you.textContent = Look.getName() || 'You';
+    document.getElementById('play-you').textContent = Look.getName();
 
-    syncMuteChip();
     voicesDrawn = 0;
     renderVoices();
   }
@@ -132,24 +126,18 @@ const Game = (() => {
     AudioBus.setVolume('music', MUSIC_LEVELS[m]);
     const b = document.getElementById('music-btn');
     if (b) {
-      // with the whole sound off the band is silent whatever its level says
-      b.dataset.level = AudioBus.muted ? 'off' : m;
-      b.title = AudioBus.muted ? 'Sound is off — press to turn it on (M)' : 'Music: ' + m + ' (M)';
+      b.dataset.level = m;
+      b.title = 'Music: ' + m + ' (M)';
       b.setAttribute('aria-label', b.title);
     }
     const chip = document.getElementById('play-music');
     if (chip) {
-      chip.textContent = 'Music ' + m;
-      chip.classList.toggle('on', m !== 'off');
+      chip.querySelector('span').textContent = 'Music ' + m;
+      chip.dataset.level = m;
     }
     return m;
   }
   function cycleMusic() {
-    /* Sound off (the front door's Sound chip, saved) silences the band
-       and Claudia but not the people — and in a game nothing showed it:
-       the music button still said "normal" and M cycled levels nobody
-       could hear. So with the sound off, M brings the sound back first. */
-    if (AudioBus.muted) { soundOn(); return; }
     const now = MUSIC_ORDER.indexOf(GameState.settings.music);
     GameState.settings.music = setMusic(MUSIC_ORDER[(Math.max(0, now) + 1) % MUSIC_ORDER.length]);
     GameState.save();
@@ -161,7 +149,7 @@ const Game = (() => {
      off, because the setting is saved. That was the band that "just
      randomly stopped" on a desktop. Every change now says so. */
   let toastEl = null, toastT = 0;
-  function musicToast(m, lead) {
+  function musicToast(m) {
     if (typeof document === 'undefined' || !document.body) return;
     if (!toastEl) {
       toastEl = document.createElement('div');
@@ -173,30 +161,11 @@ const Game = (() => {
         + 'border:1px solid rgba(214,170,90,.45);transition:opacity .35s;opacity:0';
       document.body.appendChild(toastEl);
     }
-    toastEl.textContent = (lead || '') + (m === 'muted' ? 'Sound is off — Claudia and the music are silent. Press M to turn it on'
-      : m === 'off' ? 'Music off — press M to bring it back'
-      : m === 'quiet' ? 'Music quiet (M)' : 'Music on (M)');
+    toastEl.textContent = m === 'off' ? 'Music off — press M to bring it back'
+      : m === 'quiet' ? 'Music quiet (M)' : 'Music on (M)';
     toastEl.style.opacity = '1';
     clearTimeout(toastT);
-    toastT = setTimeout(() => { if (toastEl) toastEl.style.opacity = '0'; }, m === 'muted' ? 6000 : m === 'off' ? 4200 : 2200);
-  }
-
-  function soundOn() {
-    AudioBus.setMuted(false);
-    GameState.settings.muted = false; GameState.save();
-    Voice.setMuted(false);
-    const mb = document.getElementById('mute-btn');
-    if (mb) mb.classList.remove('muted');
-    syncMuteChip(); setMusic(GameState.settings.music); syncOverture();
-    AudioBus.play('ui-click');
-    musicToast(GameState.settings.music, 'Sound on · ');
-  }
-  function syncMuteChip() {
-    const b = document.getElementById('play-mute');
-    if (b) {
-      b.textContent = AudioBus.muted ? 'Sound off' : 'Sound on';
-      b.classList.toggle('on', !AudioBus.muted);
-    }
+    toastT = setTimeout(() => { if (toastEl) toastEl.style.opacity = '0'; }, m === 'off' ? 4200 : 2200);
   }
 
   /* Claudia's voice used to be a dropdown on the front door, and it was
@@ -219,7 +188,6 @@ const Game = (() => {
     Screens.transition(() => {
       if (typeof Show !== 'undefined' && Show.running) Show.end();
       Engine.setPaused(false);
-      showAttract();
       Screens.show('play');
     });
   }
@@ -238,7 +206,6 @@ const Game = (() => {
     AudioBus.play('ui-click');
     Screens.transition(() => {
       if (typeof Show !== 'undefined' && Show.running) Show.end({ abandon: true });
-      showAttract();
       Screens.show('lobby');
     }, 320);
   }
@@ -254,7 +221,6 @@ const Game = (() => {
       Scenes.play(new ExploreScene({
         onLeave: () => Screens.transition(() => {
           Scenes.stop();
-          showAttract();
           Screens.show('play');
         }, 320),
       }));
@@ -292,7 +258,6 @@ const Game = (() => {
     Lobby.leave();
     Engine.setPaused(false);
     Screens.transition(() => {
-      showAttract();
       Screens.show('lobby');
       Lobby.paint();
       Lobby.say(why, 'bad');
@@ -315,6 +280,8 @@ const Game = (() => {
     Engine.init(document.getElementById('gl'));
     Input.init();
     Voice.init();
+    // Read the music shortcut before UINav clears presses on screens without a 3D view.
+    Engine.addUpdater(() => { if (Input.pressed('mute')) cycleMusic(); });
     UINav.init();
     Tutorial.init();
     Lobby.init();
@@ -360,9 +327,7 @@ const Game = (() => {
       AudioBus.init(); AudioBus.resume();
       // the recorded score's decks have to be played once inside a gesture (iOS)
       if (typeof MusicTracks !== 'undefined') MusicTracks.unlock();
-      AudioBus.setMuted(GameState.settings.muted);
       setMusic(GameState.settings.music);
-      Voice.setMuted(GameState.settings.muted);
       Voice.refresh();
       renderVoices();
       // the first gesture is also the first moment the band may play
@@ -375,7 +340,10 @@ const Game = (() => {
 
     /* screens */
     Screens.onShow(syncOverture);
-    Screens.register('play', { enter: () => renderPlay() });
+    // The title uses painted scenery. Render the 3D estate only in the lobby,
+    // including direct joins and returns from the dressing room.
+    Screens.onShow(id => { if (id === 'lobby') showAttract(); });
+    Screens.register('play', { enter() { Engine.clearView(); renderPlay(); } });
     Screens.register('vote', {});
     Screens.register('verdict', {});
 
@@ -388,18 +356,33 @@ const Game = (() => {
     document.getElementById('play-go').onclick = () => toLobby();
     document.getElementById('play-dressing').onclick = toDressing;
     document.getElementById('play-castle').onclick = toCastle;
-    const motion=document.getElementById('estate-motion'),quality=document.getElementById('estate-quality');
-    if(GameState.settings.reducedMotion===undefined)GameState.settings.reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    motion.checked=!!GameState.settings.reducedMotion;quality.value=GameState.settings.quality||'medium';
-    const films=document.getElementById('estate-films');
-    if(films){films.checked=GameState.settings.films!==false;films.onchange=()=>{GameState.settings.films=films.checked;GameState.save();};}
-    motion.onchange=()=>{GameState.settings.reducedMotion=motion.checked;GameState.save();};
-    quality.onchange=()=>{GameState.settings.quality=quality.value;GameState.save();Engine.resize();disposeAttract();showAttract();};
-    document.getElementById('play-mute').onclick = () => {
-      const m = AudioBus.toggleMute();
-      GameState.settings.muted = m; GameState.save();
-      Voice.setMuted(m);
-      syncMute(m); syncMuteChip(); setMusic(GameState.settings.music); syncOverture();
+    const settings = document.getElementById('play-settings');
+    const panel = document.getElementById('play-options');
+    settings.onclick = () => {
+      AudioBus.play('ui-click');
+      panel.showModal();
+    };
+    panel.onclick = e => { if (e.target === panel) panel.close(); };
+    // Keep keyboard navigation inside the native dialog.
+    panel.onkeydown = e => e.stopPropagation();
+    const motion = document.getElementById('estate-motion');
+    const quality = document.getElementById('estate-quality');
+    const films = document.getElementById('estate-films');
+    const prefs = GameState.settings;
+    motion.checked = prefs.reducedMotion ?? window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    prefs.reducedMotion = motion.checked;
+    films.checked = prefs.films !== false;
+    quality.value = prefs.quality || 'medium';
+    motion.onchange = () => {
+      prefs.reducedMotion = motion.checked;
+      GameState.save();
+    };
+    films.onchange = () => { prefs.films = films.checked; GameState.save(); };
+    quality.onchange = () => {
+      prefs.quality = quality.value;
+      GameState.save();
+      Engine.resize();
+      disposeAttract();
     };
 
     /* ---- the verdict ---- */
@@ -423,30 +406,15 @@ const Game = (() => {
       Tutorial.onScreen('play');
     };
 
-    const muteBtn = document.getElementById('mute-btn');
-    const syncMute = (m) => muteBtn.classList.toggle('muted', m);
-    muteBtn.onclick = () => {
-      const m = AudioBus.toggleMute();
-      GameState.settings.muted = m; GameState.save();
-      // the browser will not let speech through the audio graph, so it
-      // has to be muted by hand or Claudia talks over a muted game
-      Voice.setMuted(m);
-      syncMute(m); syncMuteChip(); setMusic(GameState.settings.music); syncOverture();
-    };
-    syncMute(GameState.settings.muted);
-
     /* The band, on its own: a game is voices first, and how loud the
        music should sit under them depends on the room you play in. M,
        the button by the microphone, or the chip on the front door. */
     document.getElementById('music-btn').onclick = cycleMusic;
     document.getElementById('play-music').onclick = cycleMusic;
-    Engine.addUpdater(() => { if (Input.pressed('mute')) cycleMusic(); });
     setMusic(GameState.settings.music);
     // a saved "off" is the first thing a player who lost the band should hear about
-    if (GameState.settings.muted) setTimeout(() => musicToast('muted'), 1500);
-    else if (GameState.settings.music === 'off') setTimeout(() => musicToast('off'), 1500);
+    setTimeout(() => { if (GameState.settings.music === 'off') musicToast('off'); }, 1500);
 
-    showAttract();
     EstateMaterials.preload();
     if (typeof CastleSurfaces !== 'undefined') CastleSurfaces.warm();
     Screens.show('play');
@@ -460,7 +428,7 @@ const Game = (() => {
     document.getElementById('boot').classList.add('gone');
   }
 
-  return { boot, toPlay, toLobby, enterShow, showAttract, renderPlay };
+  return { boot, toPlay, toLobby, enterShow, renderPlay };
 })();
 
 window.addEventListener('DOMContentLoaded', () => {

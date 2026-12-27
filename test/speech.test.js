@@ -3,6 +3,19 @@
 const H = require('./harness');
 const { atest, test, eq, ok } = H;
 
+test('an old sound mute is retired without changing music or the prize pot', () => {
+  const { GameState, localStorage } = H.load(['js/core/state.js']);
+  const key = 'traitors.save.v1';
+  localStorage.setItem(key, JSON.stringify({
+    version: 1, settings: { muted: true, music: 'off' }, prizePot: 1500,
+  }));
+  GameState.load();
+  eq(GameState.settings, { music: 'off' });
+  const saved = JSON.parse(localStorage.getItem(key));
+  eq(saved.settings, { music: 'off' });
+  eq(saved.prizePot, 1500);
+});
+
 function world() {
   let now = 0, serial = 0;
   const timers = new Map(), utterances = [], elements = new Map();

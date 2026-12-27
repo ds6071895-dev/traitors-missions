@@ -264,18 +264,6 @@ const Dressing = (() => {
     if (Party.connected) Party.setProfile(Look.profile());
   }
 
-  /* The menus behind this are drawn over the attract-mode ocean, and
-     the studio took the view. Hand it back on the way out or the front
-     door comes up on a black screen. */
-  function exit() {
-    commit();
-    /* The menus behind this are drawn over the attract-mode ocean and
-       the studio took the view, so hand it back — unless a night has
-       started underneath us, in which case the show owns the view and
-       putting an ocean in it would be the last thing anybody sees. */
-    if (typeof Show === 'undefined' || !Show.running) Game.showAttract();
-  }
-
   /* The way in from any menu. The fade stays down until the studio
      has drawn its first frame, figure and all, rather than lifting on
      a timer over whatever picture the warm-up is still holding. */
@@ -287,8 +275,8 @@ const Dressing = (() => {
   }
 
   function init() {
-    el('dress-save').onclick = () => { commit(); Screens.show(back); };
-    el('dress-back').onclick = () => { commit(); Screens.show(back); };
+    el('dress-save').onclick = () => Screens.show(back);
+    el('dress-back').onclick = () => Screens.show(back);
     el('dress-random').onclick = () => {
       draft = Look.random();
       dressFigure();
@@ -302,7 +290,7 @@ const Dressing = (() => {
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
 
-    Screens.register('dressing', { enter, exit });
+    Screens.register('dressing', { enter, exit: commit });
   }
 
   function dispose() {
