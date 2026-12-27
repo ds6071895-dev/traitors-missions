@@ -214,6 +214,22 @@ await atest('the day\'s clock is rebased onto a guest\'s own clock', async () =>
   ok(left > 170000 && left <= 181000, 'three minutes left on the guest\'s own clock: ' + left);
 });
 
+await atest('a private invitation keeps the same time left on a guest with a fast clock', async () => {
+  const bus = makeBus();
+  const now = 1.7e12;
+  class Skewed extends Date { static now() { return now + 60000; } }
+  const g = makeClient('gst1', false, bus, { Date: Skewed });
+  g.Session.startParty({ seed: 51, players: seat('gst1'), mode: 'guest' });
+  g.Net.connect(g.Transports.GuestTransport);
+  const send = view => bus.post('host', 'wire', { at: now, ev: { type: 'private', view } }, 'gst1');
+  send({ role: 'faithful', offer: { endsAt: now + 9000 } });
+  eq(g.Session.myPrivate().offer.endsAt - Skewed.now(), 9000);
+  send({ role: 'traitor', night: { endsAt: now + 15000, offer: { endsAt: now + 8000 } } });
+  eq(g.Session.myPrivate().night.endsAt - Skewed.now(), 15000);
+  eq(g.Session.myPrivate().night.offer.endsAt - Skewed.now(), 8000);
+  g.Net.disconnect();
+});
+
 section('transport — the secret');
 
 await atest('each client is told one role, and it is its own', async () => {

@@ -1115,6 +1115,10 @@ const AIDirector = (() => {
   }
 
   function setTurretOrder(day, by, kind, targetId) {
+    if (kind === 'recruit') {
+      const v = Session.privateView(by);
+      if (!v || !v.night || !recruitmentCandidates(v, by).some(p => p.id === targetId)) return null;
+    }
     turretOrder = { day, by, kind, targetId: targetId || null, at: Date.now() };
     return turretOrder;
   }
@@ -2374,7 +2378,7 @@ const AIDirector = (() => {
         const traitors = [me].concat((v.partners || []).map(id => Session.playerById(id)).filter(Boolean));
         target = findByName(a.name, traitors) || me;
       } else if (kind === 'recruit') {
-        const faithful = Session.alive().filter(p => p.id !== botId && (v.partners || []).indexOf(p.id) < 0);
+        const faithful = recruitmentCandidates(v, botId);
         target = findByName(a.name, faithful);
         if (!target || !v.night.canRecruit) return { ok: false, reason: 'You cannot offer that seat.' };
       }
@@ -3715,6 +3719,11 @@ const AIDirector = (() => {
     }
   }
 
+  function recruitmentCandidates(v, botId) {
+    return Session.alive().filter(p => v.night.candidates ? v.night.candidates.includes(p.id)
+      : p.id !== botId && !(v.partners || []).includes(p.id));
+  }
+
   function nightTick(s) {
     noteThoughts(s);
     for (const b of bots) {
@@ -3752,7 +3761,7 @@ const AIDirector = (() => {
         continue;
       }
       if (toApplies && (pendingReply || now - to.at < 4000)) continue;
-      const faithful = Session.alive().filter(p => p.id !== b.id && partnerIds.indexOf(p.id) < 0);
+      const faithful = recruitmentCandidates(v, b.id);
       const cue = (partners.length ? 'You are in the turret with ' + partners.join(' and ') : 'You are alone in your bedroom') + '. '
         + (toApplies ? turretOrderCue(to, b.id).trim() : (
           (v.night.choose ? 'Decide who carries tomorrow’s poison: you (' + me.name + ') or ' + partners.join(' or ') + ' — call turret_choice with kind carrier and the name. ' : '')

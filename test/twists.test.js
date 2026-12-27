@@ -107,6 +107,34 @@ test('never the first day, never two running, never twice, about every other day
   ok(rate > 0.25 && rate < 0.45, 'roughly every other day that may have one (' + rate.toFixed(2) + ')');
 });
 
+test('Every day covers the whole game, including refills with hidden roles', () => {
+  const { Twists: T } = fresh();
+  for (const exclude of [[], ['veiled']]) {
+    const size = T.DECK.length - exclude.length;
+    for (let seed = 1; seed <= 50; seed++) {
+      const used = [];
+      for (let day = 0; day < size * 3; day++) {
+        const opts = { used, yesterday: day > 0, chance: 1, last: day >= 2, exclude };
+        const id = T.pick(seed, day, opts);
+        ok(T.DECK.includes(id) && !exclude.includes(id), 'one eligible twist every day');
+        eq(id, T.pick(seed, day, opts), 'same seed, same game');
+        ok(id !== used[day - 1], 'no immediate repeat');
+        used.push(id);
+        if (used.length % size === 0) eq(new Set(used.slice(-size)).size, size, 'full deal');
+      }
+    }
+  }
+});
+
+test('Every day works even when day one could be the last table', () => {
+  const ctx = fresh();
+  S(ctx).startParty({ seed: 42, players: SEVEN.slice(0, 5), mode: 'host', twistChance: 1 });
+  S(ctx).dispatch({ type: 'advance', authority: true });
+  ok(ctx.Twists.today(S(ctx).state), 'day one has a twist without opting in separately');
+  eq(S(ctx).state.twistsUsed.length, 1);
+  S(ctx).abandon();
+});
+
 test('with "from day 1" on, the first day may have one too', () => {
   const ctx = fresh();
   const T = ctx.Twists;

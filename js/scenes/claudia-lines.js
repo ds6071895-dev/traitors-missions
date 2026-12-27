@@ -141,7 +141,8 @@ const ClaudiaLines = (() => {
       [ "Traitors. Welcome to the turret.", "It is time to decide." ]
     ],
     "conclaveRecruit": [
-      [ "You lost one of your own.", "Offer a Faithful their seat." ]
+      [ "One cloak going spare.", "Whose door shall I knock on?" ],
+      [ "I can deliver one invitation.", "Choose very carefully." ]
     ],
     "conclaveAgree": [
       [ "One of you carries it tomorrow.", "Agree on who." ]
@@ -157,20 +158,31 @@ const ClaudiaLines = (() => {
       [ "I am so sorry.", "You were murdered in the night. Watch in silence." ]
     ],
     "recruitOffer": [
-      [ "The Traitors want you.", "Join them, or sleep." ],
-      [ "The Traitors would like you to join them.", "Yes, or no?" ]
+      [ "Shh, {name}.", "The Traitors want you.", "Shall I tell them yes?" ],
+      [ "Still awake, {name}?", "The Traitors have a cloak in your size." ],
+      [ "{name}, I’ve come to tempt you.", "Will you join the Traitors?" ]
     ],
     "recruitedYou": [
-      [ "Welcome to the Traitors.", "You are one of them now." ],
-      [ "Welcome to the Traitors.", "There is no going back." ]
+      [ "You’re a Traitor.", "Practise that innocent face." ],
+      [ "Welcome to the Traitors.", "Now lie through your teeth." ]
+    ],
+    "recruitDeclined": [
+      [ "Still Faithful.", "Will you tell them at breakfast?" ],
+      [ "You’ve turned them down.", "Sleep with one eye open." ]
+    ],
+    "recruitExpired": [
+      [ "Too late.", "You stay Faithful." ]
     ],
     "recruitAccepted": [
-      [ "{name} said yes.", "There are more of you now." ],
-      [ "{name} has taken the seat.", "Welcome your new Traitor." ]
+      [ "{name} said yes.", "You’ve just made a Traitor." ],
+      [ "{name} is yours.", "Try not to smile at breakfast." ]
     ],
     "recruitRefused": [
-      [ "{name} said no.", "Pray they keep it to themselves." ],
-      [ "{name} refused you.", "The seat stays empty." ]
+      [ "{name} said no.", "Let’s hope they keep quiet." ],
+      [ "{name} turned you down.", "Awkward breakfast tomorrow." ]
+    ],
+    "recruitSilence": [
+      [ "Not a word from {name}.", "The cloak stays here." ]
     ],
     "breakfastOpen": [
       [ "Good morning.", "Not all of you will come down." ],
@@ -1381,7 +1393,7 @@ const ClaudiaLines = (() => {
      says to the room — which matters once she is a live AI voice, since
      then the room is exactly who hears it. */
   const PRIVATE = new Set(['roleTraitor', 'roleFaithful', 'traitorPartner', 'poisonYou', 'poisonPartner',
-    'murderedYou', 'recruitOffer', 'recruitedYou', 'recruitAccepted', 'recruitRefused', 'conclaveOpen', 'conclaveAgree',
+    'murderedYou', 'recruitOffer', 'recruitedYou', 'recruitAccepted', 'recruitRefused', 'recruitDeclined', 'recruitExpired', 'recruitSilence', 'conclaveOpen', 'conclaveAgree',
     'conclaveRecruit', 'conclaveDone', 'nightFaithful', 'wiseYou', 'wiseTraitor', 'clueYou']);
   /* A "You" twin is the second-person version of a public line: the room
      hears the third-person one, and the person it is about reads theirs. */

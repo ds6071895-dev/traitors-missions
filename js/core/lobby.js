@@ -261,8 +261,8 @@ const Lobby = (() => {
   const clock = (t) => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
   // whether a day may change the rules: on unless the host turned it off
   const twistsOn = () => GameState.settings.twists !== false;
-  // whether a twist may land on the first day: off unless the host turned it on
-  const earlyOn = () => GameState.settings.twistsEarly === true;
+  // Every day includes day one. Keep the host's preference for the other stops.
+  const earlyOn = () => oftenStop().v === 1 || GameState.settings.twistsEarly === true;
   // how often a day brings one: a stop on Twists.OFTEN, "Some days" unless the host moved it
   const OFTEN = (typeof Twists !== 'undefined' && Twists.OFTEN) || [{ v: 0.5, label: 'Some days' }];
   const oftenIndex = () => {
@@ -278,7 +278,7 @@ const Lobby = (() => {
     if (box) box.checked = twistsOn();
     if (out) out.textContent = twistsOn() ? 'On' : 'Off';
     const early = el('lobby-early'), eout = el('lobby-early-out');
-    if (early) { early.checked = earlyOn(); early.disabled = !twistsOn(); }
+    if (early) { early.checked = earlyOn(); early.disabled = !twistsOn() || oftenStop().v === 1; }
     if (eout) eout.textContent = twistsOn() && earlyOn() ? 'On' : 'Off';
     const often = el('lobby-often'), oout = el('lobby-often-out');
     if (often) { often.max = String(OFTEN.length - 1); often.value = String(oftenIndex()); often.disabled = !twistsOn(); }
@@ -290,8 +290,8 @@ const Lobby = (() => {
        the deck leaves that one out, and the line under Twists says so. */
     const note = el('lobby-twists-note');
     if (note) note.textContent = !twistsOn() ? 'Every day plays by the same rules'
-      : hiddenOn() ? 'Some days, Claudia changes one rule (not Veiled: roles are hidden already)'
-      : 'Some days, Claudia changes one rule';
+      : (oftenStop().v === 1 ? 'Claudia changes one rule every day, starting on day 1' : 'Some days, Claudia changes one rule')
+        + (hiddenOn() ? ' (Veiled is excluded)' : '');
   }
 
   /* The settings, in three panes: who is dealt, how the night plays,

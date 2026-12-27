@@ -46,11 +46,11 @@ class NightScene extends CastleScene {
     }
     if (this._turret) {
       const players = [me, ...partners].sort((a, b) => a.seat - b.seat);
-      return { seed, hour: 'night', room: 'turret', dress: 'conclave', seated: true, claudia: false,
+      return { seed, hour: 'night', room: 'turret', dress: 'conclave', seated: true, claudia: false, claudiaAtDoor: true,
                players };
     }
     this._bed = 'bed' + (me.seat % 8);
-    return { seed, hour: 'night', room: this._bed, dress: 'bedroom', claudia: false,
+    return { seed, hour: 'night', room: this._bed, dress: 'bedroom', claudia: false, claudiaAtDoor: true,
              players: [me] };
   }
 
@@ -74,7 +74,9 @@ class NightScene extends CastleScene {
     this.music = Music.murder('nightfall', Music.sceneMusic('night', s0.seed, s0.day));
     if (typeof Titles !== 'undefined') Titles.slam('NIGHT FALLS', { kicker: 'Night ' + ((s0.day | 0) + 1), tone: 'blood' });
     this._quietCues = true;
-    this._told = { offer: false, fate: false, recruited: false };
+    // A host may already have sent the letter while this room was loading.
+    this._privateMoved();
+    if (this._visiting) return;
 
     if (this._bed) this._shut();
     /* The day's hardest worker is safe tonight, and the whole house is
@@ -86,9 +88,9 @@ class NightScene extends CastleScene {
                          title: sh.local ? 'YOU' : sh.name.toUpperCase(), tone: 'shield',
                          sub: sh.local ? 'The poison cannot take you tonight.' : 'The poison cannot take them tonight.' });
       await this._say(this._setFor('nightFallsShield', sh), { name: sh.name }, null);
-      Scenes.Cine.card(null);
+      if (!this._visiting) Scenes.Cine.card(null);
     } else await this._say('nightFalls', {}, null);
-    if (!this._alive) return;
+    if (!this._atNight() || this._visiting) return;
 
     if (this._dead) return this._watch();
     if (this._turret) return this._choose();
@@ -100,16 +102,16 @@ class NightScene extends CastleScene {
     const land = this.stage && this.stage.land;
     if (!land || !land.setDoor) return;
     setTimeout(() => {
-      if (!this._alive || !this.stage) return;
+      if (!this._alive || this._visiting || !this.stage) return;
       land.setDoor(this._bed, true, false);
       AudioBus.play('door-shut');
       setTimeout(() => {
-        if (!this._alive || !this.stage) return;
+        if (!this._alive || this._visiting || !this.stage) return;
         land.setDoor(this._bed, true, true);
         AudioBus.play('key-turn');
         if (this.music) this.music.stinger('door-lock', { at: 'now' });
         Voice.show('', 'Your door is locked.');
-        setTimeout(() => { if (this._alive && !Voice.speaking) Voice.clear(); }, 1800);
+        setTimeout(() => { if (this._alive && !this._visiting && !Voice.speaking) Voice.clear(); }, 1800);
       }, 900);
     }, 600);
   }
@@ -121,11 +123,10 @@ class NightScene extends CastleScene {
 
   /* Something only this screen may know has changed. */
   _privateMoved() {
-    if (!this._alive) return;
+    if (!this._atNight() || this._dead || this._visiting) return;
     const v = Session.myPrivate() || {};
+    if (v.offer || v.recruitResult) return this._invitation();
     if (this._traitor && v.night) this._paintChoice(v);
-    if (v.offer && !this._told.offer) { this._told.offer = true; this._offer(v); }
-    if (v.recruited && !this._told.recruited) { this._told.recruited = true; this._recruited(); }
   }
 
   /* ---------------- a Faithful's room ---------------- */
@@ -137,7 +138,7 @@ class NightScene extends CastleScene {
     const choice = this._traitor && (Session.myPrivate() || {}).night;
     if (choice && (choice.choose || choice.canRecruit)) return this._choose();
     await this._say('nightFaithful', {}, null);
-    if (!this._alive) return;
+    if (!this._atNight() || this._visiting) return;
     this._sleepCard();
     await this._waitFor(() => Session.state.phase !== 'night');
   }
@@ -160,39 +161,161 @@ class NightScene extends CastleScene {
     setTimeout(() => Scenes.Cine.card(null), 4000);
   }
 
-  /* A seat, offered to the one person it is offered to. */
-  async _offer(v) {
+  /* A private visit, seen from inside the bedroom or from the turret
+     table. The doors here belong to this stage alone. The castle's
+     shared door actions would announce which room Claudia visited. */
+  _atNight() { return this._alive && Session.state && Session.state.phase === 'night'; }
+
+  async _visit(rushed = false) {
+    this._visiting = true;
     Scenes.Cine.card(null);
-    AudioBus.play('ui-click');
-    if (this.music) this.music.stinger('murder-hit', { at: 'now' });
-    // the answer is wanted while she is still talking: the offer is short
-    const told = this._say('recruitOffer', {}, null);
-    this._openVote({
-      kicker: 'A knock at your door',
-      title: 'Join the Traitors?',
-      note: 'You may say no. Nobody will ever know you were asked.',
-      options: [
-        { label: 'JOIN THEM', sub: 'Become a Traitor', tone: 'end',
-          action: { type: 'recruitAnswer', accept: true } },
-        { label: 'REFUSE', sub: 'Stay Faithful', tone: 'banish',
-          action: { type: 'recruitAnswer', accept: false } },
-      ],
+    if (typeof Titles !== 'undefined') Titles.dismiss();
+    Voice.stop();
+    const stage = this.stage;
+    const room = this._bed || 'turret';
+    const door = stage && stage.land.doorAt(room);
+    if (!door) return;
+    const into = -Math.sign(door.z);
+    const at = (depth, height) => new THREE.Vector3(door.x, stage.summitY + height, door.z + into * depth);
+    // The four-poster ends on the bedroom centre line. Shoot from the aisle.
+    const aisle = this._bed ? 0.65 : 0;
+    stage.land.setDoor(room, true, true);
+    stage.aim(at(2.9, 1.52).setX(aisle), at(0, 1.16), { cut: true, fov: 49, speed: 5 });
+    AudioBus.play('bf-knock');
+    if (!rushed) await this._sleep(0.8);
+    if (!this._atNight()) return;
+    stage.land.setDoor(room, false, false);
+    AudioBus.play('door-open');
+    stage.claudia.visible = true;
+    stage.claudiaEnter(at(-0.35, 0), 1.45);
+    if (!rushed) await this._sleep(0.75);
+    if (!this._atNight()) return;
+    stage.aim(at(2.65, 1.48).setX(aisle), at(0.85, 1.19), {
+      cut: GameState.settings.reducedMotion, speed: 1.1, fov: 40,
     });
-    await this._waitFor(() => { const w = Session.myPrivate() || {}; return !w.offer; },
-                        (v.offer && v.offer.endsAt ? Math.max(1000, v.offer.endsAt - Date.now()) : 20000) + 2000);
-    this._closeVote();
-    await told;
-    if (this._alive && !this._told.recruited && Session.state.phase === 'night') this._sleepCard();
   }
 
-  async _recruited() {
-    this._closeVote();
-    if (this.music) this.music.stinger('recruited', { at: 'now' });
-    Scenes.Cine.card({ kicker: 'You accepted', title: 'YOU ARE A TRAITOR', tone: 'traitor',
-                       sub: 'Look surprised at breakfast.' });
-    await this._say('recruitedYou', {}, null);
-    await this._sleep(2);
-    Scenes.Cine.card(null);
+  async _invitation() {
+    const initial = Session.myPrivate();
+    await this._visit(initial.offer && initial.offer.endsAt - Date.now() < 5000);
+    if (!this._atNight()) return;
+    const me = Session.state.players.find(p => p.local);
+    const { offer } = Session.myPrivate();
+    if (offer) {
+      if (this.music) this.music.stinger('murder-hit', { at: 'now' });
+      this._say('recruitOffer', { name: me.name }, null);
+      this._openVote({
+        kicker: 'For ' + me.name + ' alone',
+        title: 'Will you join the Traitors?',
+        note: 'Silence means no.',
+        options: [
+          { label: 'Take the cloak', sub: 'Become a Traitor', tone: 'banish',
+            action: { type: 'recruitAnswer', accept: true } },
+          { label: 'Burn the letter', sub: 'Stay Faithful', tone: 'end',
+            action: { type: 'recruitAnswer', accept: false } },
+        ],
+      });
+      this._letter('answer', offer.endsAt);
+      await this._waitFor(() => !this._atNight() || !(Session.myPrivate() || {}).offer);
+      if (!this._atNight()) return;
+      this._closeVote();
+      // Let the seal land before the new role is revealed.
+      Voice.stop();
+      AudioBus.play('slate-knock');
+      await this._sleep(0.65);
+    }
+    if (!this._atNight()) return;
+    const v = Session.myPrivate();
+    if (!v.recruitResult) return;
+    const joined = v.recruitResult === 'joined', expired = v.recruitResult === 'expired';
+    const partners = (v.partners || []).map(id => Session.playerById(id)).filter(Boolean);
+    return this._answer(joined, {
+      kicker: joined ? 'You took the cloak' : expired ? 'Time ran out' : 'The letter is ashes',
+      title: joined ? 'YOU ARE A TRAITOR' : 'STILL FAITHFUL',
+      sub: joined ? (partners.length === 1 ? 'Your accomplice is ' : 'Your accomplices are ')
+                    + castleEsc(partners.map(p => p.name).join(' and ')) + '.'
+                  : 'Only the Traitors know you were asked. Who will you tell?',
+    }, joined ? 'recruitedYou' : expired ? 'recruitExpired' : 'recruitDeclined');
+  }
+
+  /* Even a reply which arrived before the panel closed gets its reveal. */
+  async _delivery(offer) {
+    const t = Session.playerById(offer.targetId);
+    const name = t ? t.name : 'They';
+    if (offer.answer === null) {
+      AudioBus.play('slate-knock');
+      Scenes.Cine.card({ kicker: 'Sealed and sent', title: name.toUpperCase(), cls: 'recruit-sent',
+                         sub: 'Claudia has your invitation. Will they take the cloak?' });
+      await this._waitFor(() => {
+        const n = (Session.myPrivate() || {}).night;
+        return !this._atNight() || !n || !n.offer || n.offer.answer !== null;
+      });
+    }
+    if (!this._atNight()) return;
+    this._inConclave = false;
+    await this._visit();
+    if (!this._atNight()) return;
+    const v = Session.myPrivate();
+    const reply = v.night && v.night.offer;
+    if (!reply || reply.answer === null) return;
+    const yes = reply.answer;
+    const carrier = v.poison && Session.playerById(v.poison.carrier);
+    const tomorrow = carrier ? (carrier.local ? ' You carry' : ' ' + castleEsc(carrier.name) + ' carries')
+      + ' the poison tomorrow.' : '';
+    return this._answer(yes, {
+      kicker: 'Claudia returns · ' + name,
+      title: yes ? 'ACCEPTED' : reply.expired ? 'NO ANSWER' : 'REFUSED',
+      sub: castleEsc(name) + (yes ? ' joins the Traitors.' : ' stays Faithful.') + tomorrow,
+    }, yes ? 'recruitAccepted' : reply.expired ? 'recruitSilence' : 'recruitRefused', { name });
+  }
+
+  async _answer(yes, card, line, vars = {}) {
+    if (this.music) {
+      this.music.setTension(0.2, 1);
+      this.music.stinger(yes ? 'recruited' : 'murder-hit', { at: 'now' });
+    }
+    this._say(line, vars, null);
+    await this._sleep(0.85);
+    if (!this._atNight()) return;
+    Scenes.Cine.card({ ...card, cls: 'recruit-result', tone: yes ? 'traitor' : 'faithful' });
+  }
+
+  _letter(kind, endsAt) {
+    const panel = document.getElementById('vote-options').parentElement;
+    panel.dataset.letter = kind;
+    this._letterPanel = panel;
+    this._deadline = endsAt;
+    this._tickLetter();
+  }
+
+  _tickLetter() {
+    const panel = this._letterPanel;
+    const answering = panel.dataset.letter === 'answer';
+    const remaining = Math.max(0, this._deadline - Date.now());
+    const seconds = Math.ceil(remaining / 1000);
+    const duration = answering ? Session.RECRUIT_SECONDS * 1000 : this._deadline - Session.state.night.startedAt;
+    const fraction = Math.min(1, remaining / Math.max(1, duration));
+    panel.style.setProperty('--remaining', fraction);
+    const tally = document.getElementById('vote-tally');
+    if (tally.textContent === seconds + 's') return;
+    tally.textContent = seconds + 's';
+    panel.classList.toggle('urgent', seconds <= 4);
+    if (answering && this.music) this.music.setTension(1 - fraction * 0.7, 0.5);
+    if (seconds > 0 && seconds <= 4) AudioBus.play('slate-knock');
+    if (!seconds) panel.querySelectorAll('button').forEach(b => { b.disabled = true; });
+  }
+
+  _closeVote() {
+    const panel = this._letterPanel;
+    if (panel) {
+      delete panel.dataset.letter;
+      document.getElementById('vote-tally').textContent = '';
+      panel.classList.remove('urgent');
+      panel.style.removeProperty('--remaining');
+      this._letterPanel = null;
+    }
+    super._closeVote();
+    if (this._alive && this._visiting && this.stage) this.stage.setControls(false);
   }
 
   /* ---------------- a Traitor's choice ---------------- */
@@ -248,6 +371,7 @@ class NightScene extends CastleScene {
     this._turretClock();
     this._showTurretBar(init);
     this._paintChoice(init);
+    if (init.night && init.night.canRecruit && !init.night.locked) this._say('conclaveRecruit', {}, null);
     await this._waitFor(() => {
       const w = Session.myPrivate() || {};
       return !w.night || w.night.locked || Session.state.phase !== 'night';
@@ -256,35 +380,18 @@ class NightScene extends CastleScene {
     this._closeVote();
     if (!this._alive || Session.state.phase !== 'night') { this._inConclave = false; this._hideTurretBar(); return; }
     const w = Session.myPrivate() || {};
-    const hasOffer = !!(w.night && w.night.offer && w.night.offer.answer === null);
-    if (hasOffer) {
+    if (w.night && w.night.offer) {
       this._hideTurretBar();
-      const t = Session.playerById(w.night.offer.targetId);
-      Scenes.Cine.card({ kicker: 'The offer is made', title: (t ? t.name : 'They').toUpperCase(),
-                         sub: 'Waiting for their answer…', tone: 'traitor' });
-      await this._waitFor(() => { const x = Session.myPrivate() || {}; return !x.night || !x.night.offer || x.night.offer.answer !== null; });
-      /* Claudia comes up the turret stair with the answer. */
-      const ans = ((Session.myPrivate() || {}).night || {}).offer;
-      if (this._alive && ans && ans.answer !== null && Session.state.phase === 'night') {
-        const yes = ans.answer === true, name = t ? t.name : 'They';
-        if (this.music) this.music.stinger(yes ? 'recruited' : 'murder-hit', { at: 'now' });
-        Scenes.Cine.card({ kicker: this._turret ? 'Claudia, at the turret door' : 'Claudia, on the Traitors’ line', tone: 'traitor',
-                           title: yes ? name.toUpperCase() + ' ACCEPTED' : name.toUpperCase() + ' REFUSED',
-                           sub: yes ? 'A new Traitor joins you.' : 'The seat stays empty.' });
-        await this._say(yes ? 'recruitAccepted' : 'recruitRefused', { name }, null);
-        await this._sleep(1.2);
-      }
+      return this._delivery(w.night.offer);
     }
-    if (!this._alive || Session.state.phase !== 'night') { this._inConclave = false; this._hideTurretBar(); return; }
-    const after = Session.myPrivate() || {};
-    if (after.poison && after.poison.carrier) {
-      const c = Session.playerById(after.poison.carrier);
+    if (w.poison && w.poison.carrier) {
+      const c = Session.playerById(w.poison.carrier);
       Scenes.Cine.card({ kicker: 'Tomorrow', tone: 'traitor',
                          title: c && c.local ? 'YOU CARRY THE POISON' : (c ? c.name.toUpperCase() : 'YOUR PARTNER') + ' CARRIES IT',
-                         sub: this._turret && !hasOffer && Date.now() < pickEndsAt ? 'Stay in the turret until time is up.' : undefined });
+                         sub: this._turret && Date.now() < pickEndsAt ? 'Stay in the turret until time is up.' : undefined });
       await this._sleep(2.0);
     }
-    if (this._turret && !hasOffer && pickEndsAt && Date.now() < pickEndsAt && Session.state.phase === 'night') {
+    if (this._turret && pickEndsAt && Date.now() < pickEndsAt && Session.state.phase === 'night') {
       Scenes.Cine.card(null);
       await this._waitFor(() => {
         const x = Session.myPrivate() || {};
@@ -322,14 +429,14 @@ class NightScene extends CastleScene {
       }
     }
     if (v.night.canRecruit) {
-      const faithful = Session.alive().filter(p => p.id !== me.id && !partners.has(p.id));
+      const faithful = Session.alive().filter(p => v.night.candidates.includes(p.id));
       for (const p of faithful) {
-        options.push({ label: 'OFFER ' + p.name.toUpperCase() + ' A SEAT',
-                       sub: marked('recruit', p.id).join(' · ') || 'They may refuse',
+        options.push({ label: p.name,
+                       sub: marked('recruit', p.id).join(' · ') || (chosen('recruit', p.id) ? 'Your choice' : 'Send invitation'),
                        tone: 'end', action: { type: 'turretPick', kind: 'recruit', targetId: p.id } });
       }
       if (!v.night.choose) {
-        options.push({ label: 'NO OFFER', sub: marked('none', null).join(' · ') || 'Not tonight',
+        options.push({ label: 'No invitation', sub: 'Go it alone',
                        tone: 'name', action: { type: 'turretPick', kind: 'none' } });
       }
     }
@@ -337,18 +444,21 @@ class NightScene extends CastleScene {
     const agree = partners.size > 1 ? 'You must all point at the same thing. '
       : partners.size ? 'You must both point at the same thing. ' : '';
     this._openVote({
-      kicker: this._turret ? 'The turret' : 'Your room, in the dark',
-      title: v.night.choose ? 'Who carries it tomorrow?' : 'Offer somebody a seat?',
-      note: agree + left + 's before the castle decides for you.',
+      kicker: v.night.canRecruit ? 'One empty cloak' : 'The turret',
+      title: v.night.canRecruit ? (v.night.choose ? 'Choose a carrier or recruit' : 'Whose door should Claudia knock on?')
+                                : 'Who carries it tomorrow?',
+      note: agree + (v.night.canRecruit ? 'One invitation. They can refuse.' : left + 's before the castle decides for you.'),
       options,
       keepOpen: true,
     });
     const tally = document.getElementById('vote-tally');
     if (tally) tally.innerHTML = '';
+    if (v.night.canRecruit) this._letter('choose', v.night.endsAt);
   }
 
   update(dt) {
     super.update(dt);
+    if (this._letterPanel) return this._tickLetter();
     this._noteClock = (this._noteClock || 0) - dt;
     if (this._traitor && this._panelOpen && this._noteClock <= 0) {
       this._noteClock = 1;

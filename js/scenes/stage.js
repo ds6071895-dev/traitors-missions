@@ -102,6 +102,9 @@ const Stage = (() => {
        her. Every framing in every scene depends on that. */
     const claudia = Figure.build({ palette: 'claudia', height: 1.74, hair: 'long' });
     const cPos = o.ceremony ? Ceremony.centre() : V(0, 0, -3.4);
+    // For a private visit, her usual entrance ends just inside this door.
+    const entrance = o.claudiaAtDoor && land.doorAt(o.room);
+    if (entrance) cPos.copy(entrance).setLength(entrance.length() - 0.85);
     cPos.y = land.heightAt(cPos.x, cPos.z);
     claudia.position.copy(cPos);
     claudia.rotation.y = 0;

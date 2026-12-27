@@ -391,7 +391,7 @@ test('with two Traitors, the turret chooses tomorrow\'s carrier', () => {
 
 const EIGHT = SEVEN.concat([{ id: 'h', name: 'Hnn', local: false }]);
 
-test('an offered seat can be refused, and refusing costs nothing', () => {
+function recruitmentNight() {
   const ctx = fresh();
   const E = start(ctx, EIGHT, 16);
   // a Traitor banished at the first table: the next night's turret may recruit
@@ -408,12 +408,59 @@ test('an offered seat can be refused, and refusing costs nothing', () => {
   const [t] = traitorsOf(ctx);
   const n = ctx.Session.privateView(t.id).night;
   ok(n.canRecruit, 'one down and Faithfuls to spare, so a seat may be offered');
-  const target = faithfulOf(ctx).find(p => p.id !== ctx.Session._peek().victim);
+  const eligible = faithfulOf(ctx).filter(p => p.id !== ctx.Session._peek().victim);
+  eq(n.candidates, eligible.map(p => p.id), 'only Faithful who can actually accept');
+  return { ctx, S: ctx.Session, t, target: eligible[0], other: eligible[1] };
+}
+
+test('only the invited Faithful can take the cloak and the public night never changes', () => {
+  const { S, t, target, other } = recruitmentNight();
+  const before = JSON.stringify(S.snapshot());
+  const observer = S.privateView(other.id);
+  clock = S.privateView(t.id).night.endsAt - 1;
+  S.dispatch({ type: 'turretPick', playerId: t.id, kind: 'recruit', targetId: target.id });
+  const offer = S.privateView(target.id).offer;
+  eq(offer.endsAt - clock, S.RECRUIT_SECONDS * 1000, 'full window even on a late pick');
+  ok(S.state.night.endsAt >= offer.endsAt + 5000, 'room for the reveal');
+  eq(S.privateView(other.id), observer, 'the knock is private');
+  eq(S.privateView(target.id).partners, [], 'the offer names nobody');
+  S.dispatch({ type: 'recruitAnswer', playerId: other.id, accept: true });
+  eq(S.privateView(target.id).offer, offer, 'a bystander cannot answer');
+  S.dispatch({ type: 'recruitAnswer', playerId: target.id, accept: true });
+  const joined = S.privateView(target.id);
+  eq(joined.recruitResult, 'joined');
+  eq(joined.role, 'traitor');
+  eq(joined.partners, [t.id], 'they learn their accomplice');
+  eq(S.privateView(t.id).night.offer.answer, true);
+  eq(S.privateView(other.id), observer, 'the outcome is private');
+  eq(JSON.stringify(S.snapshot()), before, 'no public changes or clock extension');
+  S.abandon();
+});
+
+test('silence and a reply arriving at zero both leave the target Faithful', () => {
+  for (const late of [false, true]) {
+    const { S, t, target } = recruitmentNight();
+    S.dispatch({ type: 'turretPick', playerId: t.id, kind: 'recruit', targetId: target.id });
+    clock = S.privateView(target.id).offer.endsAt;
+    S.dispatch(late ? { type: 'recruitAnswer', playerId: target.id, accept: true }
+                    : { type: 'nightTick', authority: true });
+    eq(S.privateView(target.id).role, 'faithful');
+    eq(S.privateView(target.id).recruitResult, 'expired');
+    eq(S.privateView(t.id).night.offer.expired, true);
+    eq(S.privateView(target.id).offer, null);
+    S.abandon();
+  }
+});
+
+test('an offered seat can be refused, and refusing costs nothing', () => {
+  const { ctx, t, target } = recruitmentNight();
   ctx.Session.dispatch({ type: 'turretPick', playerId: t.id, kind: 'recruit', targetId: target.id });
   ok(ctx.Session.privateView(target.id).offer, 'the knock at the door');
   ctx.Session.dispatch({ type: 'recruitAnswer', playerId: target.id, accept: false });
   eq(ctx.Session.privateView(target.id).role, 'faithful', 'refused: still Faithful');
   eq(ctx.Session.privateView(target.id).fate, null, 'and not murdered for it');
+  eq(ctx.Session.privateView(target.id).recruitResult, 'refused');
+  eq(ctx.Session.privateView(t.id).night.offer.answer, false);
   ctx.Session.abandon();
 });
 

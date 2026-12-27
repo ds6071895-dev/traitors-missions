@@ -4,9 +4,9 @@
    From the second day on (or the first, if the host allows it —
    `ctx.early`), about every other day, Claudia opens the day
    with a twist: one rule that holds until tomorrow. Each is drawn from
-   the run seed, so a shared seed is a shared game, and each comes up at
-   most once a game, never two days running, and never on the day of the
-   last table (the fire has rules enough).
+   the run seed, so a shared seed is a shared game, and normally each comes up at
+   most once, never two days running or on the day of the last table.
+   Every day includes the first and last days and refills the deck.
 
    All of them are public, and Claudia says them out loud — the room
    plays round them. The one with a secret in it, `clue`, keeps the
@@ -59,11 +59,18 @@ const Twists = (() => {
     // how often, as the host set it: 0.25 rare … 1 every day
     const chance = Number.isFinite(ctx.chance) ? Math.max(0, Math.min(1, ctx.chance)) : CHANCE;
     if (chance <= 0) return null;
-    // every day means every day: only then may one follow another
-    if ((day | 0) < (ctx.early ? 0 : 1) || ctx.last || (ctx.yesterday && chance < 1)) return null;
+    const daily = chance === 1;
+    if (day < 0 || (!daily && ((!ctx.early && day === 0) || ctx.last || ctx.yesterday))) return null;
     if (hash(seed, day, 0x1) >= chance) return null;
-    const used = new Set((ctx.used || []).concat(ctx.exclude || []));
-    const open = DECK.filter(id => !used.has(id));
+    const deck = DECK.filter(id => !(ctx.exclude || []).includes(id));
+    if (!deck.length) return null;
+    const history = ctx.used || [];
+    // Only the current deal is spent. At a refill keep yesterday's card
+    // available for later in the deal, but never draw it straight back.
+    const dealt = daily ? history.length % deck.length : history.length;
+    const used = new Set(history.slice(history.length - dealt));
+    if (daily && !dealt && deck.length > 1) used.add(history[history.length - 1]);
+    const open = deck.filter(id => !used.has(id));
     if (!open.length) return null;
     return open[Math.floor(hash(seed, day, 0x2) * open.length) % open.length];
   }

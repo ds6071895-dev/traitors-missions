@@ -3895,3 +3895,89 @@ body:not(.touch) #mic-btn[data-kbd]::after, body:not(.touch) #music-btn[data-kbd
 #vista .vs-lens{background:radial-gradient(ellipse at 50% 48%, transparent 58%, rgba(4,8,16,.34) 100%)}
 #vista .vs-black{background:#04070c; opacity:0}
 /* ===== end of vista.js ===== */
+
+/* Claudia's private invitation. Keep the doorway above the letter and
+   reserve the bottom of the frame for her subtitles. */
+.screen.vote:has([data-letter]){
+  align-items:flex-end; padding-bottom:calc(max(16vh, 103px) + env(safe-area-inset-bottom));
+  background:linear-gradient(to top,#060307ed,transparent 78%),radial-gradient(ellipse at 50% 32%,transparent 26%,#14050991);
+}
+body:has(.vote.active [data-letter]) .cine-caption,
+#cine:has(.recruit-result.on) .cine-caption{top:auto;bottom:calc(2vh + env(safe-area-inset-bottom));width:min(740px,90vw)}
+body:has(.cine-caption.on):is(:has(.vote.active [data-letter]),:has(.recruit-result.on)) :is(#nb-btn,#tchat-btn,#music-btn){
+  visibility:hidden;
+}
+body:has(.vote.active [data-letter]) .cap-text,#cine:has(.recruit-result.on) .cap-text{
+  font-size:clamp(15px,2vw,19px);line-height:1.25;
+}
+.vote-panel[data-letter]{
+  position:relative; width:min(650px,100%); gap:10px; padding:30px 24px 17px;
+  color:#311907; border:1px solid #e6c890; outline:1px solid #996c39; outline-offset:-7px;
+  background:radial-gradient(ellipse at 50% 30%,#fff6db 5%,#ead6ae 71%,#caa56d);
+  box-shadow:inset 0 0 32px #86542e4f,0 12px 42px #080104c9;
+  overflow-wrap:anywhere;
+}
+[data-letter] .vote-kicker{color:#77392a; font-weight:800; font-size:11px}
+[data-letter] .vote-title{
+  font:700 clamp(21px,3.5vh,29px)/1.14 Georgia,serif; color:#2e1610; text-shadow:none; letter-spacing:0;
+}
+[data-letter] .vote-note{color:#553926; font-size:13px; font-weight:600}
+[data-letter] .vote-tally,.recruit-sent::before{
+  position:absolute; top:0; left:50%; transform:translate(-50%,-56%); z-index:1;
+  display:grid; place-items:center; width:49px; height:49px; border-radius:47% 52% 44% 54%;
+  border:3px solid #811724; outline:1px solid #d05b47; outline-offset:-6px;
+  background:radial-gradient(ellipse at 40% 25%,#b42230,#640917 75%);
+  color:#ffedc5; font:700 18px Georgia,serif; box-shadow:0 3px 6px #22050985,inset 0 2px 3px #ef6652;
+}
+[data-letter]::after{
+  content:''; position:absolute; bottom:0; left:0; height:4px; width:100%;
+  transform:scaleX(var(--remaining)); background:#912031; box-shadow:0 0 9px #96111c88;
+}
+[data-letter].urgent::after{background:#ff2533}
+[data-letter] .vote-options{display:grid; grid-template-columns:repeat(2,minmax(0,1fr))}
+[data-letter].many .vote-options{grid-template-columns:repeat(3,minmax(0,1fr))}
+[data-letter] .btn.vote-btn{
+  max-width:none; min-width:0; border-radius:3px; padding:13px 8px;
+  background:linear-gradient(#321922,#180f17); border:1px solid #9a6f47;
+}
+[data-letter=answer] .btn.v-banish{background:linear-gradient(#90162c,#560e21)}
+[data-letter=answer] .btn.v-end{background:linear-gradient(#164248,#09232b)}
+[data-letter] .btn.vote-btn .vb-label{font:700 clamp(15px,2.3vh,19px) Georgia,serif; color:#ffeac4; letter-spacing:.035em; white-space:normal}
+[data-letter] .btn.vote-btn .vb-sub{color:white; opacity:.86}
+[data-letter] .btn.vote-btn:is(:hover,:focus-visible,.nav-on,.chosen){box-shadow:0 0 0 2px #e6c58a,0 0 0 4px #683521; filter:brightness(1.25)}
+.cine-card.recruit-sent,.cine-card.recruit-result{
+  border-radius:2px; outline:1px solid #d7ad7166; outline-offset:-7px;
+  background:linear-gradient(155deg,#28121bf7,#0a090fe8); overflow-wrap:anywhere;
+}
+.cine-card.recruit-sent{padding-top:38px}
+.recruit-sent::before{content:'T'; font-size:22px}
+.cine-card.recruit-result{top:64%; padding:20px 18px; width:min(620px,92vw)}
+.recruit-result .cc-kicker,.recruit-sent .cc-kicker{color:#f2ce91}
+.recruit-result .cc-title{font:800 clamp(24px,5.5vw,40px)/1.08 Cinzel,Georgia,serif}
+.recruit-result .cc-sub{font-size:16px; color:#fff1db; line-height:1.3}
+@media (prefers-reduced-motion:no-preference){
+  body:not(:has(#estate-motion:checked)) [data-letter=answer]{animation:letter-open .48s ease-out}
+  body:not(:has(#estate-motion:checked)) .urgent[data-letter] .vote-tally{animation:seal-beat .6s ease-in-out infinite alternate}
+  body:not(:has(#estate-motion:checked)) .recruit-result.on .cc-title{animation:ink-strike .5s ease-out}
+}
+@keyframes letter-open{from{opacity:0;transform:perspective(700px) rotateX(-38deg) translateY(35px)}}
+@keyframes seal-beat{to{box-shadow:0 0 18px #fb1d3c, inset 0 0 10px #ff4621}}
+@keyframes ink-strike{from{opacity:0;transform:scale(1.15);letter-spacing:.1em}}
+@media (max-width:600px), (max-height:520px){
+  .vote-panel[data-letter]{padding:23px 14px 13px;gap:7px}
+  [data-letter] .vote-tally{width:39px;height:39px;font-size:15px}
+  [data-letter] .vote-title{font-size:20px}
+  [data-letter] .btn.vote-btn{padding:9px 5px}
+  [data-letter] .vote-options,[data-letter].many .vote-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+  [data-letter] .vote-note{font-size:12px}
+  body:has(.vote.active [data-letter]) .cine-caption,#cine:has(.recruit-result.on) .cine-caption{width:76vw}
+}
+@media (max-height:520px){
+  .screen.vote:has([data-letter]){padding-bottom:calc(max(19vh, 72px) + env(safe-area-inset-bottom))}
+  [data-letter=choose].many .vote-options{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .vote-panel[data-letter]{gap:5px; padding-top:18px}
+  [data-letter] .vote-kicker{display:none}
+  .vote-panel[data-letter] .btn.vote-btn{min-height:42px; padding:5px 3px; gap:2px}
+  .cine-card.recruit-result{padding:12px;top:60%}
+  .recruit-result .cc-kicker,.recruit-result .cc-sub{font-size:12px;margin:4px 0}
+}

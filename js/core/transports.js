@@ -88,7 +88,7 @@ const Transports = (() => {
       if (typeof Party === 'undefined' || !Party.post) continue;
       /* The role travels inside the view, and at the top as well so an
          older guest still learns what it is. */
-      Party.post('wire', { ev: { type: 'private', view, role: view.role } }, p.id);
+      Party.post('wire', { at: Date.now(), ev: { type: 'private', view, role: view.role } }, p.id);
     }
   }
 
@@ -326,7 +326,9 @@ const Transports = (() => {
             c.endsAt += shift;
           }
           if (msg.at && msg.state.night && msg.state.night.endsAt) {
-            msg.state.night.endsAt += Date.now() - msg.at - lag;
+            const shift = Date.now() - msg.at - lag;
+            msg.state.night.startedAt += shift;
+            msg.state.night.endsAt += shift;
           }
           if (msg.at && msg.state.wise && msg.state.wise.endsAt) {
             msg.state.wise.endsAt += Date.now() - msg.at - lag;
@@ -335,6 +337,14 @@ const Transports = (() => {
         }
         for (const ev of msg.evs || [msg.ev]) {
           if (!ev) continue;
+          // The invitation and turret timers travel only on the private wire.
+          if (msg.at && ev.type === 'private' && ev.view) {
+            const shift = Date.now() - msg.at - transit();
+            const { night, offer } = ev.view;
+            for (const clock of [night, offer, night && night.offer]) {
+              if (clock && clock.endsAt) clock.endsAt += shift;
+            }
+          }
           seen = this._event(ev, seen);
           if (!this._emit) return;
         }

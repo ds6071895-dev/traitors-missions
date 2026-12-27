@@ -62,6 +62,13 @@ test('a take is one read, unless the caller asks to split it', () => {
   eq(C.line('banishName', { name: 'Isla' }, 7), one[0].text, 'line agrees');
 });
 
+test('the invitation and both sides of every answer stay private', () => {
+  for (const set of ['conclaveRecruit', 'recruitOffer', 'recruitedYou', 'recruitDeclined',
+                     'recruitExpired', 'recruitAccepted', 'recruitRefused', 'recruitSilence']) {
+    ok(C.has(set) && !C.isPublic(set), set);
+  }
+});
+
 test('every set a scene asks for exists', () => {
   const dir = path.join(H.ROOT, 'js', 'scenes');
   const names = new Set();

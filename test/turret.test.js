@@ -26,15 +26,15 @@ function loadNightScene(sessionStub, extras = {}) {
   class CastleScene {
     constructor() { this._alive = true; }
     update() {}
-    _openVote() {}
+    _openVote(spec) { calls.votes.push(spec); }
     _closeVote() {}
-    _say() { return Promise.resolve(); }
+    _say(set) { calls.lines.push(set); return Promise.resolve(); }
     _sleep(s) { return new Promise(r => setTimeout(r, (extras.sleepScale || 1) * s * 1000)); }
     async _waitFor(pred) {
       while (this._alive && !pred()) await new Promise(r => setTimeout(r, 5));
     }
   }
-  const calls = { floor: [], cards: [], sleepCalls: 0 };
+  const calls = { floor: [], cards: [], lines: [], votes: [] };
   const ctx = H.load(['js/scenes/night.js'], {
     CastleScene,
     Session: sessionStub,
@@ -48,7 +48,8 @@ function loadNightScene(sessionStub, extras = {}) {
       hideFloor() { calls.floor.push(['hide']); },
     },
     Music: { murder: () => ({ section() {}, stinger() {}, setTension() {} }), sceneMusic: () => null },
-    Voice: { show() {}, clear() {}, speaking: false },
+    Voice: { show() {}, clear() {}, stop() {}, speaking: false },
+    castleEsc: String,
     document: { getElementById: () => null },
   });
   return { NightScene: ctx.NightScene, calls };
@@ -119,6 +120,51 @@ test('Stage options put multiple Traitors in the turret and a solo Traitor in a 
 });
 
 (async () => {
+await atest('a letter waiting on arrival interrupts bedtime once and reveals partners only on acceptance', async () => {
+  const players = [
+    { id: 'p', name: 'Iona', seat: 1, local: true, alive: true },
+    { id: 't', name: 'Sandy', seat: 2, alive: true },
+  ];
+  let v = { role: 'faithful', partners: [], offer: { endsAt: Date.now() + 12000 } };
+  const { NightScene, calls } = loadNightScene({
+    state: { day: 1, phase: 'night', players }, myPrivate: () => v,
+    playerById: id => players.find(p => p.id === id),
+  }, { sleepScale: 0.001 });
+  const scene = new NightScene();
+  scene.stageOptions();
+  scene._letter = () => {};
+  const visit = scene._privateMoved();
+  scene._privateMoved();
+  await H.flush();
+  eq(calls.votes.length, 1);
+  eq(calls.votes[0].options.map(o => o.action.accept), [true, false]);
+  eq(calls.lines, ['recruitOffer']);
+  ok(!JSON.stringify(calls).includes('Sandy'));
+  v = { role: 'traitor', partners: ['t'], recruitResult: 'joined' };
+  scene._privateMoved();
+  await visit;
+  eq(calls.lines, ['recruitOffer', 'recruitedYou']);
+  ok(calls.cards.at(-1).sub.includes('Sandy'));
+});
+
+await atest('even an instant answer gets Claudia’s return and the right announcement', async () => {
+  for (const [answer, expired, line] of [[true, false, 'recruitAccepted'], [false, false, 'recruitRefused'],
+                                        [false, true, 'recruitSilence']]) {
+    const players = [{ id: 't', name: 'Sandy', local: true, seat: 0, alive: true }, { id: 'p', name: 'Iona' }];
+    const v = { role: 'traitor', night: { locked: true, offer: { targetId: 'p', answer, expired } } };
+    const { NightScene, calls } = loadNightScene({
+      state: { day: 1, phase: 'night', players }, myPrivate: () => v,
+      playerById: id => players.find(p => p.id === id),
+    }, { sleepScale: 0.001 });
+    const scene = new NightScene();
+    scene.stageOptions();
+    await scene._choose();
+    ok(scene._visiting);
+    eq(calls.lines, [line]);
+    ok(calls.cards.at(-1).sub.includes('Iona'));
+  }
+});
+
 await atest('multiple Traitors stay chatting in the turret for the full turret timer even after early carrier lock', async () => {
   const players = [
     { id: 't1', name: 'Ada', seat: 0, local: true, alive: true },
@@ -160,6 +206,7 @@ await atest('multiple Traitors stay chatting in the turret for the full turret t
   await p;
   ok(nightEnd);
 });
+H.report();
 })();
 
 test('RoomUI.showFloor supports turret label without a Done talking button', () => {

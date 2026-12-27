@@ -129,5 +129,13 @@ const Titles = (() => {
     container.hidden = false;
   }
 
-  return { slam, cast, credits, untilBeat, onBeat, busyMs };
+  // A time-limited private decision takes precedence over the chapter title.
+  function dismiss() {
+    slamTok++;
+    slamUntil = 0;
+    const el = doc() && doc().getElementById('title-slam');
+    if (el) el.className = '';
+  }
+
+  return { slam, dismiss, cast, credits, untilBeat, onBeat, busyMs };
 })();

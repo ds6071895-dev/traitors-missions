@@ -92,10 +92,12 @@ const Session = (() => {
   };
   const NOTE_EVERY = 4;            // seconds between looks round the room
   const NIGHT_SECONDS = 20;        // every night lasts exactly this, whatever was decided
-  const RECRUIT_NIGHT_EXTRA = 10;  // ...and this much more when a seat may be offered
   const PICK_SECONDS = 15;         // the Traitors have this long (from lights out) to talk and agree
   const RECRUIT_PICK_EXTRA = 5;    // more time to talk it over when a seat is on the table
   const RECRUIT_SECONDS = 12;      // an offer is answered or refused (Claudia knocks first)
+  // Even a last-second nomination leaves the full answer window and
+  // time for Claudia to return. Everybody sleeps for the same duration.
+  const RECRUIT_NIGHT_EXTRA = PICK_SECONDS + RECRUIT_PICK_EXTRA + RECRUIT_SECONDS + 5 - NIGHT_SECONDS;
   const WISE_SECONDS = 10;         // the Traitors' window to choose the Wise One
   /* How long the round table talks: the host's own number if they set
      one (lobby "Table talk"), else it grows with the people at it. */
@@ -384,7 +386,7 @@ const Session = (() => {
         ? Math.max(0, Math.min(1, Number(opts.twistChance))) : null,  // how often; null is the default
       hideRoles: !!(opts && opts.hideRoles),     // the host's switch: the banished never say what they were
       twist: null,              // { day, id } — today's twist, said aloud (twists.js)
-      twistsUsed: [],           // [{ day, id }] — each comes up at most once
+      twistsUsed: [],           // [{ day, id }] — in draw order
       forceTwist: opts && opts.rehearsal && opts.forceTwist ? String(opts.forceTwist).slice(0, 16) : null,
       dealt: players.length ? Math.min(traitorCount(players.length), players.length - 1) : 0,  // how many were dealt, which the room is told — null when the host hid it
       beat: 0,                  // shared scene beat, for when scenes sync
@@ -603,15 +605,17 @@ const Session = (() => {
     if (state.phase === 'night' && state.night && traitor && p.alive) {
       view.night = {
         canRecruit: !!state.night.canRecruit,
+        candidates: state.night.canRecruit ? alive().filter(eligibleRecruit).map(q => q.id) : [],
         choose: !!state.night.choose,
         picks: Object.assign({}, secret.picks),
         endsAt: secret.pickBy,
         locked: !!(secret.offer || secret.resolvedAt),
-        offer: secret.offer ? { targetId: secret.offer.targetId, answer: secret.offer.answer } : null,
+        offer: secret.offer ? Object.assign({}, secret.offer) : null,
       };
     }
-    if (secret.offer && secret.offer.targetId === p.id && secret.offer.answer === null) {
-      view.offer = { endsAt: secret.offer.endsAt };
+    if (state.phase === 'night' && secret.offer && secret.offer.targetId === p.id) {
+      if (secret.offer.answer === null) view.offer = { endsAt: secret.offer.endsAt };
+      else view.recruitResult = secret.offer.answer ? 'joined' : secret.offer.expired ? 'expired' : 'refused';
     }
     return view;
   }
@@ -806,8 +810,8 @@ const Session = (() => {
     return beginTasks();
   }
 
-  /* Today's twist, from the seed and the public record only. The day
-     that will end at the last table gets none: a murder and a
+  /* Today's twist, from the seed and the public record only. Unless set to
+     Every day, skip the potential last table: a murder and a
      banishment from here and it is the fire. */
   function chooseTwist(d) {
     state.twist = null;
@@ -819,7 +823,7 @@ const Session = (() => {
     const last = alive().length - 2 <= FINALE_AT;
     // with every role kept back already, a veiled day would change nothing
     const exclude = state.hideRoles ? ['veiled'] : [];
-    const early = !!state.twistsEarly;
+    const early = state.twistsEarly || state.twistChance === 1;
     const chance = state.twistChance === null || state.twistChance === undefined ? undefined : state.twistChance;
     let id = Twists.pick(state.seed, d, { used, yesterday, last, exclude, early, chance });
     if (state.forceTwist && d >= (early ? 0 : 1) && Twists.DECK.indexOf(state.forceTwist) >= 0
@@ -1193,6 +1197,8 @@ const Session = (() => {
      Nothing of the choice is in `state`. The night's public face is
      that it is happening and, later, that it is over. */
 
+  const eligibleRecruit = p => p && p.alive && !isTraitor(p) && p.id !== secret.victim;
+
   function canRecruit() {
     const t = traitorsAlive().length;
     const f = alive().length - t - (secret.victim ? 1 : 0);
@@ -1244,12 +1250,12 @@ const Session = (() => {
      decides when they do not. */
   function doTurretPick(a) {
     if (state.phase !== 'night' || !state.night || state.night.done) return false;
-    if (secret.offer || secret.resolvedAt) return false;
+    if (secret.offer || secret.resolvedAt || Date.now() >= secret.pickBy) return false;
     const p = playerById(a.playerId);
     if (!p || !p.alive || !isTraitor(p)) return false;
     const kind = a.kind === 'recruit' ? 'recruit' : a.kind === 'carrier' ? 'carrier' : 'none';
     const t = a.targetId ? playerById(a.targetId) : null;
-    if (kind === 'recruit' && (!state.night.canRecruit || !t || !t.alive || isTraitor(t) || t.id === secret.victim)) return false;
+    if (kind === 'recruit' && (!state.night.canRecruit || !eligibleRecruit(t))) return false;
     if (kind === 'carrier' && (!t || !t.alive || !isTraitor(t))) return false;
     const pick = { kind, targetId: t ? t.id : null };
     const before = secret.picks[p.id];
@@ -1271,7 +1277,7 @@ const Session = (() => {
     if (pick.kind === 'carrier') secret.carrier = pick.targetId;
     if (pick.kind === 'recruit') {
       // an offer is never allowed to run past the end of the night
-      const by = Math.min(Date.now() + RECRUIT_SECONDS * 1000, state.night.endsAt - 1500);
+      const by = Math.max(state.night.startedAt, Date.now()) + RECRUIT_SECONDS * 1000;
       secret.offer = { targetId: pick.targetId, endsAt: by, answer: null };
       armNight();
       emit('private');
@@ -1283,7 +1289,7 @@ const Session = (() => {
   function doRecruitAnswer(a) {
     if (state.phase !== 'night' || !secret.offer || secret.offer.answer !== null) return false;
     if (a.playerId !== secret.offer.targetId) return false;
-    settleOffer(!!a.accept);
+    settleOffer(a.accept === true);
     return nightIsPublic();
   }
 
@@ -1291,6 +1297,9 @@ const Session = (() => {
      refusing it leaves you exactly as you were. */
   function settleOffer(accept) {
     const t = playerById(secret.offer.targetId);
+    // A delayed timer must never let a packet arriving after zero turn someone.
+    secret.offer.expired = Date.now() >= secret.offer.endsAt;
+    if (secret.offer.expired) accept = false;
     secret.offer.answer = accept;
     if (accept && t && t.alive) {
       secret.traitors.add(t.seat);
