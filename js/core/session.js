@@ -163,6 +163,7 @@ const Session = (() => {
     change: new Set(),   // (state) — anything at all moved
     phase:  new Set(),   // (phase, prev)
     beat:   new Set(),   // (n)
+    challenge: new Set(),
     vote:   new Set(),   // ({ playerId, stage, choice|targetId })
     decision:new Set(),  // ({ playerId, choice }) — a decision pouch has burned
     nameReveal:new Set(),// ({ playerId, targetId }) — a name has been said aloud
@@ -678,6 +679,8 @@ const Session = (() => {
       case 'speakName': moved = doSpeakName(action); break;
       case 'reveal':  moved = doReveal(); break;
       case 'pouch':   moved = doPouch(); break;
+      case 'challenge': moved = doChallenge(action); break;
+      case 'tableStance': moved = action.authority && doTableStance(action); break;
       case 'openFloor':  moved = doOpenFloor(action); break;
       case 'yieldFloor': moved = doYieldFloor(action); break;
       case 'sceneReady': moved = doSceneReady(action); break;
@@ -1529,6 +1532,36 @@ const Session = (() => {
      machine sleeps, which is precisely the moment they would rather it
      did not. */
 
+  const CHALLENGE_MS = 8000;
+  function openTablePair(a) {
+    const f = state.finale, floor = state.floor;
+    if (state.phase !== 'table' || f.kind !== 'table' || f.stage !== 'name' || f.nameRound
+        || !floor || !floor.all || floor.done || Date.now() >= floor.endsAt) return false;
+    const p = playerById(a.playerId), t = playerById(a.targetId);
+    return p && p.alive && t && t.alive && p !== t;
+  }
+
+  function doChallenge(a) {
+    const f = state.finale, now = Date.now();
+    if (!openTablePair(a) || now < f.challengeUntil || f.challenges.some(x => x.playerId === a.playerId)) return false;
+    const call = { playerId: a.playerId, targetId: a.targetId };
+    f.challenges.push(call);
+    f.challengeUntil = now + CHALLENGE_MS;
+    emit('challenge', call);
+    return true;
+  }
+
+  // Only a relation heard by the whole table. Never store the transcript.
+  function doTableStance(a) {
+    if (!openTablePair(a) || !['accuse', 'defend'].includes(a.kind)) return false;
+    const list = state.finale.stances;
+    const existing = list.find(x => x.playerId === a.playerId && x.targetId === a.targetId);
+    if (existing && existing.kind === a.kind) return false;
+    if (existing) existing.kind = a.kind;
+    else list.push({ playerId: a.playerId, targetId: a.targetId, kind: a.kind });
+    return true;
+  }
+
   function doOpenFloor(a) {
     if (state.floor && !state.floor.done && (state.floor.all || state.floor.playerId)) {
       return false;
@@ -1537,6 +1570,7 @@ const Session = (() => {
     const seconds = Math.max(5, Math.min(600, a.seconds || fallback));
 
     if (a.all) {
+      if (state.phase === 'table') Object.assign(state.finale, { challenges: [], challengeUntil: 0, stances: [] });
       const f = { all: true, queue: [], playerId: null, ready: [],
                   endsAt: Date.now() + seconds * 1000, seconds, done: false };
       state.floor = f;
@@ -1914,7 +1948,7 @@ const Session = (() => {
     else f.names[p.id] = t.id;
     if (over) secret.overrule = { by: p.id, targetId: t.id };
     else if (was) secret.overrule = null;
-    emit('vote', { playerId: p.id, stage: 'name', targetId: t.id });
+    emit('vote', { playerId: p.id, stage: 'name', targetId: sealed ? 'sealed' : t.id });
     if (alive().every(q => f.names[q.id] || !canName(q, f))) beginNameReveal();
     return true;
   }
@@ -1937,7 +1971,7 @@ const Session = (() => {
   function beginNameReveal() {
     const f = state.finale;
     const o = secret.overrule;
-    if (o && (f.names[o.by] !== o.targetId || !canOverrule(playerById(o.by), f)
+    if (o && ((secret.sealed[o.by] || f.names[o.by]) !== o.targetId || !canOverrule(playerById(o.by), f)
               || !(playerById(o.targetId) || {}).alive)) secret.overrule = null;
     const wise = secret.overrule ? secret.overrule.by : null;
     f.stage = 'names';
@@ -2033,16 +2067,14 @@ const Session = (() => {
     emit('tally', f.lastTally);
     if (!pick) {
       f.stage = 'name';
+      // Only names actually turned in public can be compared on a revote.
+      f.prevNames = f.sealed ? null : wrote;
       f.sealed = false;
       f.names = {};
       f.nameQueue = [];
       f.namesShown = [];
       f.tied = tied.length > 1 ? tied : null;
       f.nameRound = (f.nameRound || 0) + 1;
-      /* What everybody wrote the first time. The slates were turned in
-         front of the whole table (or, sealed, counted for it), so this
-         is no secret — and it is how the revote knows who changed. */
-      f.prevNames = f.sealed ? null : wrote;
       return;
     }
     f.pending = pick;
@@ -2287,7 +2319,7 @@ const Session = (() => {
     finaleNext, beganAlone, holdNight, pacedSeconds, stakes, changedVote,
     SEATS, MIN_PLAYERS, FINALE_AT, NIGHT_SECONDS, RECRUIT_NIGHT_EXTRA, nightSeconds, PICK_SECONDS, TASK_SECONDS, TASK_MIN, BELL_AT,
     RECRUIT_SECONDS, LAST_WORDS_SECONDS, FLOOR_SECONDS, WISE_SECONDS,
-    tableSeconds, TABLE_MIN, TABLE_MAX, traitorCount, randomMost, askedCount, castChances, cleanCast,
+    CHALLENGE_MS, tableSeconds, TABLE_MIN, TABLE_MAX, traitorCount, randomMost, askedCount, castChances, cleanCast,
     CAST_MODES, NONE_MAX, WANT_MIN, WANT_MAX,
 
     /* Host-only: who is standing next to whom, and who can see it. The

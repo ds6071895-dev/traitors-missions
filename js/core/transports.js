@@ -31,6 +31,7 @@ const Transports = (() => {
     ['change',     (s)       => ({ type: 'state',      state: s })],
     ['phase',      (p, prev) => ({ type: 'phase',      phase: p, prev })],
     ['beat',       (n)       => ({ type: 'beat',       n })],
+    ['challenge',  (c)       => ({ type: 'challenge',  ...c })],
     ['vote',       (v)       => ({ type: 'vote',       ...v })],
     ['decision',   (d)       => ({ type: 'decision',   ...d })],
     ['nameReveal', (n)       => ({ type: 'nameReveal', ...n })],
@@ -56,14 +57,14 @@ const Transports = (() => {
      do its own jobs, hand over its own letters, and — if it is the one
      carrying it — use its own poison. */
   const GUEST_ACTIONS = new Set([
-    'vote', 'name', 'decide', 'yieldFloor', 'sceneReady', 'syncReady',
+    'challenge', 'vote', 'name', 'decide', 'yieldFloor', 'sceneReady', 'syncReady',
     'chore', 'handover', 'poison', 'door', 'turretPick', 'recruitAnswer', 'wisePick',
   ]);
 
   /* Actions a contestant sends about themselves. On the host they are
      stamped with the host's own id — unless the contestant named is one
      of the AI seats the host plays for, which only the host can do. */
-  const SELF_ACTIONS = new Set(['chore', 'handover', 'poison', 'door', 'turretPick', 'recruitAnswer', 'wisePick']);
+  const SELF_ACTIONS = new Set(['challenge', 'chore', 'handover', 'poison', 'door', 'turretPick', 'recruitAnswer', 'wisePick']);
   const actsForSelf = (type) => SELF_ACTIONS.has(type);
   const isBotSeat = (id) => !!(id && Session.state
     && (Session.state.players.find(p => p.id === id) || {}).bot);
@@ -318,6 +319,9 @@ const Transports = (() => {
           if (msg.at && msg.state.floor && msg.state.floor.endsAt) {
             const left = Math.max(0, msg.state.floor.endsAt - msg.at - lag);
             msg.state.floor.endsAt = Date.now() + left;
+          }
+          if (msg.at && msg.state.finale && msg.state.finale.challengeUntil) {
+            msg.state.finale.challengeUntil += Date.now() - msg.at - lag;
           }
           if (msg.at && msg.state.chores) {
             const c = msg.state.chores;

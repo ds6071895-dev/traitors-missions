@@ -401,14 +401,11 @@ const ClaudiaLines = (() => {
       [ "The table has spoken.", "You have been banished." ]
     ],
     "lastWords": [
-      [ "{name}. Before you go.", "Who are you?" ],
-      [ "{name}.", "Tell them what you are." ],
-      [ "{name}. Please tell us.", "Are you a Faithful, or a Traitor?" ],
-      [ "{name}, before you go.", "Faithful, or Traitor?" ]
+      [ "{name}. Your last words. Keep your role to yourself." ],
+      [ "{name}, what would you leave them with? No roles yet." ]
     ],
     "lastWordsYou": [
-      [ "Before you go.", "Tell them who you are." ],
-      [ "Please tell the group.", "Are you a Faithful, or a Traitor?" ]
+      [ "Your last words. Keep your role to yourself." ]
     ],
     "banishedTraitor": [
       [ "{name}...", "was a Traitor." ],
@@ -537,6 +534,14 @@ const ClaudiaLines = (() => {
       [ "{names}." ],
       [ "{names}. Come down." ],
       [ "Next. {names}." ]
+    ],
+    "tableAskWrong": [
+      [ "You sent a Faithful home. Who led the vote against {name}?" ],
+      [ "Who got it wrong about {name}? Why trust you today?" ]
+    ],
+    "tableAskEvidence": [
+      [ "Who saw a hand-over they cannot explain?" ],
+      [ "Whose story would you like to hear twice?" ]
     ],
     "tableAskShield": [
       [ "{name}. You held the shield.", "Who came close to you yesterday?" ],

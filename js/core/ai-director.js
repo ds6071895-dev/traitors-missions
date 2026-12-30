@@ -675,7 +675,12 @@ const AIDirector = (() => {
       if (!about.length) continue;
       const kind = DISTRUST_WORDS.test(sentence) ? 'accuse' : DEFEND_WORDS.test(sentence) ? 'defend'
         : (!askingOpinion && (ACCUSE_WORDS.test(sentence) || PLAN_WORDS.test(sentence))) ? 'accuse' : null;
-      if (kind) for (const p of about) stances.push({ day: s.day, who, about: p.id, kind, ears: ears || null });
+      if (kind) for (const p of about) {
+        stances.push({ day: s.day, who, about: p.id, kind, ears: ears || null });
+        if (!ears && s.phase === 'table' && s.floor?.all && !s.floor.done && about.length === 1) {
+          Net.send({ type: 'tableStance', playerId: who, targetId: p.id, kind });
+        }
+      }
       // "I'm voting Bo": the one name, said as a plan (not a question like "who are you voting for?")
       if (!askingOpinion && about.length === 1 && PLAN_WORDS.test(sentence) && about[0].alive) {
         plans.set(who, { target: about[0].id, day: s.day });
@@ -2601,6 +2606,21 @@ const AIDirector = (() => {
       return;
     }
 
+    // A public call takes the next gap, ahead of unprompted chat. It
+    // never claims the floor or carries an answer into the ballot.
+    if (!speaking && s.phase === 'table' && f?.all && !f.done && f.endsAt > Date.now()) {
+      const call = (s.finale?.challenges || []).find(c => isBot(c.targetId)
+        && Session.playerById(c.targetId)?.alive && !asked.has('challenge:' + s.day + ':' + c.playerId));
+      if (call) {
+        if (!judgingNow() && quiet >= QUIET_BEFORE_BOT && speak(call.targetId,
+          nameOf(call.playerId) + ' just called you out in front of the whole table. Answer '
+          + nameOf(call.playerId) + ' by name. Defend yourself with one real public detail, or ask what evidence they have. '
+          + 'One or two short sentences. Keep your role and all private conversations secret.')) {
+          asked.add('challenge:' + s.day + ':' + call.playerId);
+        }
+        return;
+      }
+    }
     if (!speaking && (!f || f.done || f.all)) nextQuestion();
     // the open table: one AI at a time, in the gaps people leave
     if (f && !f.done && f.all) {
@@ -3914,6 +3934,12 @@ const AIDirector = (() => {
         && Session.state.shield.day === Session.state.day) {
       const sh = Session.state.shield;
       log(sh.name + ' did the most jobs (' + sh.n + ') and won the shield: the poison cannot kill them tonight.');
+    }
+    if (e.type === 'challenge') {
+      const line = nameOf(e.playerId) + ' called out ' + nameOf(e.targetId) + ' at the round table.';
+      log(line);
+      note('system', 'Claudia', line, 'room');
+      stances.push({ day: Session.state.day, who: e.playerId, about: e.targetId, kind: 'accuse', ears: null });
     }
     if (e.type === 'murder' && !e.name && e.shieldName) {
       log('Nobody died: the poison went into ' + e.shieldName + ', but ' + e.shieldName + ' held the shield and survived. Whoever handed ' + e.shieldName + ' something yesterday may be the Traitor.');

@@ -142,6 +142,22 @@ test('the overrule: last slate, its name goes, and only then is it public', () =
   eq(S.state.banished.map(x => x.id), ['b'], 'out');
 });
 
+test('a sealed overrule reveals only the Wise One’s slate', () => {
+  const S = start(fresh());
+  open(S);
+  D(S, { type: 'wisePick', playerId: 'b', targetId: 'a' });
+  close(S);
+  toTable(S);
+  S.state.twist = { day: S.state.day, id: 'sealed' };
+  vote(S, [['a', 'b', true], ['b', 'c'], ['c', 'd'], ['d', 'c'], ['e', 'c']]);
+  eq(S.state.finale.nameQueue, ['a']);
+  const seen = [];
+  speakAll(S, seen);
+  eq(seen.map(e => [e.playerId, e.targetId, e.overrule]), [['a', 'b', true]]);
+  eq(S.state.finale.pending, 'b');
+  eq(S.state.finale.names.c, 'sealed');
+});
+
 test('a slate without the overrule is just a slate, and the Wise One can take it back', () => {
   const S = start(fresh());
   open(S);

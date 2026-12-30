@@ -157,7 +157,7 @@ const Input = (() => {
     if (!enabled) return;
     // a key typed into a box is a letter, not a step or a button
     const tag = e.target && e.target.tagName;
-    if (isDown && (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable))) return;
+    if (isDown && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable))) return;
     /* Tab brings the cursor up without letting go of the pointer, so
        the buttons over the world — the mic, the music, "I've said
        enough", the notebook — can be clicked mid-look; Tab again, or a

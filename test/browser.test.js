@@ -112,6 +112,7 @@ const { createServer } = require('../server');
     const nextId = await c.evaluate(() => Party.selfId());
     await a.waitForFunction(id => VoiceChat.level(id) > 0.02, nextId);
     console.log('PASS: reverse-direction voice and audio after leaving/rejoining');
+    await require('./roundtable-browser.test')(browser, origin);
     assert.deepEqual(errors, []);
   } finally {
     for (const page of pages) {

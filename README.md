@@ -29,11 +29,30 @@ codes are four letters, and the host's browser runs the game's rules.
 | **The day in the castle** | Three minutes loose in the house (the host can shorten it in the lobby, down to 30 seconds). Everybody has a list of **jobs** — little puzzles at glowing stations round the castle, each worth £500 to the pot. Some lists have a **sealed letter** to hand to somebody: walk up to them and hold `E`. **One Traitor carries the poison**: walk up to a Faithful and hold `F` for a couple of seconds. It looks *exactly* like handing over a letter, and anybody looking sees it. Any **door** can be shut with `E`: a room with every door shut is private, and nobody outside sees in or hears a word — though anybody can open it again, and whoever sees you shut it remembers. A bell rings thirty seconds before the end (a third of the way out on a short day). **The shield:** whoever has done the most jobs when the day ends (a tie goes to whoever got there first) cannot be killed by the poison that night, and that night only. The HUD shows who is leading all day, so the carrier can see it too. |
 | **The night** | Everybody to their room, and the door locks. Claudia names the shield holder. The poison takes, unless it went into them. The Traitors meet in the turret — with more than one of them, they choose who carries tomorrow (most votes, with three); having lost one of their own, they may offer a Faithful a seat (who may refuse at no cost). The poisoned find a letter under their door. |
 | **Breakfast** | One at a time, or in pairs at a big table, through the great hall's door, the camera on it, the table turning to look. The empty chair is the news, and then everybody goes through to the round table. If the poison went into the shield holder, nobody is missing, and Claudia says who it was meant for. The round table then opens on that near miss. |
-| **The round table** | Straight from breakfast, with the body fresh and yesterday's hand-overs in everybody's notebook. If the carrier never used the poison, Claudia exposes them on the spot — that is the day's banishment, and there is no vote. Otherwise: an open discussion, with how many jobs everybody did on the board, until Claudia calls it; then everybody writes a name, the slates are turned one at a time, a tie is voted again, and tied twice Claudia draws. **Once a game, the Wise One may overrule**: their vote panel has an *Overrule the table* switch. Claudia warns the room that one slate outranks the rest, the Wise One's slate is turned last, and whoever it names is banished whatever everybody else wrote. The banished say what they were. |
+| **The round table** | Straight from breakfast, with the body fresh and yesterday's hand-overs in everybody's notebook. If the carrier never used the poison, Claudia exposes them on the spot — that is the day's banishment, and there is no vote. Otherwise: an open discussion, with how many jobs everybody did on the board, until Claudia calls it; then everybody writes a name, the slates are turned one at a time, a tie is voted again, and tied twice Claudia draws. **Once a game, the Wise One may overrule**: their vote panel has an *Overrule the table* switch. The Wise One's slate turns last and decides who goes. The banished get the floor for their final words before the reveal. |
 | **Again, or the fire** | After the table, the day repeats until four or fewer are left. Then the **Fire of Truth**: everybody speaks in turn, then **End** or **Banish Again** — ending must be unanimous; one Banish and somebody else goes, down to the final two. Then every pouch is opened. |
 
 The poison is the only way anybody dies. The murdered and the banished stay to watch;
 the living cannot hear them.
+
+### Calling someone out
+
+During the open discussion, choose another living player and press **Call Out**.
+Everyone sees the accusation and a prompt for the accused. You can interrupt or
+defend either person. The clock keeps running and each microphone keeps its current
+mute setting. Each player gets one call per discussion. The whole table waits eight
+seconds between calls. Open the notebook to review this table’s call-outs.
+Spectators see the exchange and the vote.
+
+AI contestants remember public accusations and answer in a gap in the conversation.
+The lights dim over the final fifteen seconds. As each slate turns, the tally updates
+and the card flags a voter who called out someone else. The shield counts twice on
+a heavy-slate day. Sealed ballots skip the live count. A tie starts a fresh count
+for the revote.
+
+The banishment camera follows public accusers, defenders and voters. Spoken defences
+are available when the AI director hears them in the open discussion. Private chats
+and alliances stay out of the edit. The last shot is the empty chair.
 
 ### What you have to go on
 
@@ -305,10 +324,16 @@ npm pack three@0.160.0 && tar xzf three-0.160.0.tgz
 THREE_CJS=$PWD/package/build/three.cjs npm test
 ```
 
+`roundtable.test.js` plays five-, eight- and twelve-seat ceremonies on a virtual clock.
+It compares close votes and landslides with the same simulation at commit `1b916bd`,
+allowing 5% either way. It uses the fallback narration clock and excludes discussion,
+human speaking time, network delays and device-dependent audio playback.
+
 Run `npm run test:browser` with Playwright Chromium or set `CHROMIUM_PATH`
 to a local Chromium executable. The test sends synthetic microphone and
 contestant audio through the local room server and checks playback levels
-on the host and guests. It needs no AI keys.
+on the host and guests. It also checks the call-out controls and tally at phone
+sizes, including spectator and reduced-motion views. It needs no AI keys.
 
 The WebSocket tests cover admission, private routing, voice routing
 (the turret and the dead), reconnection and retry; `voice-socket.test.js` covers the

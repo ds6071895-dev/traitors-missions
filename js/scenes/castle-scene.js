@@ -129,9 +129,8 @@ class CastleScene {
      Everybody's microphone live at once, the board up, and the host's
      moderator listening for the moment the room has said its piece. */
   async _discussion(seconds, opts = {}) {
-    const s = Session.state;
     const finish = await new Promise((resolve) => {
-      let done = false;
+      let done = false, guard;
       const end = (ok) => {
         if (done) return;
         done = true;
@@ -174,8 +173,7 @@ class CastleScene {
         });
         if (opts.onModerator) opts.onModerator();
       }
-      const guard = setTimeout(() => end(true), (seconds + 15) * 1000);
-      void s;
+      guard = setTimeout(() => end(true), (seconds + 15) * 1000);
     });
     return finish;
   }
@@ -317,27 +315,43 @@ class CastleScene {
      A finished ballot, performed. Each voter in seat order turns their
      slate and the name is said out loud; the hits climb as they go. */
   async _slates(roomKey) {
-    let guard = 0, said = 0, swingsTold = false;
-    // the running count, as this screen has turned the slates (every screen turns the same ones)
+    let swingsTold = false, lastFace = null;
+    const ballot = Session.state.finale;
+    const shown = ballot.namesShown || [];
     const tally = new Map();
-    const counted = { n: 0, last: -9, key: '' };
-    const total = Math.max(1, (Session.state.finale.nameQueue || []).length);
+    for (const x of shown) this._countIn(tally, x.playerId, x.targetId);
+    let said = shown.length;
+    const total = said + ballot.nameQueue.length;
+    const counted = { n: 0 };
+    const paint = (id) => {
+      if (!ballot.sealed) RoomUI.slateCount(CastleScene.ranking(tally), id, said + ' / ' + total);
+    };
+    if (total) paint(null);
+    const turn = (voter, target) => {
+      this._countIn(tally, voter.id, target.id);
+      said++;
+      paint(target.id);
+      this._accuse(voter.id, target.id);
+      if (typeof Notebook !== 'undefined') Notebook.vote(voter.id, target.id, ballot.nameRound);
+    };
     // a Wise One's overruling slate is turned last, and only then is it said
     const armed = () => { const o = Session.state.finale.overrule; return !!(o && o.armed && !o.by); };
     /* No warning up front any more: the room is not told a Wise One has
        acted until their slate — the last — is turned (see `_overrule`). */
-    while (this._alive && guard++ < 10) {
+    while (this._alive && Session.state.phase === 'table') {
       const s = Session.state;
       const f = s.finale;
       if (f.stage !== 'names' || !f.nameQueue.length) break;
-      const voter = Session.playerById(f.nameQueue[0]);
+      const head = f.nameQueue[0];
+      const voter = Session.playerById(head);
       const target = voter && Session.playerById(f.names[voter.id]);
       if (!voter || !target) {
         if (Session.isHost) Net.send({ type: 'speakName', playerId: f.nameQueue[0] });
-        await this._waitFor(() => Session.state.finale.nameQueue[0] !== (voter && voter.id), 4000);
+        await this._waitFor(() => Session.state.finale.nameQueue[0] !== head);
         continue;
       }
       if (armed() && f.nameQueue.length === 1) {
+        RoomUI.slateCount(null);
         await this._overrule(voter, target, roomKey + '-slate-' + f.nameRound + '-' + voter.id);
         break;
       }
@@ -364,36 +378,40 @@ class CastleScene {
             : 'One of you has changed their vote.' }, hold: 0.5 }], this);
           if (!this._alive) return;
         }
-        await this._swingSlate(voter, target, was, last);
+        await this._swingSlate(voter, target, was, last, () => turn(voter, target));
         if (!this._alive) return;
-        this._countIn(tally, voter.id, target.id);
-        this._accuse(voter.id, target.id);
-        if (typeof Notebook !== 'undefined') Notebook.vote(voter.id, target.id, f.nameRound);
-        said++;
         await Scenes.barrier(roomKey + '-slate-' + f.nameRound + '-' + voter.id);
         if (!this._alive) return;
         const swung = voter.id;
         if (Session.isHost) Net.send({ type: 'speakName', playerId: voter.id });
         await this._waitFor(() => Session.state.finale.stage !== 'names'
-          || Session.state.finale.nameQueue[0] !== swung, 6000);
+          || Session.state.finale.nameQueue[0] !== swung);
         await this._sleep(0.3);
         continue;
       }
+      // Only the running public count determines the edit. Never look
+      // ahead at a single unturned name to decide how tense to make it.
+      const remaining = f.nameQueue.reduce((n, id) => n + this._slateWeight(id), 0);
+      const race = CastleScene.race(tally, remaining, last, lastFace);
+      const { decisive, locked, focus } = race;
+      if (focus) lastFace = focus;
+      const link = CastleScene.slateLink(f, voter, target);
       /* The room winds up a notch a slate. The last one gets a build of
          its own — short, dry, a clock tripping over itself — and the
          breath it ends on is the beat before the name. */
-      if (this.music && this.music.setTension) this.music.setTension(0.3 + 0.65 * heat, 1.2);
-      const build = last && this.music && this.music.build ? this.music.build({ shape: 'slate' }) : null;
+      if (this.music && this.music.setTension) this.music.setTension(decisive ? 1 : 0.3 + 0.65 * heat, 1.2);
+      const build = decisive && this.music && this.music.build ? this.music.build({ shape: 'slate' }) : null;
       /* Cut to whoever wrote it and creep in on their face while the
          room waits. Cuts, not swings: the camera used to whip across
          the room three times a slate and then snap back to your eyes
          between them. Now the bars stay up from the first slate to the
          last and the edit is a cut to a face, a push in, a cut. */
       await Scenes.Drama.hush(this.stage, null, 'on:' + voter.id,
-                              { hold: last ? 2.4 : 0.45 + 0.6 * heat, silent: false, cut: true, push: 0.14, speed: 0.55 });
+        { hold: decisive ? 2.4 : locked ? 0.52 : 0.38 + 0.5 * heat,
+          silent: false, cut: true, push: decisive ? 0.3 : 0.14, speed: 0.55 });
       if (!this._alive) { if (build) build.cancel(); return; }
       if (this.music) {
-        const wait = build ? build.release('slate-turn', { n: said }) : (this.music.stinger('slate-turn', { n: said }), 0);
+        const wait = build ? build.release('slate-turn', { n: said, breath: 0.7 }) : (this.music.stinger('slate-turn', { n: said }), 0);
         if (wait) await Scenes.wait(wait);
         if (!this._alive) return;
       }
@@ -404,15 +422,14 @@ class CastleScene {
       });
       Scenes.Cine.card({ kicker: voter.local ? 'Your slate' : voter.name + '’s slate',
                          title: target.local ? 'YOU' : target.name.toUpperCase(), tone: 'slate',
-                         cls: (last ? 'last ' : '') + 'heat-' + Math.min(3, Math.round(heat * 3)),
-                         sub: last ? 'The last slate.' : (said + 1) + ' of ' + total });
-      this._accuse(voter.id, target.id);
-      if (typeof Notebook !== 'undefined') Notebook.vote(voter.id, target.id, f.nameRound);
-      said++;
+                         cls: (decisive ? 'last ' : '') + 'heat-' + Math.min(3, Math.round(heat * 3)),
+                         sub: link || (last ? 'The last slate.' : (said + 1) + ' of ' + total) });
+      turn(voter, target);
       // the slate turns on the writer's face; then the name's face, as it lands on them
-      await this._sleep(0.9);
+      await this._sleep(decisive || link ? 0.95 : 0.72);
       if (!this._alive) return;
-      if (!target.local) Scenes.Drama.shot(this.stage, 'on:' + target.id, { cut: true, push: 0.08, speed: 0.5 });
+      const reaction = focus || target.id;
+      Scenes.Drama.shot(this.stage, 'on:' + reaction, { cut: true, push: focus ? 0.2 : 0.08, speed: 0.5 });
       // nobody announces their own vote: Claudia reads each slate out
       await Scenes.run([{
         line: { text: (voter.local ? 'You vote' : voter.name + ' votes') + ' for '
@@ -433,12 +450,21 @@ class CastleScene {
         if (!this._alive) return;
       }
       // the last slate: the camera holds on the one it was about, and nobody speaks
-      if (last && !target.local) {
-        Scenes.Drama.shot(this.stage, 'on:' + target.id, { cut: true, push: 0.14, speed: 0.35 });
-        await Scenes.Drama.still(1.8);
+      if (decisive) {
+        Scenes.Drama.shot(this.stage, 'on:' + target.id, { cut: true, push: 0.24, speed: 0.35 });
+        await Scenes.Drama.still(1.8, { tone: false });
+        if (!this._alive) return;
+      } else if (last && locked) {
+        // The final vote was routine. Give its time to the person who
+        // can now see the whole room's verdict on the board.
+        const [id, votes] = CastleScene.ranking(tally)[0];
+        const lead = Session.playerById(id);
+        Scenes.Cine.card({ kicker: 'Final count', title: lead.local ? 'YOU' : lead.name.toUpperCase(),
+          sub: votes + ' votes', tone: 'slate', cls: 'heat-3' });
+        Scenes.Drama.shot(this.stage, 'on:' + id, { cut: true, push: 0.2, speed: 0.45 });
+        await Scenes.Drama.still(2.8, { tone: false });
         if (!this._alive) return;
       }
-      this._countIn(tally, voter.id, target.id);
       await this._countMoment(tally, counted, said);
       if (!this._alive) return;
       await Scenes.barrier(roomKey + '-slate-' + f.nameRound + '-' + voter.id);
@@ -446,11 +472,33 @@ class CastleScene {
       const before = voter.id;
       if (Session.isHost) Net.send({ type: 'speakName', playerId: voter.id });
       await this._waitFor(() => Session.state.finale.stage !== 'names'
-        || Session.state.finale.nameQueue[0] !== before, 6000);
-      await this._sleep(0.3);
+        || Session.state.finale.nameQueue[0] !== before);
+      await this._sleep(locked ? 0.1 : 0.2);
     }
     Scenes.Cine.card(null);
+    RoomUI.slateCount(null);
     Scenes.Drama.end(this.stage, null);
+  }
+
+  static ranking(tally) {
+    return [...tally.entries()].filter(r => r[1] > 0).sort((a, b) => b[1] - a[1]);
+  }
+
+  static race(tally, remaining, last, lastFace) {
+    const [first, second] = CastleScene.ranking(tally);
+    const gap = (first?.[1] || 0) - (second?.[1] || 0);
+    const locked = gap > remaining;
+    const focus = second && gap <= 1 ? (first[0] === lastFace ? second[0] : first[0]) : null;
+    return { locked, decisive: last && !locked, focus };
+  }
+
+  static slateLink(f, voter, target) {
+    if (f.sealed || f.nameRound) return '';
+    const call = f.challenges?.find(c => c.playerId === voter.id);
+    if (!call) return '';
+    if (call.targetId === target.id) return 'Stood by the call-out.';
+    const accused = Session.playerById(call.targetId);
+    return accused ? 'Called out ' + castleEsc(accused.name) + ' · voted differently.' : '';
   }
 
   /* ---------------- the count ----------------
@@ -472,7 +520,7 @@ class CastleScene {
   }
   static countMoment(tally, left, said, alive, counted) {
     if (alive < 6 || said < 3 || left < 1 || said < left || counted.n >= 1) return null;
-    const rows = [...tally.entries()].filter(r => r[1] > 0).sort((a, b) => b[1] - a[1]);
+    const rows = CastleScene.ranking(tally);
     if (rows.length < 2) return null;
     const gap = rows[0][1] - rows[1][1];
     if (gap > 1 || gap > left) return null;
@@ -544,7 +592,7 @@ class CastleScene {
      breathes out, the one they turned on takes it in the face — and
      Claudia says it out loud. Ten seconds, not two: this is the vote
      the tie was waiting on. */
-  async _swingSlate(voter, target, was, last) {
+  async _swingSlate(voter, target, was, last, onTurn) {
     const st = this.stage, music = this.music;
     const t0 = Date.now();
     const build = Scenes.Drama.build(st, music, 'slate', { shot: 'on:' + voter.id, speed: 0.5, cut: true });
@@ -571,6 +619,7 @@ class CastleScene {
     Scenes.Cine.card({ kicker: (voter.local ? 'You' : voter.name) + ' changed their vote',
                        title: target.local ? 'YOU' : target.name.toUpperCase(), tone: 'bad',
                        cls: 'last heat-3', sub: 'Not ' + (was.local ? 'You' : was.name) + ' — not any more.' });
+    onTurn();
     if (st && st.setMood) { st.setMood(was.id, 'relief'); st.setMood(target.id, 'gasp'); }
     await this._sleep(1.1);
     if (!this._alive) return;
@@ -663,10 +712,9 @@ class CastleScene {
 
     // what the table wrote, without the Wise One's slate: the verdict being thrown out
     const counts = {};
-    for (const id in (f.names || {})) {
-      if (id === voter.id) continue;
-      const t = f.names[id];
-      counts[t] = (counts[t] || 0) + 1;
+    for (const { playerId, targetId } of f.namesShown || []) {
+      if (playerId === voter.id || f.sealed) continue;
+      counts[targetId] = (counts[targetId] || 0) + this._slateWeight(playerId);
     }
     let top = null, n = 0, split = false;
     for (const id in counts) {

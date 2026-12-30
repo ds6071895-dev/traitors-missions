@@ -2006,7 +2006,12 @@ const CastleInterior = (() => {
     }
     // the direction a leaf at rest along `dx,dz` is turned to: rotation.y
     const turnTo = (dx, dz) => Math.atan2(-dz, dx);
-    for (const d of L.DOORS) {
+    // The ceremonial doors only exist on the set. This passage stays
+    // open in the castle's navigable layout during the working day.
+    const stageDoors = opts.room === 'round' ? L.DOORS.concat({
+      id: 'table-exit', rooms: ['round'], x: 0, y: 0, z: 2, axis: 'x', w: 2.7, nx: 0, nz: 1,
+    }) : L.DOORS;
+    for (const d of stageDoors) {
       const walled = d.rooms.map(L.byId).filter(r => r && !(r.open || []).length);
       const tall = d.w > 2.4 ? DOOR_H + 0.8 : DOOR_H;
       const h = Math.min(tall, ...walled.filter(r => r.shape === 'rect').map(r => r.h - 0.6)) - 0.1;

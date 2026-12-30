@@ -140,7 +140,12 @@ const Stage = (() => {
       seats.push(seat);
       // The local contestant is the camera. Claudia and everybody else
       // are the people visible in first person.
-      if (p.local) { mySeat = seat; figures.push(null); continue; }
+      if (p.local) {
+        mySeat = seat;
+        // At the table the camera leaves our seat during call-outs,
+        // slates and the walk out. Only those shots need our own figure.
+        if (o.dress !== 'table') { figures.push(null); continue; }
+      }
       /* How they dressed, which everybody agreed on in the lobby. A
          player who somehow arrived without a look still has to be
          somebody, so the old seat-derived palette is the fallback. */
@@ -154,6 +159,7 @@ const Stage = (() => {
       const facing = spot.face || cPos;
       fig.rotation.y = Math.atan2(facing.x - x, facing.z - z);
       fig.userData.playerId = p.id;
+      fig.userData.local = !!p.local;
       // at a table the hands rest on it; anywhere else, in the lap
       fig.userData.seatOpts = { table: o.dress === 'table' || o.dress === 'breakfast' };
       if (o.seated && seatedDress) Figure.setSeated(fig, true, { instant: true });
@@ -359,7 +365,7 @@ const Stage = (() => {
     function shotOn(playerId) {
       const seat = seats.find(s => s.id === playerId);
       if (!seat) return SHOTS.players();
-      if (seat.local) return SHOTS.table();
+      if (seat.local && o.dress !== 'table') return SHOTS.table();
       const seated = !!(o.seated && seatedDress);
       const head = V(seat.pos.x, seat.pos.y + (seated ? 1.12 : 1.45), seat.pos.z);
       const face = seat.face || cPos;
@@ -383,7 +389,7 @@ const Stage = (() => {
           if (g > room) { room = g; best = p; }
         }
         // whoever sits behind the lens is behind it: only the far side is in the frame
-        return { pos: best, look: head, fov: 30, speed: 1.6 };
+        return { pos: best, look: head, fov: 23, speed: 1.6 };
       }
       // standing, or a long table: in front of them, off to one side
       for (const [ang, dist] of [[0.55, 2.1], [-0.55, 2.1], [0.9, 1.7], [-0.9, 1.7]]) {
@@ -442,7 +448,8 @@ const Stage = (() => {
       const shot = make();
       scripted.targetPos.copy(clearOfProps(shot.pos.clone()));
       scripted.targetLook.copy(shot.look);
-      scripted.targetFov = shot.fov || 46;
+      const tight = o.dress === 'table' && typeof name === 'string' && name.startsWith('on:') && opts.push >= 0.18;
+      scripted.targetFov = tight ? 17 : shot.fov || 46;
       scripted.speed = opts.speed || shot.speed || 1;
       if (opts.cut) {
         scripted.pos.copy(scripted.targetPos);
@@ -453,7 +460,7 @@ const Stage = (() => {
         /* A cut that then creeps in: start a little further out and a
            little wider, and drift to the frame slowly. On television a
            face is cut to and then pushed in on, never whipped round to. */
-        if (opts.push) {
+        if (opts.push && !(o.dress === 'table' && GameState.data.settings.reducedMotion)) {
           const k = typeof opts.push === 'number' ? opts.push : 0.1;
           scripted.pos.sub(scripted.targetLook).multiplyScalar(1 + k).add(scripted.targetLook);
           clearOfProps(scripted.pos);
@@ -681,7 +688,7 @@ const Stage = (() => {
         const pid = f.userData.playerId;
         const heard = !!hearing && VoiceChat.talking(pid);
         Nametag.setLit(f.userData.tag, heard);
-        f.visible = !f.userData.hidden
+        f.visible = !f.userData.hidden && (o.dress !== 'table' || !f.userData.local || scripted.active)
           && f.position.distanceTo(camera.position)<65;
         /* Not over a scripted shot. The pouch going into the fire is
            the one minute of this game that is direction rather than
@@ -1166,7 +1173,7 @@ const Stage = (() => {
     }
     goblet.dispose();
     for (const part of [...glasses,...slates]) part.dispose();
-    candleLight(g,0,TOP+1.7,0,indoors?6:4,8);
+    g.userData.keyLight = candleLight(g,0,TOP+1.7,0,indoors?6:4,8);
     props.add(g);
     return g;
   }

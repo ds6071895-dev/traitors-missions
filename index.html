@@ -371,6 +371,12 @@
 <!-- ============ PARTY OVERLAYS ============
      Not screens: all three have to be readable over a vote panel, a
      mission HUD or a cutscene, so they layer like the subtitle does. -->
+<div id="table-call" hidden>
+  <select id="call-target" aria-label="Contestant to call out"></select>
+  <button id="call-submit" data-nav>Call Out</button>
+</div>
+<div id="call-news" role="status" aria-live="polite" aria-atomic="true"></div>
+<div id="slate-count" role="status" aria-live="polite" aria-atomic="true" hidden></div>
 <div id="floor-bar">
   <div class="fb-who" id="floor-who"></div>
   <div class="fb-clock" id="floor-clock">0:30</div>
