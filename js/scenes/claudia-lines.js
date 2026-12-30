@@ -247,57 +247,6 @@ const ClaudiaLines = (() => {
       [ "Look around this fire.", "One wrong pouch, and they win." ],
       [ "Take your time.", "Look them in the eye." ]
     ],
-    "historyOpen": [
-      [ "Now.", "Let me tell you what really happened." ],
-      [ "And now, the truth.", "All of it." ]
-    ],
-    /* The film of it (truth.js). Everybody hears the same words, so
-       nobody in them is ever "you". */
-    "truthTraitors": [
-      [ "Your Traitors.", "{names}." ],
-      [ "Here is who lied to you.", "{names}." ],
-      [ "It was {names}." ]
-    ],
-    "truthNobody": [
-      [ "There was no Traitor.", "There never was." ]
-    ],
-    "truthPoison": [
-      [ "{name} never felt a thing." ],
-      [ "It only took a moment.", "Poor {name}." ],
-      [ "{name} took it with a smile." ],
-      [ "One small thing, hand to hand.", "Goodnight, {name}." ],
-      [ "And {name} said thank you." ]
-    ],
-    "truthShield": [
-      [ "That should have been the end of {name}.", "The shield held." ],
-      [ "{name} was poisoned.", "And hard work saved them." ]
-    ],
-    "truthUnused": [
-      [ "{name} had the poison all day.", "And could not do it." ],
-      [ "{name} lost their nerve." ]
-    ],
-    "truthWrong": [
-      [ "{name} was telling the truth." ],
-      [ "You sent {name} away.", "Faithful." ],
-      [ "Look at {name}.", "Faithful, the whole time." ]
-    ],
-    "truthRight": [
-      [ "{name}.", "That one, you got right." ],
-      [ "{name} was a Traitor.", "And you saw it." ]
-    ],
-    "truthOfferYes": [
-      [ "They knocked for {name}.", "And {name} said yes." ]
-    ],
-    "truthOfferNo": [
-      [ "They knocked for {name}.", "And {name} said no." ]
-    ],
-    "closest": [
-      [ "Closest to the truth: {name}." ],
-      [ "{name} saw it first." ]
-    ],
-    "closestNone": [
-      [ "Not one of you saw it coming." ]
-    ],
     "breakfastSend": [
       [ "Eat.", "Then the round table." ],
       [ "Finish your coffee.", "The round table is waiting." ],

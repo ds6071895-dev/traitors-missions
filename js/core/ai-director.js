@@ -184,7 +184,6 @@ const AIDirector = (() => {
     aims.clear();
     fireWish.clear();
     sayings.length = 0;
-    thoughtsDone.clear();
     huddles.length = 0;
     soldOut.clear();
     allyAsks.clear();
@@ -2036,7 +2035,10 @@ const AIDirector = (() => {
 
   /* A voice model writes for the ear: strip what would read oddly. */
   function cleanChat(t) {
-    return String(t || '').replace(/\*[^*]{0,40}\*/g, ' ').replace(/\[[^\]]{0,60}\]/g, ' ')
+    // and never code: the server takes it out, and this is the last gate before a Traitor reads it
+    return String(t || '').replace(/```[a-z]*/g, ' ').replace(/(?:\b\w*_\w*\s*\(?\s*)?\{[^{}]*(?:\{[^{}]*\}[^{}]*)*(?:\}\s*\)?|$)/g, ' ')
+      .replace(/\b(?:vote_banish|go_for|speak_up|turret_choice|fire_decision|recruit_answer)\b(?:\s*\([^)]*\))?/g, ' ')
+      .replace(/\*[^*]{0,40}\*/g, ' ').replace(/\[[^\]]{0,60}\]/g, ' ')
       .replace(/^\s*["“]|["”]\s*$/g, '').replace(/\s+/g, ' ').trim().slice(0, 280);
   }
 
@@ -3705,39 +3707,12 @@ const AIDirector = (() => {
 
   /* ---------------- the night ---------------- */
 
-  /* At nightfall, what each AI really thought that day — for the end of
-     the game, where it is read out with everything else. Its own read
-     (see `suspicion`), in a sentence, with no extra call to the model. */
-  const thoughtsDone = new Set();
-  function noteThoughts(s) {
-    if (thoughtsDone.has(s.day) || !Session.recordThought) return;
-    thoughtsDone.add(s.day);
-    for (const b of bots) {
-      const me = Session.playerById(b.id);
-      if (!me || !me.alive) continue;
-      const v = Session.privateView(b.id) || {};
-      const traitor = v.role === 'traitor';
-      const read = suspicion(b.id, traitor).filter(x => x.score > 0 && x.score > -50);
-      const top = read[0];
-      let text;
-      if (traitor) {
-        text = top ? 'Wanted ' + top.name + ' gone: ' + (top.why[0] || 'too sharp by half') + '.'
-                   : 'Nobody was close. Kept smiling.';
-      } else {
-        text = top ? 'Suspected ' + top.name + (top.why.length ? ' — ' + top.why[0] : '') + '.'
-                   : 'Had no idea who it was.';
-      }
-      Session.recordThought(b.id, text);
-    }
-  }
-
   function recruitmentCandidates(v, botId) {
     return Session.alive().filter(p => v.night.candidates ? v.night.candidates.includes(p.id)
       : p.id !== botId && !(v.partners || []).includes(p.id));
   }
 
   function nightTick(s) {
-    noteThoughts(s);
     for (const b of bots) {
       const v = Session.privateView(b.id);
       if (!v) continue;

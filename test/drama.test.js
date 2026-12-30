@@ -93,26 +93,5 @@ function world() {
     ok(W.el('cine-card-title').textContent !== 'LATE', 'a cleared card stays cleared');
   });
 
-  await atest('what really happened: in the order it happened, by name, and you are "You"', async () => {
-    const ctx = H.load(['js/core/util.js', 'js/core/chores.js', 'js/scenes/truth.js', 'js/core/history-replay.js'], {});
-    const h = {
-      traitors: ['Morag', 'Ana'],
-      wise: { name: 'Bo', by: 'Morag' },
-      poisonings: [{ day: 0, by: 'Morag', target: 'Isla', shield: false }, { day: 1, by: 'Ana', target: null, shield: false }],
-      slates: [{ day: 0, kind: 'table', round: 0, votes: [{ voter: 'Bo', target: 'Morag' }, { voter: 'Ana', target: 'Bo' }] }],
-      nights: [{ day: 0, alone: false, carrier: 'Ana', offer: null, split: true }],
-      thoughts: [{ day: 0, name: 'Fergus', text: 'Suspected Bo.' }],
-      closest: [{ traitor: 'Morag', by: 'Bo', day: 0 }],
-    };
-    const c = ctx.HistoryReplay.cards(h, { you: 'Ana' });
-    eq(c.map(x => x.title), ['MORAG', 'YOU', 'MORAG → ISLA', 'LOST THEIR NERVE', 'BO'], 'the Traitors, then what mattered, and you are you');
-    eq(c.map(x => x.kicker), ['Traitor', 'Traitor', 'Day 1 · in the castle', 'Day 2 · in the castle', 'Closest to the truth'], 'day by day');
-    eq(c[2].lines[0], 'Goodnight, Isla.');
-    eq(c[3].lines[0], 'You had the poison all day, and never used it.');
-    eq(c[4].closest, 'Bo', 'and who got there first');
-    const none = ctx.HistoryReplay.cards({ traitors: [], nights: [], poisonings: [], slates: [], thoughts: [], closest: [] });
-    eq(none[0].title, 'NOBODY', 'a game with no Traitor says so');
-  });
-
   H.report();
 })();

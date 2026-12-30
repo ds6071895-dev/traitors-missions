@@ -383,12 +383,6 @@ smoke test after deployment.
   - **Between the rooms.** `scenes/vista.js` is a short film outside: drone shots of the
     estate, and Claudia walking and talking. `Music.vista` scores it, and as it ends it is
     already playing the link into the next room's piece.
-  - **What really happened.** `scenes/truth.js` ends the game with a film of it, shot in the
-    real castle with the real cast. It is under 40 seconds however many people played: the
-    Traitors, then the moments the game turned on in quick cuts (the first poisoning, whoever
-    changed sides, a Traitor caught, the worst mistake), then who got closest. `Truth.plan`
-    picks what is in it. `core/history-replay.js` writes the words over it, and tells the
-    same edit as cards when films are off.
   - **Private things stay private.** Both role cards share one sound, and nothing only you
     know changes what your speaker plays.
   - **Writing more.** The pieces are code: see `scripts/score/README.md`. A name in the map

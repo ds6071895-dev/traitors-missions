@@ -398,8 +398,15 @@ const Lobby = (() => {
   }
   function paintCast() {
     const c = castChoice();
+    /* A table that cannot hold three is not offered three. The choice is
+       kept, and comes back when enough people (or AIs) sit down; until
+       then the button lit is the number that would really be dealt. */
+    const n = tableSize(), real = +c.count ? String(Session.askedCount(c.count, n)) : c.count;
     document.querySelectorAll('#lobby-cast [data-cast]').forEach(b => {
-      const on = b.dataset.cast === c.count;
+      const on = b.dataset.cast === real;
+      const few = +b.dataset.cast > 0 && Session.askedCount(b.dataset.cast, n) < +b.dataset.cast;
+      b.disabled = few;
+      b.title = few ? 'Needs ' + Session.THREE_AT + ' or more at the table' : '';
       if (b.dataset.cast === 'random') b.textContent = rangeWords();
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');

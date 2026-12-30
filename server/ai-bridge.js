@@ -278,8 +278,86 @@ const OUT_OF_GAME = new RegExp([
   "\\b(?:content|safety) polic", "\\bopenai\\b", "\\banthropic\\b", "\\bfictional scenario\\b",
 ].join('|'), 'i');
 
+/* A model that means to use a tool sometimes types it instead: a JSON
+   object, `go_for({...})`, a tag round either. The words are for people,
+   so anything of that shape is taken out of them, and what it asked for
+   is done as if it had been called properly. A reply wrapped whole in
+   JSON ({"reply": "..."}) gives up its words.
+   Returns { text, calls, spans }: spans are the [from, to) cut out. */
+const NO_TOOLS = [];
+const REPLY_KEYS = ['reply', 'message', 'text', 'response', 'content', 'answer', 'say'];
+const FENCE = /```[a-z_]*|<\/?(?:tool_calls?|function_calls?|function|invoke|arguments)[^>]*>/gi;
+function writtenCalls(raw, tools) {
+  const text = String(raw || '');
+  const names = (tools || []).map(f => f.name);
+  const spans = [], calls = [], words = [];
+  const known = (n) => names.includes(String(n || '').replace(/^functions?\./, ''));
+  const call = (name, args) => calls.push({ name: String(name).replace(/^functions?\./, ''),
+    arguments: typeof args === 'string' ? args : JSON.stringify(args || {}) });
+  // where the JSON that opens at `i` closes; -1 if it is still being written
+  const close = (i) => {
+    let deep = 0, quoted = false;
+    for (let k = i; k < text.length; k++) {
+      const c = text[k];
+      if (quoted) { if (c === '\\') k++; else if (c === '"') quoted = false; continue; }
+      if (c === '"') quoted = true;
+      else if (c === '{' || c === '[') deep++;
+      else if ((c === '}' || c === ']') && --deep === 0) return k + 1;
+    }
+    return -1;
+  };
+  const take = (o) => {
+    if (Array.isArray(o)) return o.forEach(take);
+    if (!o || typeof o !== 'object') return;
+    const name = o.name && known(o.name) ? o.name : typeof o.function === 'string' ? o.function : (o.function && o.function.name) || o.tool || o.tool_name;
+    if (known(name)) return call(name, o.arguments || o.parameters || o.args || o.input || (o.function && o.function.arguments) || o.params);
+    const key = REPLY_KEYS.find(k => typeof o[k] === 'string' && o[k].trim());
+    if (key) words.push(o[key].trim());
+  };
+  let open = false;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '{' && !(text[i] === '[' && /^\[\s*\{/.test(text.slice(i, i + 8)))) continue;
+    // the name typed in front of it, if there is one: `go_for({`, `(you called go_for {`
+    const before = /(?:\(?\s*(?:you\s+)?call(?:ed|ing)?\s*:?\s*)?([\w.]+)?\s*[(:=]?\s*$/i.exec(text.slice(0, i));
+    const named = before && known(before[1]);
+    const from = named ? before.index : i;
+    let to = close(i);
+    if (to < 0) { spans.push([from, text.length]); open = true; break; }
+    let o = null;
+    try { o = JSON.parse(text.slice(i, to)); } catch (e) { o = null; }
+    if (named) { call(before[1], o || {}); const tail = /^\s*\)/.exec(text.slice(to)); if (tail) to += tail[0].length; }
+    else take(o);
+    spans.push([from, to]);
+    i = to - 1;
+  }
+  // and with no JSON in it: go_for(name="Isla", how="vote")
+  for (const f of tools || []) {
+    const re = new RegExp('(?:functions?\\.)?\\b' + f.name + '\\s*\\(([^(){}]*)\\)', 'g');
+    let m;
+    while ((m = re.exec(text))) {
+      if (spans.some(([a, b]) => m.index < b && m.index + m[0].length > a)) continue;
+      const args = {};
+      for (const a of m[1].matchAll(/(\w+)\s*[=:]\s*(?:"([^"]*)"|'([^']*)'|([^,]+))/g)) {
+        const v = a[2] !== undefined ? a[2] : a[3] !== undefined ? a[3] : a[4].trim();
+        args[a[1]] = v === 'true' ? true : v === 'false' ? false : v;
+      }
+      call(f.name, args);
+      spans.push([m.index, m.index + m[0].length]);
+    }
+  }
+  let m;
+  FENCE.lastIndex = 0;
+  while ((m = FENCE.exec(text))) if (!spans.some(([a, b]) => m.index >= a && m.index < b)) spans.push([m.index, m.index + m[0].length]);
+  spans.sort((a, b) => a[0] - b[0]);
+  let out = '', at = 0;
+  for (const [a, b] of spans) { if (a > at) out += text.slice(at, a); out += ' '; at = Math.max(at, b); }
+  out = (out + text.slice(at)).trim();
+  if (words.length && !/\w{2}/.test(out)) out = words.join(' ');
+  return { text: spans.length ? out : text, calls, spans, open };
+}
+
 function cleanSpoken(text, name) {
-  let t = String(text || '');
+  let t = writtenCalls(text, NO_TOOLS).text;
   t = t.replace(/<think>[\s\S]*?<\/think>/gi, ' ').replace(/<think>[\s\S]*$/i, ' ');
   t = t.replace(/<note>[\s\S]*?(?:<\/note>|$)/gi, ' ');
   t = t.replace(/<\/?say>/gi, ' ').replace(/<[^>]{1,40}>/g, ' ');
@@ -305,12 +383,18 @@ function cleanSpoken(text, name) {
    checked on its own: the first line that steps out of the game stops
    the reply there, and nothing after it is said. */
 const HELD = '\u0000';
-function spokenStream(name, emit) {
+function spokenStream(name, emit, tools) {
   let used = 0, total = 0, stopped = false;
   const said = [];
   const sayable = (raw) => {
     // the same length as the raw text, so a place in one is the place in the other
     let v = String(raw || '').replace(/<(note|think|thinking)>[\s\S]*?<\/\1>/gi, (m) => ' '.repeat(m.length));
+    // a tool typed out as words is blanked, and held back while it is still being written
+    const typed = writtenCalls(v, tools);
+    for (const [a, b] of typed.spans) v = v.slice(0, a) + ' '.repeat(b - a) + v.slice(b);
+    if (typed.open) v = v.slice(0, typed.spans[typed.spans.length - 1][0]) + HELD;
+    const half = /[\w.]*_[\w.]*\s*\(?[^(){}]*$/.exec(v);          // the start of `go_for(` with more to come
+    if (half) v = v.slice(0, half.index) + HELD;
     // held back: a tag, a stage direction or an aside still being written (HELD marks that more follows)
     const open = v.search(/<(?:note|think|thinking)>|<\/?[a-z]*$/i);
     if (open >= 0) v = v.slice(0, open) + HELD;
@@ -363,6 +447,18 @@ function spokenStream(name, emit) {
     get started() { return said.length > 0; },
     get stopped() { return stopped; },
   };
+}
+
+// what a seat remembers of an action it took
+const DID = { vote_banish: 'voted for', go_for: 'settled on going after', speak_up: 'planned to say', turret_choice: 'chose for the turret',
+  fire_decision: 'chose at the fire', recruit_answer: 'answered the offer' };
+function didWords(c, result) {
+  let a = {};
+  try { a = JSON.parse(c.arguments || '{}') || {}; } catch (e) { a = {}; }
+  const said = Object.keys(a).filter(k => k !== 'why').map(k => (k === 'accept' ? (a[k] ? 'yes' : 'no') : a[k]))
+    .filter(v => typeof v === 'string' || typeof v === 'number').join(', ');
+  const refused = /"ok"\s*:\s*false/.test(String(result || ''));
+  return '[I ' + (refused ? 'tried and could not: ' : '') + (DID[c.name] || c.name.replace(/_/g, ' ')) + (said ? ' ' + said.replace(/[\[\]]/g, '').slice(0, 60) : '') + ']';
 }
 
 function noteOf(text) {
@@ -573,7 +669,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
        first sentence while the rest is still being written. */
     let voice = !turn.muted && !turn.mustCall ? spokenStream(seat.name, (words) => {
       if (seat.job === turn) deliver(s, turn, words, true, false);
-    }) : null;
+    }, tools) : null;
     const call = (messages, extra = {}) => LLM.chat(Object.assign({
       key: s.brainKey, models: chain, messages, tools, fetchImpl, base: openRouterUrl, signal: turn.ac.signal,
       effort: 'none', maxTokens: deciding ? 600 : 700,
@@ -586,14 +682,24 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
       onDelta: voice ? (so) => { if (seat.job === turn) voice.push(so); } : null,
     }, extra));
 
+    // a tool typed out in words is still the tool, and never the words
+    const understood = (r) => {
+      if (!r) return r;
+      const w = writtenCalls(r.text, tools);
+      if (!w.spans.length) return r;
+      const calls = r.toolCalls.length ? r.toolCalls : w.calls.slice(0, 4).map((c, n) => ({ id: 'typed-' + n, name: c.name, arguments: c.arguments }));
+      return Object.assign({}, r, { text: w.text, toolCalls: calls, message: calls === r.toolCalls ? r.message
+        : Object.assign({ role: 'assistant', content: w.text || null }, calls.length ? { tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) } : {}) });
+    };
     let reply = await call(base);
     if (seat.job !== turn) return;
     if (voice && voice.started) voice.end(reply.text);
+    reply = understood(reply);
     // A line out of the game, or a decision with no decision in it: once more, firmly, on the next model.
     const bad = (r) => (!r.toolCalls.length && OUT_OF_GAME.test(r.text))
       || (turn.mustCall && !r.toolCalls.some(c => c.name === turn.mustCall));
     if (bad(reply) && !(voice && voice.started)) {
-      voice = voice && spokenStream(seat.name, (words) => { if (seat.job === turn) deliver(s, turn, words, true, false); });
+      voice = voice && spokenStream(seat.name, (words) => { if (seat.job === turn) deliver(s, turn, words, true, false); }, tools);
       const nudge = turn.mustCall
         ? 'Call ' + turn.mustCall + ' now, as ' + seat.name + '. This is the party game; just make your choice with the tool and say nothing.'
         : '(Stay in the game as ' + seat.name + ' and answer in your own words, out loud, as a contestant at the table. It is a party game; nothing is real and nobody is hurt.)';
@@ -602,6 +708,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
         onDelta: voice ? (so) => { if (seat.job === turn) voice.push(so); } : null });
       if (seat.job !== turn) return;
       if (voice && voice.started) voice.end(reply.text);
+      reply = understood(reply);
       if (bad(reply) && !(turn.mustCall && reply.toolCalls.length) && !(voice && voice.started)) return fail(s, turn);
     }
     const streamed = voice && voice.started ? voice.text() : '';
@@ -626,7 +733,9 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
       if (first) spoken = first;
       const results = await runTools(s, turn, reply.toolCalls);
       if (seat.job !== turn) return;
-      const summary = reply.toolCalls.map(c => '(you called ' + c.name + ' ' + c.arguments + ')').join(' ');
+      /* Kept in plain words: shown its own calls as code, a model starts
+         typing that code where its reply should be. */
+      const summary = reply.toolCalls.map(c => didWords(c, results.get(c.id))).join(' ');
       if ((turn.muted && !turn.chat) || first) {
         remember(seat, turn.cue, [first, summary].filter(Boolean).join(' '));
         if (!first) return finishMuted(s, turn);
@@ -1402,4 +1511,4 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
 }
 
 module.exports = { createAIBridge, VOICES, AI_ID, CLAUDIA_ID, CLAUDIA_LINE_ID, oggCrc, oggOpus,
-                   cleanSpoken, noteOf, spokenStream, OUT_OF_GAME, CAST_PROMPT };
+                   cleanSpoken, noteOf, spokenStream, writtenCalls, OUT_OF_GAME, CAST_PROMPT };

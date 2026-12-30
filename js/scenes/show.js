@@ -241,7 +241,6 @@ const Show = (() => {
         const s = Session.state;
         if (!s || s.phase !== 'verdict' || !s.outcome) return;
         if (Screens.current === 'verdict') return;
-        if (typeof HistoryReplay !== 'undefined' && HistoryReplay.playing) { tick(); return; }
         const talking = typeof Voice !== 'undefined' && Voice.speaking;
         quiet = talking ? 0 : quiet + 1;
         if (quiet < GUARD_QUIET) { tick(); return; }
@@ -253,26 +252,8 @@ const Show = (() => {
     tick();
   }
 
-  /* Before the panel: what really happened, once a game (see
-     history-replay.js). The panel waits for it, or for a skip. */
-  let replayed = null;
   function showVerdict(o) {
     clearTimeout(verdictGuard);
-    const st0 = Session.state || {};
-    const key = String(st0.startedAt || '') + ':' + String(st0.seed || '');
-    if (o && o.history && typeof HistoryReplay !== 'undefined' && replayed !== key) {
-      replayed = key;
-      Scenes.Cine.bars(false);
-      Scenes.Cine.card(null);
-      const V0 = Music.verdictCue(o);
-      Music.sectionAll(V0.credits, { at: 'bar', glide: 3 });
-      const me0 = (st0.players || []).find(p => p.local);
-      HistoryReplay.play(o.history, { you: me0 && me0.name, seed: st0.seed, day: st0.day, players: st0.players,
-                                      roles: o.roles, banished: st0.banished, credits: V0.credits })
-        .catch(() => {})
-        .then(() => { if (running) showVerdict(o); });
-      return;
-    }
     const el = (id) => document.getElementById(id);
     const won = !!o.won;
     // the fire keeps burning behind this, but the letterbox has done its

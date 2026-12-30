@@ -12,7 +12,7 @@
 const http = require('node:http');
 const { WebSocketServer, WebSocket } = require('ws');
 const { createServer } = require('../server');
-const { createAIBridge, CLAUDIA_ID, CLAUDIA_LINE_ID, cleanSpoken, OUT_OF_GAME, spokenStream } = require('../server/ai-bridge');
+const { createAIBridge, CLAUDIA_ID, CLAUDIA_LINE_ID, cleanSpoken, OUT_OF_GAME, spokenStream, writtenCalls } = require('../server/ai-bridge');
 const LLM = require('../server/llm');
 const H = require('./harness');
 const { atest, test, eq, ok, report } = H;
@@ -88,6 +88,7 @@ function fakes() {
           return b.model === 'anthropic/claude-haiku-5.5' ? reply(REFUSAL) : reply('Fine — it was Bo, with the candlestick.');
         }
         if (/Call vote_banish right now/.test(last)) return reply('', [['vote_banish', { name: 'Bo' }]]);
+        if (/^CHAT-TYPED/.test(last)) return reply('{"name":"turret_choice","arguments":{"kind":"none"}}');
         if (/^CHAT/.test(last)) return reply('', [['turret_choice', { kind: 'none' }]]);
         if (/DAILY/.test(last) && /:free$/.test(b.model)) return json(res, 429, { error: { message: 'Rate limit exceeded: free-models-per-day' } });
         if (/SLOW/.test(last)) await delay(250);
@@ -202,6 +203,31 @@ test('a written line is cleaned into words a voice can say', () => {
   eq(cleanSpoken('Right. <note>Bo is lying</note>', 'Isla'), 'Right.');
   eq(cleanSpoken('<think>plan: blame Bo</think>It was Bo.', 'Isla'), 'It was Bo.');
   ok(cleanSpoken('word '.repeat(200), 'Isla').length <= 421, 'a ramble is cut short');
+});
+
+test('a tool typed out as words is done, and never read by anybody', () => {
+  const tools = [{ name: 'go_for' }, { name: 'speak_up' }, { name: 'vote_banish' }];
+  const as = (raw) => { const w = writtenCalls(raw, tools); return [cleanSpoken(w.text, 'Isla'), w.calls.map(c => [c.name, JSON.parse(c.arguments).name])]; };
+  const typed = [
+    '{"name":"go_for","arguments":{"why":"she knows","name":"Bo","how":"poison"}} Right, Bo it is.',
+    'Right, Bo it is. go_for({"why":"x","name":"Bo","how":"vote"})',
+    '(you called go_for {"name":"Bo","how":"both"}) Right, Bo it is.',
+    '<tool_call>\n{"name": "go_for", "arguments": {"name": "Bo"}}\n</tool_call>\nRight, Bo it is.',
+    '```json\n[{"function":{"name":"go_for","arguments":"{\\"name\\":\\"Bo\\"}"}}]\n```\nRight, Bo it is.',
+    'Right, Bo it is. go_for(name="Bo", how="vote")',
+  ];
+  for (const t of typed) eq(as(t), ['Right, Bo it is.', [['go_for', 'Bo']]], t);
+  eq(as('{"reply": "Bo tonight. I agree."}'), ['Bo tonight. I agree.', []], 'a reply wrapped in JSON gives up its words');
+  eq(as('{"why":"thinking","how":"vote"}'), ['', []], 'loose JSON is nobody\'s business');
+  eq(as('Bo tonight {"name":"go_f'), ['Bo tonight', []], 'cut off half way');
+  eq(as('Plain words, said plainly.'), ['Plain words, said plainly.', []]);
+  // the same, arriving a piece at a time to be said aloud
+  for (const t of typed.slice(0, 3).concat(typed[5])) {
+    const said = [], v = spokenStream('Isla', (w) => said.push(w), tools);
+    for (let i = 1; i <= t.length; i++) v.push(t.slice(0, i));
+    v.end(t);
+    eq(said.join(' '), 'Right, Bo it is.', 'streamed: ' + t);
+  }
 });
 
 test('a reply being written is said a sentence at a time, notes and all held back', () => {
@@ -383,6 +409,17 @@ test('thinking is off where a model allows it, and as little as it allows where 
       eq(ops('done', i).at(-1).audio, false);
       await delay(100);
       eq([heard.length, fx.seen.speech.length], [0, speech], 'not a frame of it');
+    });
+
+    await atest('a tool typed into the Traitors\' chat is run, and only the words are posted', async () => {
+      const done = ops('done', i).length, texts = ops('text', i).length, calls = ops('tool', i).length;
+      A.Party.ai({ op: 'ask', id: i, text: 'CHAT-TYPED: anything tonight?', muted: true, chat: true });
+      await until(() => ops('tool', i).length === calls + 1);
+      const call = ops('tool', i).at(-1).calls[0];
+      eq([call.name, JSON.parse(call.arguments).kind], ['turret_choice', 'none']);
+      A.Party.ai({ op: 'tool', id: i, callId: call.callId, name: call.name, content: '{"ok":true}' });
+      await until(() => ops('done', i).length === done + 1);
+      eq(ops('text', i).slice(texts).map(m => m.text), ['Nobody tonight, then.']);
     });
 
     await atest('one AI voice has the room at a time', async () => {

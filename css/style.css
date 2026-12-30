@@ -1858,6 +1858,8 @@ select.nav-on{outline-offset:2px}
 .lr-control output{min-width:76px; text-align:right; font-variant-numeric:tabular-nums;
   color:var(--gold, #f2c14e); font-weight:700; white-space:nowrap}
 .lr-cast-chips .chip{flex:1; padding-left:6px; padding-right:6px}
+.chip:disabled{opacity:.32; cursor:not-allowed; filter:saturate(.4)}
+.chip:disabled:hover{background:rgba(255,255,255,.06)}
 /* a switch, not a tick box */
 .lr-toggle{cursor:var(--cur-hand, pointer)}
 .lr-toggle .lr-control{justify-content:flex-end}
@@ -3925,44 +3927,6 @@ body.touch:has(#touch-shoot.visible) #title-cast{--cap-room:calc(9vh + 250px)}
   .verdict-credits{height:auto; -webkit-mask-image:none; mask-image:none}
 }
 
-/* ---------------- history-replay.js: what really happened ----------------
-   A card at a time over the verdict's music, before the panel. Above the
-   titles (z 92), below the system toasts. */
-#history-replay{position:fixed; inset:0; z-index:93; display:none; align-items:center; justify-content:center;
-  padding:16px; background:radial-gradient(ellipse at 50% 45%, rgba(10,14,22,.82), rgba(3,5,9,.96)); color:var(--paper)}
-#history-replay.on{display:flex; animation:hr-fade .6s ease-out both}
-#history-replay.off{display:none}
-#history-replay .hr-card{max-width:min(640px,100%); text-align:center; opacity:0}
-#history-replay .hr-card.in{animation:ts-slam .55s cubic-bezier(.12,.9,.2,1) both}
-#history-replay .hr-kicker{font-size:clamp(11px,1.4vw,14px); letter-spacing:.38em; text-transform:uppercase;
-  color:var(--gold); margin-bottom:.7em}
-#history-replay .hr-title{font-family:'Cinzel', var(--display); font-weight:800; font-size:clamp(28px,6.5vw,72px);
-  letter-spacing:.1em; line-height:1.05; overflow-wrap:anywhere; text-shadow:0 6px 40px rgba(0,0,0,.85)}
-#history-replay .hr-card.traitor .hr-title{color:#ffd0d0; text-shadow:0 6px 40px rgba(0,0,0,.85), 0 0 60px rgba(220,20,40,.4)}
-#history-replay .hr-card.faithful .hr-title{color:#d4ffe6; text-shadow:0 6px 40px rgba(0,0,0,.85), 0 0 60px rgba(92,255,160,.3)}
-#history-replay .hr-card.wise .hr-title{color:#ffe7a8}
-#history-replay .hr-lines{margin-top:1.1em; font-size:clamp(14px,1.9vw,18px); line-height:1.6; color:rgba(238,244,251,.88)}
-#history-replay .hr-lines p{margin:.2em 0}
-#history-replay .hr-skip{position:absolute; right:max(16px,env(safe-area-inset-right)); bottom:max(16px,env(safe-area-inset-bottom))}
-/* the same words over the film (scenes/truth.js): low, and out of the way of it.
-   The picture is the point, so the panel lets it through. */
-#history-replay .hr-black{position:absolute; inset:0; background:#03050a; opacity:0; pointer-events:none; transition:opacity .3s linear}
-#history-replay.film{background:linear-gradient(to top, rgba(3,5,9,.42), rgba(3,5,9,.3) 30%, transparent 52%); animation:none; pointer-events:none;
-  align-items:flex-end; justify-content:flex-start;
-  padding:0 max(5vw,env(safe-area-inset-right)) calc(11.5vh + 98px) max(5vw,env(safe-area-inset-left))}
-#history-replay.film .hr-card{position:relative; z-index:1; text-align:left; max-width:min(680px,74vw)}
-#history-replay.film .hr-card.in{animation:hr-lower .5s cubic-bezier(.16,.9,.2,1) both}
-#history-replay.film .hr-card.gone{opacity:0; transition:opacity .22s linear}
-#history-replay.film .hr-kicker{letter-spacing:.24em; margin-bottom:.4em; text-shadow:0 1px 10px #000}
-#history-replay.film .hr-title{font-size:clamp(24px,4.6vw,56px)}
-#history-replay.film .hr-title:empty{display:none}
-#history-replay.film .hr-lines{margin-top:.45em; line-height:1.4; text-shadow:0 1px 10px #000, 0 0 2px #000}
-#history-replay.film .hr-card.open{max-width:none; width:100%; text-align:center; margin-bottom:22vh}
-#history-replay.film .hr-card.open .hr-title{font-size:clamp(28px,7vw,92px)}
-#history-replay.film .hr-skip{pointer-events:auto; z-index:2}
-@keyframes hr-lower{from{opacity:0; transform:translateY(14px)} to{opacity:1; transform:none}}
-@keyframes hr-fade{from{opacity:0} to{opacity:1}}
-@media (prefers-reduced-motion: reduce){ #history-replay .hr-card.in{animation:none; opacity:1} #history-replay.on{animation:none} }
 
 /* ===== vista.js: the films between rooms ===== */
 #vista{position:fixed; inset:0; z-index:12; pointer-events:none; opacity:0; visibility:hidden}
