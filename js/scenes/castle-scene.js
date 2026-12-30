@@ -846,6 +846,7 @@ class CastleScene {
   update(dt) {
     if (!this.stage) return;
     this.stage.update(dt);
+    if (this._gag) this._gag.step(dt);
     if (this._dim) this._dim.step(dt);
     if (this._wx) this._wx.step(dt);
     if (this._embers) this._embers = Reveal.updateEmbers(this.stage, this._embers, dt);

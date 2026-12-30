@@ -183,10 +183,16 @@ class RoundtableScene extends CastleScene {
       const f = Session.state.finale;
       if (f.stage === 'name') {
         await this._ballot();
+        // her name on a slate, but not on all of them: those ones are thrown away
+        const binned = Session.state.finale.wasted | 0;
+        if (this._alive && binned && Session.state.finale.stage !== 'claudia') {
+          await this._say(binned > 1 ? 'gagBinMany' : 'gagBinOne', { count: binned }, 'claudiaTight');
+        }
         // A sealed result can skip the names stage entirely.
         const next = Session.state.finale;
         if (this._alive && next.sealed && next.stage === 'reveal') await this._turnSlates();
-      } else if (f.stage === 'names') await this._turnSlates();
+      } else if (f.stage === 'claudia') await ClaudiaGag.table(this);
+      else if (f.stage === 'names') await this._turnSlates();
       else if (f.stage === 'reveal') await this._banish();
       else break;
     }
@@ -291,7 +297,7 @@ class RoundtableScene extends CastleScene {
     if (revote) {
       // a table that cannot decide goes up a semitone
       if (this.music) this.music.setKey(Music.sceneMusic('table', Session.state.seed, Session.state.day, { revote: f.nameRound }).key);
-    } else {
+    } else if (!f.again) {
       await this._say('tableClose', {}, 'claudia');
       if (!this._alive) return;
       await this._say('slateIntro', {}, 'claudia');
@@ -324,7 +330,11 @@ class RoundtableScene extends CastleScene {
               if (typeof Slate !== 'undefined') Slate.write(p.name);
               return { type: 'name', targetId: p.id, overrule: over };
             },
-          })),
+          })).concat(!revote && Session.canGag('table') ? [{
+            id: 'claudia', label: 'CLAUDIA', sub: 'She would never see it coming', tone: 'claudia', action: () => {
+              if (typeof Slate !== 'undefined') Slate.write('Claudia');
+              return { type: 'name', targetId: 'claudia' };
+            } }] : []),
           onPick: (opt) => { chose = opt.id; },
           toggle: wise ? {
             label: 'OVERRULE THE TABLE', sub: 'Wise One — once per game',

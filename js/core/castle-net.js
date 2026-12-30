@@ -265,7 +265,8 @@ const CastleNet = (() => {
     return false;
   }
 
-  const eyes = { reach, witnesses, presence, nearDoor, inDoorway };
+  const at = (id) => poses.get(id) || null;
+  const eyes = { reach, at, witnesses, presence, nearDoor, inDoorway };
 
   return { start, stop, publish, publishBots, get, now, roomOf, eyes, watchers, sees,
            all: () => poses, SEND_MS, IDLE_MS, DELAY, SIGHT, NEAR, FOV,

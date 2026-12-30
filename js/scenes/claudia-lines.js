@@ -463,6 +463,104 @@ const ClaudiaLines = (() => {
     "twistTableHeavyNone": [
       [ "Nobody held the shield.", "Every slate counts once." ]
     ],
+    /* For a game with the switch nobody is shown (claudia-gag.js). */
+    "gagFireRead": [
+      [ "It says… Claudia.", "That is me. I am Claudia." ],
+      [ "This one says… Claudia.", "I am checking. Yes. That is me." ]
+    ],
+    "gagFireThrew": [
+      [ "{name}.", "I gave you a castle." ],
+      [ "{name}.", "I learned your name. You will regret that." ]
+    ],
+    "gagFireThrewYou": [
+      [ "You.", "I gave you a castle." ],
+      [ "You.", "I learned your name. You will regret that." ]
+    ],
+    "gagFireRules": [
+      [ "Rules are rules.", "I wrote them.", "I was showing off." ],
+      [ "Whoever is named must go.", "I wrote that rule.", "I am an idiot." ]
+    ],
+    "gagFireLast": [
+      [ "Nobody touch my hair.", "Even if that is all there is." ],
+      [ "Hold my calls.", "Nobody touch my hair." ]
+    ],
+    "gagFireBack": [
+      [ "Did I miss anything?" ],
+      [ "Well. That was bracing." ]
+    ],
+    "gagFireHell": [
+      [ "I have been to hell.", "It is badly lit.", "I left them notes." ],
+      [ "I met the devil.", "He asked for a photograph.", "I said no." ]
+    ],
+    "gagFireKnow": [
+      [ "I know, Pibble.", "Thank you, Pibble. Out." ],
+      [ "It is a look, Pibble.", "Out." ]
+    ],
+    "gagFireAgain": [
+      [ "That vote did not count.", "Vote again. Leave me out of it." ],
+      [ "We will never speak of this.", "Vote again. Properly." ]
+    ],
+    "gagSlateOne": [
+      [ "Claudia.", "Somebody has misspelled a name." ],
+      [ "Claudia.", "That is not one of the players." ]
+    ],
+    "gagSlateTwo": [
+      [ "Claudia. Again.", "What a funny coincidence." ],
+      [ "Claudia.", "I am beginning to notice a theme." ]
+    ],
+    "gagSlateThree": [
+      [ "Claudia.", "I gave you breakfast." ],
+      [ "Claudia.", "I did your hair lights myself." ]
+    ],
+    "gagSlateFour": [
+      [ "Claudia.", "Right. I see. Give me those." ],
+      [ "Claudia.", "I own the chair you are sitting on." ]
+    ],
+    "gagSlateLast": [
+      [ "{name}. Not you as well.", "Claudia." ],
+      [ "{name}. I liked you.", "Claudia." ]
+    ],
+    "gagTableVerdict": [
+      [ "I have been banished.", "From my own table. In my own castle." ]
+    ],
+    "gagTableWords": [
+      [ "I have heard so many last words.", "They sound much worse from here." ],
+      [ "I would like to thank myself.", "I was wonderful." ]
+    ],
+    "gagTableLeave": [
+      [ "I am…", "extremely upset." ]
+    ],
+    "gagTableBack": [
+      [ "I am… the host.", "Sit down." ]
+    ],
+    "gagTableOut": [
+      [ "Out, Pibble.", "Put the biscuits down." ],
+      [ "Give me the cards, Pibble.", "Out." ]
+    ],
+    "gagTableAgain": [
+      [ "We will do that again.", "This time, write somebody else." ]
+    ],
+    "gagBinOne": [
+      [ "One slate says Claudia.", "Very brave. It is in the bin." ],
+      [ "Somebody has written Claudia.", "I know your handwriting. Bin." ]
+    ],
+    "gagBinMany": [
+      [ "{count} slates say Claudia.", "They are in the bin." ],
+      [ "{count} of you wrote Claudia.", "I am not angry. I am writing it down." ]
+    ],
+    "gagTeaIn": [
+      [ "Did you really think I would drink that?" ]
+    ],
+    "gagTeaPlant": [
+      [ "I gave it to the plant.", "The plant has resigned." ],
+      [ "I poured it in the plant.", "The plant was a Faithful." ]
+    ],
+    "gagTeaWaste": [
+      [ "Somebody wasted a whole bottle on me.", "Nobody is dead. Except the plant." ]
+    ],
+    "gagTeaOut": [
+      [ "Thank you, Pibble.", "You may stop trembling." ]
+    ],
     "boatsOpen": [
       [ "No table yet.", "Tonight, {count} of you cross the loch." ],
       [ "Look at the water.", "All {count} of you want to be across it." ],

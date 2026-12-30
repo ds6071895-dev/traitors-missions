@@ -983,6 +983,17 @@ const MusicCues = (() => {
     },
   };
 
+  /* Going for the host (claudia-gag.js), wherever it happens: sneaking,
+     grieving far too much, and coming back. The recorded score has
+     three pieces of its own for it; the synth plays the breakfast waltz
+     with a straight face, and then much too fast. */
+  for (const cue of [FINALE, ROUNDTABLE, MURDER]) {
+    const like = (sec, more) => Object.assign({}, sec, { layers: sec.layers.slice() }, more);
+    cue.sections.gagSneak = like(MURDER.sections.breakfast, { bpm: 126 });
+    cue.sections.gagMourn = like(MURDER.sections.absence);
+    cue.sections.gagGalop = like(MURDER.sections.breakfast, { bpm: 168 });
+  }
+
   const CUES = {
     title: TITLE, finale: FINALE, ceremony: CEREMONY, tasks: TASKS,
     roundtable: ROUNDTABLE, murder: MURDER, explore: EXPLORE, boats: BOATS,
@@ -1034,6 +1045,8 @@ const MusicCues = (() => {
     tasks: { work: 3, workHunt: 3, workReel: 3, workHeist: 3, workPipes: 3,
              bell: 3, bellHunt: 3, bellReel: 3, bellHeist: 3, bellPipes: 3, twist: 3 },
   };
+
+  for (const cue of ['finale', 'roundtable', 'murder']) Object.assign(ENERGY[cue], { gagSneak: 1, gagMourn: 0, gagGalop: 1 });
 
   /* What each room's kit is made of. The castle at work has a snare in
      it; the fire and the table are skins and horns; the night has a

@@ -167,6 +167,8 @@ const Bots = (() => {
       hideRoles: q.get('roles') === 'hidden',
       // `boats=off`: a big table without its evening on the loch
       lastBoat: q.get('boats') !== 'off',
+      // `claudia=1`: the switch nobody is shown (claudia-gag.js)
+      mischief: q.get('claudia') === '1',
     };
   }
 
@@ -395,7 +397,7 @@ const Bots = (() => {
     /* A table's ballot opens while the discussion is still going; the
        bots wait for the floor to close, as a person would. */
     if (s.floor && !s.floor.done) return;
-    const key = s.phase + '-' + s.day + '-' + f.round + '-' + f.nameRound;
+    const key = s.phase + '-' + s.day + '-' + f.round + '-' + f.nameRound + '-' + (f.again | 0);
     if (f.stage === 'decide') {
       for (const id of botIds()) {
         const p = Session.playerById(id);
@@ -478,6 +480,7 @@ const Bots = (() => {
       twistChance: cfg.twistChance === undefined ? null : cfg.twistChance,
       hideRoles: !!cfg.hideRoles,
       lastBoat: cfg.lastBoat !== false,
+      mischief: !!cfg.mischief,
       forceTwist: cfg.twist || null,
     });
     think();

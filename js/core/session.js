@@ -134,6 +134,7 @@ const Session = (() => {
       lastLook: new Map(),         // playerId -> the last presence note's key
       picks: {},                   // traitorId -> { kind: 'carrier'|'recruit'|'none', targetId }
       offer: null,                 // { targetId, endsAt, answer }
+      tea: false,                  // tonight's poison went into Claudia's cup
       victim: null,                // dies tonight, found at breakfast
       shieldHeld: null,            // playerId the shield saved from tonight's poison
       recruited: null,             // playerId turned tonight
@@ -389,6 +390,8 @@ const Session = (() => {
         ? Math.max(0, Math.min(1, Number(opts.twistChance))) : null,  // how often; null is the default
       hideRoles: !!(opts && opts.hideRoles),     // the host's switch: the banished never say what they were
       lastBoat: !(opts && opts.lastBoat === false),  // the host's switch: one night on the loch in a big game
+      mischief: !!(opts && opts.mischief),  // a switch nobody is shown: Claudia can be voted for, burned and poisoned (claudia-gag.js)
+      gags: {},                 // { fire, table, poison } — each of them happens to her once
       boats: null,              // the Last Boat, once it is played (boats.js); all of it is public
       twist: null,              // { day, id } — today's twist, said aloud (twists.js)
       twistsUsed: [],           // [{ day, id }] — in draw order
@@ -430,7 +433,7 @@ const Session = (() => {
                                  names: {}, nameQueue: [], namesShown: [], nameRound: 0,
                                  tied: null, lot: false, prevNames: null,
                                  pending: null, burned: [], lastTally: null,
-                                 overrule: null,
+                                 overrule: null, gag: null, again: 0,
                                  queue: [], opened: [], reason: null });
 
   /* A night starts from a party, not from nothing. The host draws the
@@ -676,6 +679,7 @@ const Session = (() => {
       case 'tasksTick': moved = action.authority ? tasksTick() : false; break;
       case 'decide':  moved = doDecide(action); break;
       case 'decisionPouch': moved = doDecisionPouch(action); break;
+      case 'claudiaBack': moved = action.authority ? doClaudiaBack() : false; break;
       case 'name':    moved = doName(action); break;
       case 'speakName': moved = doSpeakName(action); break;
       case 'reveal':  moved = doReveal(); break;
@@ -1007,6 +1011,13 @@ const Session = (() => {
     return d === null || d === undefined || d <= metres;
   };
 
+  // the table in the great hall where she leaves her tea
+  function nearTea(id) {
+    const at = eyes && eyes.at ? eyes.at(id) : null;
+    const tea = typeof Chores !== 'undefined' && Chores.TEA;
+    return !at || !tea || Math.hypot(at.x - tea.x, at.z - tea.z) <= Chores.REACH + 1.2;
+  }
+
   function myJob(p, jobId) {
     const list = secret.lists.get(p.id) || [];
     return list.find(t => t.id === jobId) || null;
@@ -1078,6 +1089,38 @@ const Session = (() => {
     return true;
   }
 
+  /* ---------------- Claudia, as a target ----------------
+     Only in a game where the host has found the switch. She can be
+     written on a slate, put in the fire, and given the poison, each once
+     a game, and she always comes back: nothing here can change who wins,
+     only make a round start again. */
+  const CLAUDIA = 'claudia';
+  const canGag = (kind) => !!state && state.mischief && !state.gags[kind];
+  // an AI goes along with the room: it is the people whose slates have to agree
+  const isPerson = (p) => !p.bot && !(rehearsal && /^bot\d+$/.test(p.id));
+
+  function beginGag(kind, info) {
+    const f = state.finale;
+    state.gags[kind] = true;
+    f.stage = 'claudia';
+    f.gag = Object.assign({ kind, seed: rngFor(SALT.tie ^ 0xc1a, state.seed).int(0, 9999) }, info);
+    GameState.logEvent('gag', kind === 'fire' ? 'Claudia went in the fire' : 'The table banished Claudia', {});
+  }
+
+  // she is back, and it never happened: the same question, asked again
+  function doClaudiaBack() {
+    const f = state.finale;
+    if ((state.phase !== 'finale' && state.phase !== 'table') || !f || f.stage !== 'claudia') return false;
+    f.votes = {}; f.decisionQueue = []; f.decisionsShown = [];
+    f.names = {}; f.nameQueue = []; f.namesShown = [];
+    f.wasted = null;
+    f.again = (f.again | 0) + 1;
+    secret.sealed = {};
+    secret.overrule = null;
+    f.stage = f.kind === 'fire' ? 'decide' : 'name';
+    return true;
+  }
+
   /* The murder. Only the carrier, only once, only on a Faithful, only
      standing next to them. It answers "nothing moved": a snapshot going
      out the instant it lands is a tell on the wire, so the only thing
@@ -1087,6 +1130,14 @@ const Session = (() => {
     const p = playerById(a.playerId);
     const t = playerById(a.targetId);
     if (!p || !p.alive || !isTraitor(p) || p.id !== secret.carrier) return false;
+    // into her tea: nobody dies of it, and the day's poison is gone
+    if (a.targetId === CLAUDIA) {
+      if (!canGag('poison') || !nearTea(p.id)) return false;
+      secret.poison = { by: p.id, target: CLAUDIA, at: clock() };
+      GameState.logEvent('poison', 'The poison found somebody', {});
+      emit('private');
+      return false;
+    }
     if (!t || !t.alive || isTraitor(t)) return false;
     if (!within(p.id, t.id, (typeof Chores !== 'undefined' ? Chores.REACH : 2) + 1)) return false;
     secret.poison = { by: p.id, target: t.id, at: clock() };
@@ -1124,6 +1175,8 @@ const Session = (() => {
     const sh = isTwist('noShield') ? null : shieldLeader();
     state.shield = sh ? Object.assign({ day: state.day }, sh) : null;
     secret.victim = secret.poison ? secret.poison.target : null;
+    // it was in Claudia's tea: tomorrow it is her chair that is empty, for a while
+    if (secret.victim === CLAUDIA) { secret.victim = null; secret.tea = true; }
     // the shield holds for tonight: the poison is in them, and it does not take
     if (sh && secret.victim === sh.id) {
       secret.victim = null;
@@ -1527,6 +1580,8 @@ const Session = (() => {
     state.lastBreakfastStyle = style;
     state.breakfast = { day: state.day, arrived: [], groups: 0, cars: 0, revealed: false, style, pairs,
                         victim: null, name: null, shielded: null, shieldName: null };
+    if (secret.tea) { secret.tea = false; state.gags.poison = true; state.breakfast.claudia = true;
+      state.breakfast.style = state.lastBreakfastStyle = 'walk'; }
     setPhase('breakfast', true);
     return true;
   }
@@ -1966,7 +2021,7 @@ const Session = (() => {
     if (state.phase !== 'finale' || f.stage !== 'decide') return false;
     const p = playerById(a.playerId);
     if (!p || !p.alive) return false;
-    if (a.choice !== 'end' && a.choice !== 'banish') return false;
+    if (a.choice !== 'end' && a.choice !== 'banish' && !(a.choice === CLAUDIA && canGag('fire'))) return false;
     if (f.votes[p.id] === a.choice) return false;
     f.votes[p.id] = a.choice;
     emit('vote', { playerId: p.id, stage: 'decide', choice: a.choice });
@@ -1976,6 +2031,9 @@ const Session = (() => {
 
   function beginDecisionReveal() {
     const f = state.finale;
+    // one pouch is enough to put her in it, and then nobody opens the others
+    const threw = alive().filter(p => f.votes[p.id] === CLAUDIA);
+    if (threw.length) return beginGag('fire', { by: threw[0].id, count: threw.length });
     const living = alive().slice().sort((a, b) => {
       const ac = f.votes[a.id] === 'end' ? 0 : 1;
       const bc = f.votes[b.id] === 'end' ? 0 : 1;
@@ -2029,13 +2087,15 @@ const Session = (() => {
     const f = state.finale;
     if ((state.phase !== 'finale' && state.phase !== 'table') || f.stage !== 'name') return false;
     const p = playerById(a.playerId);
-    const t = playerById(a.targetId);
+    // her name goes on a slate at the round table, on the first ballot of the night
+    const her = a.targetId === CLAUDIA && f.kind === 'table' && canGag('table') && !f.tied && !f.nameRound;
+    const t = her ? { id: CLAUDIA, alive: true } : playerById(a.targetId);
     if (!p || !p.alive || !t || !t.alive) return false;
     if (t.id === p.id) return false;                  // nobody names themselves
     if (f.tied && f.tied.indexOf(t.id) < 0) return false;
     /* The Wise One's overrule rides on their slate and stays in here
        until it is turned: the public ballot only ever shows a name. */
-    const over = !!a.overrule && canOverrule(p, f);
+    const over = !!a.overrule && !her && canOverrule(p, f);
     const was = !!secret.overrule && secret.overrule.by === p.id;
     /* A sealed day keeps the name itself in here: the public ballot
        says only that a slate is written. */
@@ -2068,6 +2128,7 @@ const Session = (() => {
 
   function beginNameReveal() {
     const f = state.finale;
+    if (claudiaNamed(f)) return;
     const o = secret.overrule;
     if (o && ((secret.sealed[o.by] || f.names[o.by]) !== o.targetId || !canOverrule(playerById(o.by), f)
               || !(playerById(o.targetId) || {}).alive)) secret.overrule = null;
@@ -2092,6 +2153,29 @@ const Session = (() => {
       if (wise) f.names[wise] = secret.sealed[wise];
       if (!f.nameQueue.length) resolveName();
     }
+  }
+
+  /* Every person at the table wrote Claudia: the AIs go along with it,
+     and she reads her own name off every slate in the room. Anything
+     less, and the slates with her name on are thrown away unread — which
+     the room is told, though not whose they were. */
+  function claudiaNamed(f) {
+    if (f.kind !== 'table') return false;
+    const wrote = (p) => secret.sealed[p.id] || f.names[p.id];
+    const hers = alive().filter(p => wrote(p) === CLAUDIA);
+    f.wasted = 0;
+    if (!hers.length) return false;
+    const people = alive().filter(isPerson);
+    if (canGag('table') && people.every(p => wrote(p) === CLAUDIA)) {
+      const order = alive().slice().sort((a, b) => a.seat - b.seat);
+      f.names = {};
+      secret.overrule = null;
+      beginGag('table', { names: order.map(p => p.id) });
+      return true;
+    }
+    for (const p of hers) { delete f.names[p.id]; delete secret.sealed[p.id]; }
+    f.wasted = hers.length;
+    return false;
   }
 
   function doSpeakName(a) {
@@ -2433,6 +2517,8 @@ const Session = (() => {
 
     // the running order, so a caller can validate a list of parts
     get PARTS() { return PARTS.slice(); },
+    // whether Claudia herself may be picked: 'fire', 'table' or 'poison' (claudia-gag.js)
+    canGag,
     // whether this night was dealt by the rehearsal door rather than the seed
     get rehearsal() { return rehearsal; },
 

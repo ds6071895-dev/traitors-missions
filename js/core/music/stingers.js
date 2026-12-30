@@ -398,6 +398,13 @@ const MusicStingers = (() => {
       [0, 7, 12, 14].forEach((s, i) => I.strings(S, t + 0.1 + i * 0.06, S.hz(oct(s, 3)), 3.4, 0.55, { art: 'swell', pri: 0, voices: 2, fam: 'hiStr' }));
     },
 
+    // four notes on a trombone: everybody knows which four
+    'gag-wah'(S, t) {
+      [14, 13, 12].forEach((s, i) => I.brass(S, t + i * 0.42, S.hz(oct(s, 2)), 0.34, 0.8, { pri: 0 }));
+      for (let i = 0; i < 6; i++) I.brass(S, t + 1.26 + i * 0.22, S.hz(oct(11, 2)), 0.2, 0.8 - i * 0.1, { pri: 0 });
+      I.crash(S, t + 2.8, 0, 0, 0.4);
+    },
+
     // the bedroom door, locked for the night
     'door-lock'(S, t) {
       I.tom(S, t, 0, 0, 0.8, { pri: 0 });

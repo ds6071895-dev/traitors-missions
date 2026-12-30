@@ -300,7 +300,19 @@ const AIDirector = (() => {
 
   /* ---------------- what each voice knows ---------------- */
 
-  const nameOf = (id) => { const p = Session.playerById(id); return p ? p.name : 'Somebody'; };
+  const nameOf = (id) => { if (id === 'claudia') return 'Claudia, the host'; const p = Session.playerById(id); return p ? p.name : 'Somebody'; };
+
+  /* The switch nobody is shown (claudia-gag.js): what has been done to
+     the host, once it has happened in front of everybody. */
+  function gagWords(s) {
+    const g = (s.mischief && s.gags) || {}, f = s.finale || {}, w = [];
+    if (g.fire) w.push('At the fire somebody threw Claudia, the host, into it. She turned to ashes, came straight back out, and made everybody vote again');
+    if (g.table) w.push('The whole table once voted to banish Claudia, the host. She stormed out, a nervous butler called Pibble stood in, and she came back and made everybody vote again');
+    if (g.poison && s.breakfast && (s.breakfast.claudia || s.phase !== 'breakfast')) w.push('A Traitor wasted a whole night\u2019s poison on Claudia\u2019s tea. She did not drink it, so nobody died that night');
+    if (!w.length) return '';
+    return w.join('. ') + '. It was ridiculous and you may laugh about it, but it changed nothing about who the Traitors are.'
+      + (f.stage === 'claudia' ? ' It is happening right now.' : '');
+  }
 
   function publicPicture() {
     const s = Session.state;
@@ -323,6 +335,7 @@ const AIDirector = (() => {
     } else if (shieldedTonight(s.shield && s.shield.id) && s.phase === 'night') {
       out.push(s.shield.name + ' holds the shield tonight: the poison cannot kill them.');
     }
+    { const g = gagWords(s); if (g) out.push(g); }
     const b = s.breakfast;
     if (b && b.day === s.day && b.shielded && (s.phase === 'breakfast' || s.phase === 'table')) {
       out.push('Yesterday the poison went into ' + b.shieldName + ', but they held the shield and survived. Whoever handed them something is the likely Traitor. This is the talk of the morning: argue about it — why would the Traitors go for ' + b.shieldName + '? What did ' + b.shieldName + ' know, or who were they getting close to? And did the Traitors know about the shield and do it on purpose, to look clean?');
@@ -971,7 +984,7 @@ const AIDirector = (() => {
           : lostPartners(b.id) ? 'Your fellow Traitor ' + lostPartners(b.id) + ' is gone: you are the only Traitor left. ' : 'You are the only Traitor. ')
         + 'Whatever is written in the secret Traitors\' chat stays there: never say it, quote it or hint at it out loud.'
         + (p ? (p.used ? (beforeBreakfast() ? ' Today the poison went into ' + nameOf(p.target)
-                                             + (shieldedTonight(p.target) ? ' — but they won the shield, so it will not kill them.' : ' — they die tonight.')
+                                             + (p.target === 'claudia' ? ', in her tea. Nobody dies tonight, and you find it very funny.' : shieldedTonight(p.target) ? ' — but they won the shield, so it will not kill them.' : ' — they die tonight.')
                                          : ' Yesterday the poison went into ' + nameOf(p.target) + '.') + ' Act as if you know nothing.'
                        : (p.mine ? ' You are carrying the poison today. Never give it to whoever leads the jobs: at the bell they win the shield.'
                                  : ' ' + nameOf(p.carrier) + ' is carrying the poison today.')) : '')
@@ -3587,7 +3600,7 @@ const AIDirector = (() => {
     // the voting is over: a ballot turn still open (a fallback vote, no tool call) is closed now
     if (f.stage !== 'name' && f.stage !== 'decide') for (const b of bots) closeSilent(b.id);
     if (s.floor && !s.floor.done) return;
-    const key = s.phase + ':' + s.day + ':' + f.round + ':' + f.nameRound + ':' + f.stage;
+    const key = s.phase + ':' + s.day + ':' + f.round + ':' + f.nameRound + ':' + (f.again | 0) + ':' + f.stage;
     let slot = 0;
     for (const b of bots) {
       const me = Session.playerById(b.id);
@@ -3649,7 +3662,7 @@ const AIDirector = (() => {
         return true;
       }
       const f = Session.state.finale;
-      return !!f && key === phase + ':' + day + ':' + f.round + ':' + f.nameRound + ':' + f.stage
+      return !!f && key === phase + ':' + day + ':' + f.round + ':' + f.nameRound + ':' + (f.again | 0) + ':' + f.stage
         && (f.stage === 'name' ? !f.names[botId] : f.stage === 'decide' && !f.votes[botId]);
     };
     const armFallback = () => {

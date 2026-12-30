@@ -31,6 +31,7 @@ const Chores = (() => {
 
   const VALUE = 500;               // into the pot, per job done
   const HOLD = 2.4;                // seconds a hand-over takes, letter or poison
+  const TEA = { x: -6.2, z: 7.9 };  // Claudia's tea table in the hall, in a game with the hidden switch on (claudia-gag.js)
   const REACH = 2.0;               // metres: close enough to hand somebody something
 
   /* What the puzzles are called, the verb on the prompt, and how to do
@@ -358,6 +359,6 @@ const Chores = (() => {
     return (TYPES[task.type] || {}).title + (s ? ' — ' + s.label : '');
   }
 
-  return { VALUE, HOLD, REACH, TYPES, ITEMS, STATIONS, ROOM_NAMES, roomName, station, deal, more, placeOf, describe,
+  return { VALUE, HOLD, REACH, TEA, TYPES, ITEMS, STATIONS, ROOM_NAMES, roomName, station, deal, more, placeOf, describe,
            dayPlan, wingOf, WING_NAMES };
 })();

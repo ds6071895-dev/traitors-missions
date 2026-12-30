@@ -50,6 +50,7 @@ const Show = (() => {
       twistChance: opts.twistChance === undefined ? null : opts.twistChance,
       hideRoles: !!opts.hideRoles,
       lastBoat: opts.lastBoat !== false,
+      mischief: !!opts.mischief,
       forceTwist: opts.forceTwist || null,
       cast: opts.cast || null,
       wants: opts.wants || null,

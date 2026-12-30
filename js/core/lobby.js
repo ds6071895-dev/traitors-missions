@@ -273,12 +273,43 @@ const Lobby = (() => {
     const twists = twistsOn();
     const hideRoles = hiddenOn();
     const lastBoat = boatsOn();
+    const mischief = GameState.settings.mischief === true;
     // the wants stay on this machine: the deal is drawn here and nowhere else
     const said = Object.assign({}, wants, { [Party.selfId()]: myWant() });
     const dealWants = {};
     for (const p of list) if (Object.hasOwn(said, p.id)) dealWants[p.id] = said[p.id];
-    Party.post('go', { seed, players, ai: aiOn, taskSeconds, tableTalk, twistsEarly, twistChance, cast, twists, hideRoles, lastBoat });
-    launch(seed, players, aiOn, taskSeconds, cast, dealWants, twists, hideRoles, { tableTalk, twistsEarly, twistChance, lastBoat });
+    Party.post('go', { seed, players, ai: aiOn, taskSeconds, tableTalk, twistsEarly, twistChance, cast, twists, hideRoles, lastBoat, mischief });
+    launch(seed, players, aiOn, taskSeconds, cast, dealWants, twists, hideRoles, { tableTalk, twistsEarly, twistChance, lastBoat, mischief });
+  }
+
+  /* The portrait of the host. It is only a picture. A person running the
+     room who will not leave it alone is asking for `mischief`
+     (claudia-gag.js), and the same again puts it back. Said nowhere else. */
+  const POKES = 7;
+  let pokes = 0, pokeRest = null;
+  function poke() {
+    const c = el('lobby-cameo'), out = el('lobby-cameo-says');
+    if (!c || !out) return;
+    pokes++;
+    clearTimeout(pokeRest);
+    c.classList.remove('poke'); void c.offsetWidth; c.classList.add('poke');
+    const on = GameState.settings.mischief === true;
+    let line = '';
+    if (!Party.isHost) line = pokes < 3 ? '' : ['Paws off.', 'I am working.', 'You are not even the host.'][(pokes - 3) % 3];
+    else if (pokes < POKES) line = ['', '', 'Yes?', 'Stop that.', 'I have people for this.', 'Once more. I dare you.'][pokes - 1];
+    else {
+      pokes = 0;
+      GameState.settings.mischief = !on;
+      GameState.save();
+      line = on ? 'Good. My dignity is restored.' : 'Fine. Let us see you try it on me.';
+      if (typeof AudioBus !== 'undefined') AudioBus.play(on ? 'gag-slide' : 'gag-kazoo', on ? { secs: 0.6 } : {});
+    }
+    if (pokes && typeof AudioBus !== 'undefined') AudioBus.play(pokes > 2 ? 'gag-boing' : 'ui-click');
+    c.classList.toggle('cross', pokes > 2);
+    c.classList.toggle('game', !pokes && !on && Party.isHost);
+    if (line) out.textContent = line;
+    c.classList.toggle('says', !!line);
+    pokeRest = setTimeout(() => { pokes = 0; c.classList.remove('says', 'cross', 'game', 'poke'); }, 3200);
   }
 
   /* How long the day in the castle lasts: the host's to set, never under
@@ -462,7 +493,7 @@ const Lobby = (() => {
       Show.beginParty({ seed, players: seated, host: Party.isHost, ai: aiOn || null, taskSeconds, tableTalk: more.tableTalk || null,
                         twists: twists !== false, twistsEarly: !!more.twistsEarly,
                         twistChance: Number.isFinite(more.twistChance) ? more.twistChance : null,
-                        hideRoles: !!hideRoles, lastBoat: more.lastBoat !== false, cast: cast || null, wants: Party.isHost ? dealWants || null : null });
+                        hideRoles: !!hideRoles, lastBoat: more.lastBoat !== false, mischief: !!more.mischief, cast: cast || null, wants: Party.isHost ? dealWants || null : null });
     }, 420);
   }
 
@@ -545,6 +576,8 @@ const Lobby = (() => {
       if (typeof AudioBus !== 'undefined') AudioBus.play('ui-click');
       paint();
     }));
+    const cameo = el('lobby-cameo');
+    if (cameo) cameo.addEventListener('click', poke);
     const want = el('lobby-want');
     if (want) want.addEventListener('input', () => {
       GameState.settings.traitorWant = Number(want.value);
@@ -611,7 +644,7 @@ const Lobby = (() => {
       if (Party.isHost || started || !data) return;
       started = true;
       launch(data.seed, data.players || [], data.ai || null, data.taskSeconds, data.cast || null, null, data.twists,
-             !!data.hideRoles, { tableTalk: data.tableTalk || null, twistsEarly: !!data.twistsEarly, lastBoat: data.lastBoat !== false,
+             !!data.hideRoles, { tableTalk: data.tableTalk || null, twistsEarly: !!data.twistsEarly, lastBoat: data.lastBoat !== false, mischief: !!data.mischief,
                                  twistChance: Number.isFinite(data.twistChance) ? data.twistChance : null });
     });
     VoiceChat.on('state', paint);

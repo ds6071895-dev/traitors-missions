@@ -408,6 +408,7 @@ smoke test after deployment.
 ?bots=all&traitor=you       you are a Traitor (and carry the poison)
 ?bots=all&traitor=none      nobody is
 ?bots=finale&target=you     and they all name you
+?bots=all&claudia=1         the thing the lobby does not mention (js/scenes/claudia-gag.js)
 ```
 
 Both rehearsal levers — choosing the Traitor and skipping parts — are refused unless the

@@ -379,6 +379,7 @@ class FinaleScene {
     while (this._alive && Session.state.phase === 'finale' && guard++ < 48) {
       const stage = Session.state.finale.stage;
       if (stage === 'decide') await this._decide();
+      else if (stage === 'claudia') await ClaudiaGag.fire(this);
       else if (stage === 'decisions') await this._decisions();
       else if (stage === 'name') await this._name();
       else if (stage === 'names') await this._names();
@@ -429,7 +430,8 @@ class FinaleScene {
      end it, or banish again. */
   async _decide() {
     const f = Session.state.finale;
-    if (f.round > 0) await this._say('againAfterFaithful', {}, 'players');
+    const again = f.again | 0;               // the same question twice: see claudia-gag.js
+    if (f.round > 0 && !again) await this._say('againAfterFaithful', {}, 'players');
     if (!this._alive || Session.state.finale.stage !== 'decide') return;
     RoomUI.hideBoard();
     this._floorWho = null;
@@ -443,7 +445,7 @@ class FinaleScene {
     /* The floor goes round once a night at the fire, and that is when
        she gives the rule. A later round goes straight to the question:
        nobody gets another turn, so she must not promise one. */
-    if (f.round === 0) {
+    if (f.round === 0 && !again) {
       this._courtesy(true);
       await this._say('floorOpen', {}, 'players');
       if (!this._alive) return;
@@ -455,7 +457,7 @@ class FinaleScene {
 
     this._cue('ballot', { at: 'bar', fill: true });
     if (this.music) this.music.setIntensity(1);
-    await this._say('fireOfTruth', {}, 'claudia');
+    if (!again) await this._say('fireOfTruth', {}, 'claudia');
     if (!this._alive) return;
     await this._lookRound();
     if (!this._alive) return;
@@ -473,7 +475,9 @@ class FinaleScene {
             action: { type: 'decide', choice: 'end' } },
           { label: 'BANISH AGAIN', sub: 'There is still a Traitor here', tone: 'banish',
             action: { type: 'decide', choice: 'banish' } },
-        ],
+        ].concat(Session.canGag('fire') ? [
+          { label: 'THROW CLAUDIA IN', sub: 'She did say anybody could go', tone: 'claudia',
+            action: { type: 'decide', choice: 'claudia' } }] : []),
       });
     }
     await this._waitFor(() => Session.state.finale.stage !== 'decide' || Session.state.phase !== 'finale');
@@ -1354,6 +1358,7 @@ class FinaleScene {
       if (k >= 1) this._settle = null;
     }
     this.stage.update(dt);
+    if (this._gag) this._gag.step(dt);
     if (this._wx) this._wx.step(dt);
     this._stepMe(dt);
     this._updatePouch(dt);
@@ -1362,6 +1367,7 @@ class FinaleScene {
 
   dispose() {
     this._alive = false;
+    if (this._gag) this._gag.dispose();
     this._waits.forEach(cancel => { try { cancel(false); } catch (e) {} });
     this._waits.clear();
     if (this._offNet) { this._offNet(); this._offNet = null; }

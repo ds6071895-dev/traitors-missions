@@ -1468,6 +1468,8 @@ body[data-screen="mparty"] #menu-bg{opacity:1}
 .btn.vote-btn.v-end .vb-label{color:var(--mint)}
 .btn.vote-btn.v-banish, .btn.vote-btn.v-name{border-color:rgba(216,30,64,.45)}
 .btn.vote-btn.v-banish .vb-label, .btn.vote-btn.v-name .vb-label{color:#ff5470}
+.btn.vote-btn.v-claudia{border-color:rgba(255,140,60,.55); transform:rotate(-1.2deg)}
+.btn.vote-btn.v-claudia .vb-label{color:#ffb066}
 .btn.vote-btn.v-wise{border-color:rgba(242,193,78,.5)}
 .btn.vote-btn.v-wise .vb-label{color:var(--gold)}
 .btn.vote-btn:hover:not(:disabled), .btn.vote-btn.nav-on{background:rgba(22,38,56,.95)}
@@ -1825,6 +1827,23 @@ select.nav-on{outline-offset:2px}
   color:var(--gold); font-weight:800;
 }
 .lr-status{font-size:13px; color:var(--muted)}
+/* your host, in oils: she does not like being poked */
+.lr-foot{display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:34px}
+.lr-cameo{position:relative; flex:none; width:38px; height:47px; margin:-8px 0; user-select:none; -webkit-user-select:none; -webkit-tap-highlight-color:transparent; touch-action:manipulation}
+.lr-cameo svg{display:block; width:100%; height:100%; filter:drop-shadow(0 3px 7px rgba(0,0,0,.5))}
+.lr-cameo.poke svg{animation:cameo-poke .32s ease-out}
+.lr-cameo .lc-grin{display:none}
+.lr-cameo .lc-brows path{transition:transform .2s; transform-box:fill-box; transform-origin:center}
+.lr-cameo.cross .lc-brows .l{transform:translateY(1.4px) rotate(18deg)}
+.lr-cameo.cross .lc-brows .r{transform:translateY(1.4px) rotate(-18deg)}
+.lr-cameo.game .lc-mouth{display:none}
+.lr-cameo.game .lc-grin{display:inline}
+.lr-cameo.game .lc-brows .r{transform:translateY(-2px) rotate(8deg)}
+.lc-says{position:absolute; right:calc(100% + 10px); top:50%; transform:translateY(-50%); padding:7px 12px; border-radius:12px;
+  background:#f6eedd; color:#2a1a16; font:italic 14px Georgia,serif; white-space:nowrap; opacity:0; transition:opacity .18s; pointer-events:none; z-index:3}
+.lr-cameo.says .lc-says{opacity:1}
+@keyframes cameo-poke{30%{transform:rotate(-9deg) scale(1.06)} 65%{transform:rotate(6deg)} 100%{transform:none}}
+@media (prefers-reduced-motion:reduce){.lr-cameo.poke svg{animation:none}}
 .lr-seat.ai{border-color:rgba(125,252,208,.32); background:rgba(125,252,208,.06)}
 .lr-seat.ai .lr-tag{color:var(--mint)}
 /* The room's settings: one row per choice — what it is on the left,

@@ -194,7 +194,8 @@ class BreakfastScene extends CastleScene {
     // back in the day's key, as if nothing had happened
     this.music = Music.murder('dawn', Music.sceneMusic('breakfast', s.seed, s.day));
     if (typeof Titles !== 'undefined') Titles.slam('BREAKFAST', { kicker: 'Day ' + ((s.day | 0) + 2) + ' · Morning', sub: 'Not everyone will come down.' });
-    await this._say(s.breakfast && s.breakfast.style === 'rollcall' ? 'rollcallOpen' : 'breakfastOpen', {}, null);
+    if (s.breakfast && s.breakfast.claudia) await ClaudiaGag.breakfastOpen(this);
+    else await this._say(s.breakfast && s.breakfast.style === 'rollcall' ? 'rollcallOpen' : 'breakfastOpen', {}, null);
     if (!this._alive) return;
     if (this.music) this.music.section('breakfast', { at: 'bar', glide: 3 });
 
@@ -232,6 +233,8 @@ class BreakfastScene extends CastleScene {
       }
       Scenes.Drama.end(this.stage, this.music);
       if (this.stage) this.stage.setGaze(null);
+    } else if (b.claudia) {
+      await ClaudiaGag.breakfast(this);
     } else if (b.shielded) {
       // the poison was in them, and the shield held: everybody looks at them
       const saved = Session.playerById(b.shielded);

@@ -149,6 +149,13 @@ const MusicTrackMap = (() => {
     },
   };
 
+  // going for the host (claudia-gag.js), in whichever room it happens
+  for (const room of ['finale', 'roundtable', 'murder']) {
+    sections[room].gagSneak = { bed: ['silly-1'], part: 'intro' };
+    sections[room].gagMourn = { bed: ['mourn-1'], part: 'intro' };
+    sections[room].gagGalop = { bed: ['galop-1'], part: 'intro' };
+  }
+
   /* The stingers. Both colours of the hill's role card are the same hit:
      the music on your phone is heard by every open microphone in the
      room, and a different sound for a Traitor would tell them. */
@@ -189,6 +196,7 @@ const MusicTrackMap = (() => {
     'shield-held': BREATHE,
     'door-lock': BREATHE,
     'cast-off': ['castoff-1'],
+    'gag-wah': ['wah-1'],
     walkout: NONE,
     'prefinale-arrive': BREATHE,
     'poison-done': NONE,

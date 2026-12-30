@@ -70,6 +70,10 @@ class TasksScene {
       return [seat.id, { x: l.x, z: l.z }];
     }));
     this._buildStations();
+    if (typeof ClaudiaGag !== 'undefined' && ClaudiaGag.offered()) {
+      this._tea = this._clearSpot(Chores.TEA.x, Chores.TEA.z);
+      ClaudiaGag.teaTable(this.stage, this._tea);
+    }
     this.stage.update(0);
     this._wx = typeof Weather !== 'undefined' ? Weather.fx(this.stage, this.stage.land && this.stage.land.weather) : null;
     return this.stage.view;
@@ -336,6 +340,7 @@ class TasksScene {
   _toggleNotes(on) { if (typeof Notebook !== 'undefined') Notebook.toggle(on); }
 
   _name(id) {
+    if (id === 'claudia') return 'Claudia’s tea';
     const p = Session.playerById(id);
     return p ? (p.local ? 'You' : p.name) : 'somebody';
   }
@@ -405,7 +410,8 @@ class TasksScene {
       d.role.classList.toggle('used', !!p.used);
       const carrier = Session.playerById(p.carrier);
       d.role.innerHTML = p.used
-        ? '<b>DONE.</b> The poison is in ' + castleEsc(this._name(p.target)) + '. It takes tonight. Act normal.'
+        ? p.target === 'claudia' ? '<b>DONE.</b> The poison is in Claudia’s tea. You are an idiot. Act normal.'
+        : '<b>DONE.</b> The poison is in ' + castleEsc(this._name(p.target)) + '. It takes tonight. Act normal.'
         : p.mine ? '<b>YOU CARRY THE POISON.</b> Hold <b>F</b> beside a Faithful. Before the bell — or you are exposed.'
         : '<b>' + castleEsc(carrier ? carrier.name.toUpperCase() : 'YOUR PARTNER') + ' CARRIES IT.</b> Cover for them.';
       d.poison.hidden = !(p.mine && !p.used);
@@ -805,7 +811,10 @@ class TasksScene {
     let door = this._dead ? null : CastleLayout.doorNear(me.x, me.z, 1.6);
     if (door && job && jd < Math.hypot(door.x - me.x, door.z - me.z)) door = null;
 
-    const who = this._dead ? null : this._facingWho(dt);
+    let who = this._dead ? null : this._facingWho(dt);
+    // nobody in front of you, and her tea is: somebody with a bottle could be very stupid here
+    if (!who && !this._dead && this._tea && ClaudiaGag.offered() && v.poison && v.poison.mine && !v.poison.used
+        && Math.hypot(this._tea.x - me.x, this._tea.z - me.z) < 1.5) who = { id: 'claudia', name: 'Claudia’s tea' };
     const letter = who && (v.jobs || []).find(j => j.kind === 'letter' && !j.done && j.target === who.id);
     const partners = new Set(v.partners || []);
     const canPoison = who && v.poison && v.poison.mine && !v.poison.used && !partners.has(who.id);
@@ -836,7 +845,7 @@ class TasksScene {
 
     const rows = [];
     if (letter) rows.push(['E', 'Hold to hand ' + who.name + ' the letter']);
-    if (canPoison) rows.push(['F', 'Hold to slip ' + who.name + ' the poison']);
+    if (canPoison) rows.push(['F', who.id === 'claudia' ? 'Hold to poison Claudia’s tea' : 'Hold to slip ' + who.name + ' the poison']);
     const doorShut = door && !!(Session.state.doors || {})[door.id];
     // a door does not shut on somebody standing in it — you included
     const jammed = door && !doorShut && this._inDoorway(door);
