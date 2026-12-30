@@ -129,7 +129,7 @@ const EstateHouse = (() => {
     // plaster face makes the two undersides fight as the camera moves.
     function upperRooms() {
       const {layout, floor, zOffset} = plan;
-      const room = layout.byId;
+      const room = layout.byId, SET = .04;
       const ceiling = r => floor + r.h + .15;
       function range(first,h,rise,cross=false,last=first) {
         const a=room(first), b=room(last);
@@ -137,11 +137,14 @@ const EstateHouse = (() => {
         const bedrooms=first==='bed0';
         const w=b.x1-a.x0+.5, d=b.z1-a.z0+.5;
         const base=Math.max(ceiling(a),ceiling(b),bedrooms?ceiling(room('corridor')):0);
-        wing(x,z,w,d,h,rise,cross,base);
+        // Two centimetres inside the wall line. On it, this stone shared a
+        // plane with the inside face of a taller room next door, and the
+        // two flickered: most of the conservatory's north wall.
+        wing(x,z,w-SET,d-SET,h,rise,cross,base);
         for(const r of [a,b]) {
           const bottom=ceiling(r);
           if(bottom<base) {
-            box('stone',bedrooms?w:r.x1-r.x0+.5,base-bottom,r.z1-r.z0+.5,
+            box('stone',(bedrooms?w:r.x1-r.x0+.5)-SET,base-bottom,r.z1-r.z0+.5-SET,
               bedrooms?x:(r.x0+r.x1)/2,(base+bottom)/2,(r.z0+r.z1)/2+zOffset);
           }
         }

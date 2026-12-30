@@ -502,20 +502,19 @@ const Truth = (() => {
     flight(s) {
       const path = curve([[0, 2.7, 17.2], [0, 2.3, 12], [0, 1.95, 6], [0, 1.9, 2.2], [.3, 2.15, -1.5], [.5, 2.35, -6], [.1, 2.0, -11.2],
                           [0, 2.5, -14.2], [0, 4.6, -16.6], [0, 5.0, -18.2], [.25, 5.15, -19.3]]);
-      const aim = V(0, TURRET.y + 1.0, TURRET.z), a = V(), b = V();
+      const aim = V(0, TURRET.y + 1.0, TURRET.z), a = V();
       s.traitors.slice(0, this.plot.length).forEach((n, i) => this.sitPlot(n, i, { mood: 'smug' }));
       let opened = false;
       return (t, u) => {
         // for whoever would rather not be run through a house: only the last few steps
-        const e = still() ? mix(.88, 1, ease(u)) : mix(u, ease(u), .7);
-        path.getPointAt(e, a); path.getPointAt(Math.min(1, e + .1), b);
+        // (nor is anybody else run through the whole of it: it picks up at the stair)
+        const e = still() ? mix(.88, 1, ease(u)) : mix(.6, 1, mix(u, ease(u), .6));
+        path.getPointAt(e, a);
         this.pose.pos.copy(this.P(a.x, a.y, a.z));
-        if (e > .9) b.lerp(aim, ease((e - .9) / .1));
-        b.lerp(aim, ease((e - .68) / .3));
-        this.pose.look.copy(this.P(b.x, b.y, b.z));
-        this.pose.fov = mix(74, 52, ease((e - .75) / .25));
-        this.pose.roll = .06 * Math.sin(e * 9);
-        if (!opened && e > .6) { opened = true; this.land.setDoor('turret', false); if (this.o.sound) this.o.sound('door-open'); }
+        // one thing to look at the whole way, the room it ends in, so the view never swings
+        this.pose.look.copy(this.P(aim.x, aim.y, aim.z - 2.5));
+        this.pose.fov = mix(60, 50, ease((e - .6) / .4));
+        if (!opened && e > .72) { opened = true; this.land.setDoor('turret', false); if (this.o.sound) this.o.sound('door-open'); }
       };
     },
     traitor(s) {
@@ -525,7 +524,7 @@ const Truth = (() => {
     // a table laid for people who never came
     nobody() {
       return (t, u) => {
-        const a = .6 + u * 1.1;
+        const a = .9 + u * .5;
         this.pose.pos.copy(this.P(TURRET.x + Math.sin(a) * 2.7, TURRET.y + 2.5 - u * .7, TURRET.z + Math.cos(a) * 2.7));
         this.pose.look.copy(this.P(TURRET.x, TURRET.y + .8, TURRET.z)); this.pose.fov = 46;
       };
@@ -570,12 +569,12 @@ const Truth = (() => {
         const f = ease((t - .72) / .22), end = ease((t - (s.secs - .3)) / .25);
         this.scale = still() ? 1 - .97 * f : Math.max(.012, 1 - f + end * .6);
         if (!stopped && t > .74) { stopped = true; if (this.o.onFreeze) this.o.onFreeze(s); }
-        const turn = still() ? .25 : 1, w = ease(t / s.secs) * turn;
-        const a = way > 0 ? ring.from + ring.span * w : ring.from + ring.span * (1 - w);
+        const w = ease(t / s.secs);
+        // a slow walk, no faster than ten degrees a second or so, in the middle of the clear stretch
+        const arc = Math.min(ring.span, (still() ? 3 : 9) * D2R * s.secs), a = ring.from + ring.span / 2 + way * arc * (w - .5);
         const r = ring.at(a) * mix(1, .82, w);
         this.pose.pos.set(T.x + Math.sin(a) * r, T.y + mix(1.5, 1.22, ease(w * 1.3)), T.z + Math.cos(a) * r);
         this.pose.look.set(M.x, M.y + mix(.2, .12, w), M.z); this.pose.fov = mix(52, 44, w) + Math.max(0, 1.5 - r) * 14;
-        this.pose.roll = .04 * Math.sin(w * Math.PI) * way;
         if (by) Figure.handAt(by, hand);
         if (hand.lengthSq() === 0) hand.copy(M);
         this.venom(hand, .25 + .75 * f, w * 5);
@@ -610,7 +609,7 @@ const Truth = (() => {
       const sat = this.sitTable(s.votes);
       const up = (n) => { const f = this.fig(n); return f && V(f.position.x * 1, 1.28, f.position.z); };
       s.votes.forEach((v, i) => { const a = up(v.by), b = up(v.to); if (a && b) this.beam(a, b, v.hit ? GOLD : BLOOD, .25 + i * .8 / s.votes.length); });
-      const spin = still() ? .1 : .62, a0 = s.day * 1.3;
+      const spin = still() ? .05 : .2, a0 = s.day * 1.3;
       // everybody in it, however far back a bigger table sits them
       const back = Math.max(...this.table.map(c => Math.hypot(c.at.x - this.P(TABLE.x, 0, TABLE.z).x, c.at.z - this.P(TABLE.x, 0, TABLE.z).z))) + .45;
       return (t, u) => {
@@ -730,8 +729,8 @@ const Truth = (() => {
       s.votes.forEach((v, i) => { const a = up(v.by), b = up(v.to); if (a && b) this.beam(a, b, v.hit ? GOLD : BLOOD, .25 + i * .8 / s.votes.length); });
       const T = EstateLayout.terrace; void names;
       return (t, u) => {
-        const a = HOME + mix(-.5, still() ? -.3 : .75, ease(u)), r = mix(8.2, 6.4, ease(u));
-        this.pose.pos.set(T.x + Math.sin(a) * r, T.y + mix(6.6, 4.7, ease(u)), T.z + Math.cos(a) * r);
+        const a = HOME + mix(-.3, still() ? -.2 : .1, ease(u)), r = mix(7.9, 6.9, ease(u));
+        this.pose.pos.set(T.x + Math.sin(a) * r, T.y + mix(5.9, 5.0, ease(u)), T.z + Math.cos(a) * r);
         this.pose.look.set(T.x, T.y + 1.1, T.z); this.pose.fov = 46;
       };
     },
@@ -761,14 +760,14 @@ const Truth = (() => {
       });
       const y = T.y, d = (f, up, side = 0) => [at.x + hx * f + hz * side, y + up, at.z + hz * f - hx * side];
       const near = n ? 1.75 + n * .4 : 7;
-      const path = curve([d(near, 1.52, .25), d(near + 1.1, 1.9, .3), d(near + 4.5, 7, .4), d(near + 13, 17, 0), d(near + 36, 25, -4), d(near + 66, 29, -10)]);
+      const path = curve([d(near, 1.52, .25), d(near + 1.1, 1.66, .3), d(near + 4.5, 2.6, .3), d(near + 12, 6.5, 0), d(near + 28, 14.5, -2), d(near + 46, 21, -5)]);
       const castle = V(0, 36, -36), face_ = V(at.x, y + (n ? 1.52 : 1.2), at.z);
       this.end = { path, castle };
       const hold = n ? .26 : .05;
       return (t, u) => {
         const e = still() ? ease((u - hold) / (1 - hold)) * .8 : ease((u - hold) / (1 - hold));
         path.getPointAt(clamp01(.012 * clamp01(u / hold) + .988 * Math.pow(e, 1.35)), this.pose.pos);
-        this.pose.look.copy(face_).lerp(castle, ease((e - .2) / .6)); this.pose.fov = mix(36, 46, ease(e * 1.6));
+        this.pose.look.copy(face_).lerp(castle, .5 * ease(e / .9) * ease(e / .9)); this.pose.fov = mix(36, 46, ease(e * 1.6));
         this.lit = n && e < .5 ? V(this.pose.pos.x, y + 2.1, this.pose.pos.z) : null;
         // it does not stop: it drifts, for as long as anybody sits with it
         if (t > s.secs) { const k = Math.sin((t - s.secs) * .035) * 16; this.pose.pos.x += hz * k; this.pose.pos.z -= hx * k; }

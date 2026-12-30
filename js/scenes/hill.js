@@ -103,8 +103,8 @@ class HillScene {
 
     // the opening titles: tonight's cast, one name a bar, over the welcome
     let castNames = s.players.map(p => (p.local ? 'You' : p.name));
-    // a big table goes up two names at a time, or the titles outlast the welcome
-    if (castNames.length > 8) castNames = castNames.reduce((out, x, i) => { if (i % 2) out[out.length - 1] += ' & ' + x; else out.push(x); return out; }, []);
+    // a big table goes up two names at a time, one above the other, or the titles outlast the welcome
+    if (castNames.length > 8) castNames = castNames.reduce((out, x, i) => { if (i % 2) out[out.length - 1].push(x); else out.push([x]); return out; }, []);
     Scenes.run([
       { then: () => { if (typeof Titles !== 'undefined') this._castTitles = Titles.cast(castNames, { kicker: 'Tonight in the castle' }); } },
       ...speak('welcome', { count }, ['grass', 'rise', 'loch']),
@@ -183,11 +183,15 @@ class HillScene {
     await say('wiseChoose');
     if (!alive()) return;
 
+    /* Only the Traitors get a panel now, and a head that stops moving
+       would give them away: for these ten seconds nobody's is shared. */
+    if (this.stage.setSharing) this.stage.setSharing(false);
     if (Session.isHost) Net.send({ type: 'wiseOpen' });
     if (music) music.section('wiseClock', { at: 'beat', glide: 0.3 });
     await this._until(() => !!Session.state.wise, 4000);
     if (!alive() || !Session.state.wise) {
       if (music) music.section('title', { at: 'bar', glide: 2 });
+      if (alive() && this.stage.setSharing) this.stage.setSharing(true);
       return;
     }
 
@@ -245,6 +249,7 @@ class HillScene {
     Scenes.Cine.card(null);
     if (music) music.section('title', { at: 'bar', glide: 2.5 });
     await Scenes.barrier('hill-wise-complete');
+    if (alive() && this.stage.setSharing) this.stage.setSharing(true);
   }
 
   /* The Traitors' panel: every Faithful, with the current pick marked —

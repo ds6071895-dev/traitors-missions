@@ -629,22 +629,21 @@ const Vista = (() => {
 
   function spline(keys) { return new THREE.CatmullRomCurve3(keys.map(k => new THREE.Vector3(k[0], k[1], k[2])), false, 'centripetal'); }
 
+  /* What a picture may do before it makes somebody ill: degrees turned a
+     second, metres a second, and how many times its own height it may
+     cover in one. And how far the horizon may tip, which is hardly. */
+  const EASY = { turn: 14, speed: 17, flow: 3.2 }, LEAN = .03;
+
   function flight(id, secs) {
     const S = DRONES[id], pos = spline(S.pos());
     const ahead = S.look === 'ahead';
     const look = ahead ? null : spline(S.look);
     pos.arcLengthDivisions = 240;
     const len = pos.getLength();
-    /* A drone does not start or stop in shot. Played shorter than it was
-       flown, it keeps its speed and loses the start of the move, which is
-       the half without the reveal in it. */
-    const span = U.clamp(secs / S.secs, .5, 1), from = 1 - span;
-    const at = (t) => { const u = U.clamp(t / secs, 0, 1); return from + span * (u + (smooth(u) - u) * .4); };
     const aim = S.aim ? new THREE.Vector3(...S.aim) : null;
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), v = new THREE.Vector3(), r = new THREE.Vector3();
     const P = (u, out) => pos.getPointAt(U.clamp(u, 0, 1), out);
-    function raw(t, out) {
-      const u = at(t);
+    function place(u, out) {
       P(u, out.pos);
       if (ahead) {
         // eyes on where it is going, until there is a castle to look at
@@ -654,6 +653,44 @@ const Vista = (() => {
         out.look.copy(v).lerp(aim, w);
       } else look.getPoint(U.clamp(u, 0, 1), out.look);
       out.fov = S.fov;
+      return out;
+    }
+    /* How long each part of the way takes. The pilot slows down for a
+       turn and for anything close underneath, so nothing whips past and
+       the picture never swings: the pace is whatever keeps both under
+       what an eye can follow. Played shorter than that takes, it loses
+       the start of the move, which is the half without the reveal in it;
+       it is never flown faster. */
+    const M = 200, cost = new Float64Array(M + 1), when = new Float64Array(M + 1);
+    {
+      const q = { pos: new THREE.Vector3(), look: new THREE.Vector3() }, was = new THREE.Vector3(), dir = new THREE.Vector3(), prev = new THREE.Vector3();
+      for (let i = 0; i <= M; i++) {
+        place(i / M, q); dir.copy(q.look).sub(q.pos).normalize();
+        if (i) {
+          const over = Math.max(1.5, q.pos.y - EstateLayout.heightAt(q.pos.x, q.pos.z));
+          const pace = Math.min(EASY.speed, EASY.flow * over);
+          cost[i] = Math.hypot(q.pos.distanceTo(was) / pace, dir.angleTo(prev) / D2R / EASY.turn);
+        }
+        was.copy(q.pos); prev.copy(dir);
+      }
+      cost[0] = cost[1];
+      // slowing down is itself gradual
+      for (let i = 1; i <= M; i++) {
+        let sum = 0, n = 0;
+        for (let k = -14; k <= 14; k++) { const w = 1 + Math.cos(Math.PI * k / 15), j = U.clamp(i + k, 1, M); sum += w * cost[j]; n += w; }
+        when[i] = when[i - 1] + sum / n;
+      }
+    }
+    const total = when[M], start = Math.max(0, total - secs), length = total - start;
+    const at = (t) => {
+      const u = U.clamp(t / secs, 0, 1), w = start + length * (u + (smooth(u) - u) * .3);
+      let lo = 0, hi = M;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (when[m] <= w) lo = m; else hi = m; }
+      return (lo + (w - when[lo]) / Math.max(1e-9, when[hi] - when[lo])) / M;
+    };
+    function raw(t, out) {
+      const u = at(t);
+      place(u, out);
       /* It leans into its turns, like anything that flies: from the
          sideways part of its real acceleration, looked at over half a
          second so that a key in the path is never a twitch. */
@@ -664,7 +701,7 @@ const Vista = (() => {
         a.add(c).addScaledVector(b, -2).multiplyScalar(1 / dt2);
         v.copy(out.look).sub(out.pos).normalize();
         r.set(-v.z, 0, v.x).normalize();
-        out.roll = U.clamp(a.dot(r) / 9.8 * .42, -.3, .3);
+        out.roll = U.clamp(a.dot(r) / 9.8 * .1, -LEAN, LEAN);
       }
       return out;
     }
@@ -684,7 +721,7 @@ const Vista = (() => {
       line[row(-k) + c2] = 2 * line[row(0) + c2] - line[row(Math.min(N, k)) + c2];
       line[row(N + k) + c2] = 2 * line[row(N) + c2] - line[row(Math.max(0, N - k)) + c2];
     }
-    const flown = new Float64Array((N + 1) * F), W = 7;
+    const flown = new Float64Array((N + 1) * F), W = 10;
     for (let i = 0; i <= N; i++) for (let c2 = 0; c2 < F; c2++) {
       let sum = 0, n = 0;
       for (let k = -W; k <= W; k++) { const w = 1 + Math.cos(Math.PI * k / (W + 1)); sum += w * line[row(i + k) + c2]; n += w; }
@@ -980,8 +1017,8 @@ const Vista = (() => {
       // a person is holding it, unless it is flying or on a tripod
       if (s.walk && !calm && !this.take.from) {
         const t = this.t;
-        pose.pos.y += .012 * Math.sin(t * 1.9) + .006 * Math.sin(t * 3.3 + 1);
-        pose.pos.x += .012 * Math.sin(t * 1.1 + 2); pose.pos.z += .01 * Math.sin(t * .9);
+        pose.pos.y += .006 * Math.sin(t * 1.3);
+        pose.pos.x += .008 * Math.sin(t * .8 + 2); pose.pos.z += .008 * Math.sin(t * .7);
       }
       const cam = w.camera;
       cam.position.copy(pose.pos);
@@ -1246,7 +1283,7 @@ const Vista = (() => {
   // the show is over: nothing is kept that a menu has to pay for
   function end() { playing = null; if (root) root.classList.remove('on'); black(false, 0); forget(); }
 
-  return { plan, script, gentle, words, wanted, play, end, forget, world, flight, Scene: VistaScene,
+  return { plan, script, gentle, words, wanted, play, end, forget, world, flight, EASY, LEAN, Scene: VistaScene,
            DRONES, WALKS, HOURS, LIGHT, CAP,
            get playing() { return !!playing; }, get slowest() { return slowest; } };
 })();

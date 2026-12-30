@@ -110,14 +110,6 @@ const Notebook = (() => {
     return rows.sort((a, b) => a.day - b.day).map(r => '<p><i>Day ' + ((r.day | 0) + 1) + '</i>' + r.html + '.</p>').join('');
   }
 
-  function callsHtml() {
-    const s = Session.state;
-    const calls = s.phase === 'table' && s.finale?.challenges;
-    if (!calls?.length) return '';
-    return '<h5>CALL-OUTS AT THIS TABLE</h5>' + calls.map(c =>
-      '<p><b>' + esc(name(c.playerId)) + '</b> called out ' + esc(name(c.targetId)) + '.</p>').join('');
-  }
-
   function votesHtml() {
     if (!votes.length) return '<p class="nb-none">No slates turned yet.</p>';
     const byDay = new Map();
@@ -129,7 +121,7 @@ const Notebook = (() => {
   function paint() {
     if (!body || !open || !Session.state) return;
     const keep = body.scrollTop;
-    body.innerHTML = callsHtml() + '<h5>WHAT YOU SAW</h5>' + sightings() + '<h5>THE VOTES</h5>' + votesHtml() + '<h5>WHO IS GONE</h5>' + gone();
+    body.innerHTML = '<h5>WHAT YOU SAW</h5>' + sightings() + '<h5>THE VOTES</h5>' + votesHtml() + '<h5>WHO IS GONE</h5>' + gone();
     body.scrollTop = keep;
   }
 

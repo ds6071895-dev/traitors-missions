@@ -64,7 +64,6 @@ const Net = (() => {
         Session.on('change',  (s)       => emit({ type: 'state',   state: s })),
         Session.on('phase',   (p, prev) => emit({ type: 'phase',   phase: p, prev })),
         Session.on('beat',    (n)       => emit({ type: 'beat',    n })),
-        Session.on('challenge', (c) => emit({ type: 'challenge', ...c })),
         Session.on('vote',    (v)       => emit({ type: 'vote',    ...v })),
         Session.on('decision',(d)       => emit({ type: 'decision',...d })),
         Session.on('nameReveal',(n)     => emit({ type: 'nameReveal',...n })),

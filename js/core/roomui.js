@@ -159,46 +159,6 @@ const RoomUI = (() => {
     }
   }
 
-  // Rebuild the selector only when the roster changes. Repeated snapshots
-  // must not close a native phone picker or move keyboard focus.
-  function tableCall(s, now) {
-    const wrap = el('table-call'), news = el('call-news');
-    if (!wrap) return;
-    const f = s && s.finale;
-    const me = s && s.players.find(p => p.local && p.alive);
-    const calls = f?.challenges || [];
-    const left = Math.max(0, (f?.challengeUntil || 0) - now);
-    const last = left && calls[calls.length - 1];
-    const from = last && Session.playerById(last.playerId);
-    const to = last && Session.playerById(last.targetId);
-    const line = from && to ? from.name + ' calls out ' + to.name + '. '
-      + (to.local ? 'How do you respond?' : to.name + ', how do you respond?') : '';
-    if (news.textContent !== line) news.textContent = line;
-    wrap.hidden = !me;
-    const select = el('call-target'), send = el('call-submit');
-    if (!me) {
-      select.value = '';
-      select.onchange = send.onclick = null;
-      return;
-    }
-    const others = s.players.filter(p => p.alive && p !== me);
-    const key = JSON.stringify(others.map(p => [p.id, p.name]));
-    if (select.dataset.roster !== key) {
-      select.dataset.roster = key;
-      select.replaceChildren(new Option('Choose a player', ''), ...others.map(p => new Option(p.name, p.id)));
-    }
-    const used = calls.some(c => c.playerId === me.id);
-    select.hidden = used;
-    const label = used ? 'Call Out used' : left ? 'Call Out · ' + Math.ceil(left / 1000) + 's' : 'Call Out';
-    if (send.textContent !== label) send.textContent = label;
-    send.disabled = used || !!left || !select.value || now >= s.floor.endsAt;
-    select.onchange = () => tableCall(Session.state, Date.now());
-    send.onclick = () => {
-      send.disabled = true;
-      Net.send({ type: 'challenge', playerId: me.id, targetId: select.value });
-    };
-  }
-
   function slateCount(rows, changed, progress) {
     const wrap = el('slate-count');
     if (!wrap) return;
@@ -394,7 +354,7 @@ const RoomUI = (() => {
   }
 
   function hideAll() {
-    hideFloor(); hideBoard(); tableCall(null, 0); slateCount(null);
+    hideFloor(); hideBoard(); slateCount(null);
   }
 
   // the Traitors' chat is its own panel now (traitor-chat.js)
@@ -402,7 +362,7 @@ const RoomUI = (() => {
 
   return { init, toggleMic, toggleTraitorChat, paintMic, paintTalk,
            showFloor, hideFloor, showBoard, hideBoard, choreBoard,
-           hideAll, tableCall, slateCount, paintTick, boardHTML, boardCols,
+           hideAll, slateCount, paintTick, boardHTML, boardCols,
            get floorWho() { return floorWho; },
            get floorOpen() { return floorOpen; } };
 })();

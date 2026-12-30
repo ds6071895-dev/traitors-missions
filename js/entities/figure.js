@@ -284,6 +284,23 @@ const Figure = (() => {
     fig.userData.pitchWant = U.clamp(Math.atan2(dy, flat), -0.45, 0.45);
   }
 
+  /* Facing the way a real person says they are: heading `h`, pitch `v`
+     (up is positive). The head goes first and goes at once; the feet only
+     come round when the neck has run out, or when they are walking. */
+  function faceAs(fig, h, v, o, dt) {
+    const d = fig && fig.userData;
+    if (!d) return;
+    if (!o.seated) {
+      const off = Math.abs(U.wrapAngle(h - fig.rotation.y));
+      if (o.moving || off > 0.75) d.turning = true;
+      else if (off < 0.06) d.turning = false;
+      if (d.turning) fig.rotation.y = U.angLerp(fig.rotation.y, h, 1 - Math.exp(-(o.moving ? 10 : 5) * dt));
+    }
+    d.live = true;
+    d.yawWant = U.wrapAngle(h - fig.rotation.y);
+    d.pitchWant = U.clamp(v || 0, -0.45, 0.45);
+  }
+
   /* ---------------- carrying ---------------- */
 
   function setHolding(fig, on) { if (fig) fig.userData.holdWant = on ? 1 : 0; }
@@ -358,7 +375,7 @@ const Figure = (() => {
   function paletteFor(index) { return CAST_PALETTES[index % CAST_PALETTES.length]; }
 
   return { build, update, setSeated, HEAD, setSpeaking, setLocomotion,
-           setCheering, flinch, lookAt, dispose, paletteFor, lod,
+           setCheering, flinch, lookAt, faceAs, dispose, paletteFor, lod,
            setHolding, throwNow, throwProgress, handAt, headAt, THROW_AT,
            act, stopAct, setMood, pointAt, reachTo, leaveChair,
            PALETTES, CAST_PALETTES, SEAT_DROP };

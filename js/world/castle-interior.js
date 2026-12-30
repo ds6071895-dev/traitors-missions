@@ -448,7 +448,10 @@ const CastleInterior = (() => {
         // panelling here, and the same opening cuts both sides.
         const p = wallPoint(W, (s0 + s1) / 2, 0, -T - .1);
         if (!L.roomAt(p.x, p.z)) {
-          for (const [y0, y1] of free) W.band('sandstone', s0, s1, y0, y1, -T - .012, -T);
+          // Stopped short of the wall's own ends, which lie on the inside
+          // face of the wall they run into and flickered there as a stripe.
+          const e0 = s0 === W.a0 && W.kind === 'rect' ? .02 : 0, e1 = s1 === W.a1 && W.kind === 'rect' ? .02 : 0;
+          for (const [y0, y1] of free) W.band('sandstone', s0 + e0, s1 - e1, y0, y1, -T - .012, -T);
         }
       }
       if (shell) {
@@ -541,7 +544,8 @@ const CastleInterior = (() => {
       W.band(id, o.a - jw, o.a + lap, 0, o.y1 + 0.2, 0, 0.1);
       W.band(id, o.b - lap, o.b + jw, 0, o.y1 + 0.2, 0, 0.1);
       W.band(id, o.a + lap, o.b - lap, o.y1 - 0.012, o.y1 + 0.2, 0, 0.1);
-      W.band(id, o.a - jw - W.toS(0.1), o.b + jw + W.toS(0.1), o.y1 + 0.2, o.y1 + 0.29, 0, 0.16);
+      // (a marble one stands a little behind the plaster beside it, or the two flicker)
+      W.band(id, o.a - jw - W.toS(0.1), o.b + jw + W.toS(0.1), o.y1 + 0.2, o.y1 + 0.29, 0, id === 'marble' ? 0.15 : 0.16);
       void w;
       const f = W.frame(c);
       const key = Math.round(f.x * 10) + ':' + Math.round(f.z * 10) + ':' + W.fy;
@@ -599,14 +603,16 @@ const CastleInterior = (() => {
       for (let i = 1; i < nv; i++) bars.push(lbox(0.014, h, 0.014, -wo / 2 + i * wo / nv, y0 + h / 2, -T / 2 + 0.05));
       for (let y = y0 + 0.34; y < y1 - 0.05; y += 0.34) bars.push(lbox(wo, 0.014, 0.014, 0, y, -T / 2 + 0.05));
       for (const b of bars) onWall(W, c, b, 'lead');
-      // Dressed reveals and projecting sills on the courtyard side.
+      // Dressed reveals and projecting sills on the courtyard side, a
+      // centimetre back from the opening: flush with it, they fought the
+      // stone of the opening and the edge of the window shimmered.
       const outer = -T - .09;
       for (const sx of [-1, 1]) {
-        onWall(W, c, lbox(.18, spring - y0, .2, sx * (wo / 2 + .09), (spring + y0) / 2, outer), 'limestone');
+        onWall(W, c, lbox(.18, spring - y0 + .04, .2, sx * (wo / 2 + .102), (spring + y0) / 2 - .02, outer), 'limestone');
       }
       onWall(W, c, new THREE.TorusGeometry(Math.min(hw, rise - .04) + .09, .095, 6, 22, Math.PI)
         .translate(0, spring, outer), 'limestone');
-      onWall(W, c, lbox(wo + .58, .16, .38, 0, y0 - .08, outer), 'limestone');
+      onWall(W, c, lbox(wo + .58, .16, .38, 0, y0 - .092, outer), 'limestone');
       if (shell) return;
       // the surround on the room side
       const jw = 0.17;

@@ -591,7 +591,7 @@ class TasksScene {
     const h = rig.yaw + Math.PI;
     this._myLocal = { x: l.x, z: l.z, h };
     this._myRoom = CastleNet.roomOf(l.x, l.z, this._myRoom);
-    if (!this._dead && this._meId) CastleNet.publish(this._meId, l.x, l.z, h, this._hold ? this._hold.target : 0, this._busy);
+    if (!this._dead && this._meId) CastleNet.publish(this._meId, l.x, l.z, h, this._hold ? this._hold.target : 0, this._busy, rig.pitch);
     if (Session.isHost) CastleBots.update(dt);
     this._doors();
     if (Session.isHost && (this._routeClock = (this._routeClock || 0) - dt) <= 0) {
@@ -648,7 +648,8 @@ class TasksScene {
       const speed = dt > 0 ? Math.hypot(f.position.x - before.x, f.position.z - before.z) / dt : 0;
       f.userData.pace = U.damp(f.userData.pace || 0, speed, 8, dt);
       Figure.setLocomotion(f, f.userData.pace > 0.3 ? f.userData.pace : 0, 0);
-      if (!(f.userData.stare && this._t < f.userData.stare)) f.rotation.y = U.angLerp(f.rotation.y, q.h, 1 - Math.exp(-10 * dt));
+      // head first, then the feet: you can see somebody look round
+      if (!(f.userData.stare && this._t < f.userData.stare)) Figure.faceAs(f, q.h, q.v, { moving: f.userData.pace > 0.3 || !!q.g }, dt);
       Figure.setHolding(f, !!q.g);
       // at a station, head down over the job
       if (!!q.w !== !!f.userData.working) {

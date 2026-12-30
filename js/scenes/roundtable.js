@@ -154,11 +154,7 @@ class RoundtableScene extends CastleScene {
       onModerator: ai ? () => ai.discussionStarted('table') : undefined,
     });
     this._debating = false;
-    RoomUI.tableCall(null, 0);
-    if (this.stage) {
-      if (this._callShot) this.stage.setCinematic(false);
-      this.stage.land.setLevel(1);
-    }
+    if (this.stage) this.stage.land.setLevel(1);
     RoomUI.hideBoard();
     if (!this._alive) return;
     if (ai) ai.discussionEnded('table');
@@ -172,27 +168,13 @@ class RoundtableScene extends CastleScene {
     return this._ballots();
   }
 
-  // All call-out timing comes from the adopted host clock. No speaking
-  // turn, barrier or extra wait is inserted into the discussion.
+  // The lights go down over the last fifteen seconds of the argument.
   update(dt) {
     super.update(dt);
     if (!this.stage || !this._debating) return;
-    const s = Session.state, floor = s.floor, now = Date.now();
+    const s = Session.state, floor = s.floor;
     if (!floor?.all || floor.done || s.phase !== 'table') return;
-    const f = s.finale;
-    if (now >= (this._paintAt || 0)) {
-      RoomUI.tableCall(s, now);
-      this._paintAt = now + 120;
-    }
-    this.stage.land.setLevel(1 - 0.48 * U.clamp(1 - (floor.endsAt - now) / 15000, 0, 1));
-    const age = Session.CHALLENGE_MS - (f.challengeUntil - now);
-    const call = f.challenges?.at(-1);
-    const shot = call && age < 3200 && !GameState.settings.reducedMotion
-      ? 'on:' + (age < 1100 ? call.playerId : call.targetId) : null;
-    if (shot !== (this._callShot || null)) {
-      this.stage.setCinematic(!!shot, shot, { cut: true, push: 0.12, speed: 0.6 });
-      this._callShot = shot;
-    }
+    this.stage.land.setLevel(1 - 0.48 * U.clamp(1 - (floor.endsAt - Date.now()) / 15000, 0, 1));
   }
 
   async _ballots() {
@@ -546,7 +528,7 @@ class RoundtableScene extends CastleScene {
       faces.push({ id, act });
     };
     const about = list => (list || []).filter(x => x.targetId === targetId);
-    const accusers = about(f.challenges).concat(about(f.stances).filter(x => x.kind === 'accuse'));
+    const accusers = about(f.stances).filter(x => x.kind === 'accuse');
     const defenders = about(f.stances).filter(x => x.kind === 'defend');
     const voters = f.sealed ? [] : about(f.namesShown);
     if (f.overrule?.by) add(f.overrule.by, 'vote');

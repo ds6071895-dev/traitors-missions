@@ -142,8 +142,8 @@ const Stage = (() => {
       // are the people visible in first person.
       if (p.local) {
         mySeat = seat;
-        // At the table the camera leaves our seat during call-outs,
-        // slates and the walk out. Only those shots need our own figure.
+        // At the table the camera leaves our seat during the slates
+        // and the walk out. Only those shots need our own figure.
         if (o.dress !== 'table') { figures.push(null); continue; }
       }
       /* How they dressed, which everybody agreed on in the lobby. A
@@ -446,28 +446,49 @@ const Stage = (() => {
         ? () => shotOn(name.slice(3)) : SHOTS[name];
       if (!make) return;
       const shot = make();
-      scripted.targetPos.copy(clearOfProps(shot.pos.clone()));
-      scripted.targetLook.copy(shot.look);
       const tight = o.dress === 'table' && typeof name === 'string' && name.startsWith('on:') && opts.push >= 0.18;
-      scripted.targetFov = tight ? 17 : shot.fov || 46;
-      scripted.speed = opts.speed || shot.speed || 1;
-      if (opts.cut) {
-        scripted.pos.copy(scripted.targetPos);
-        scripted.look.copy(scripted.targetLook);
-        settle();
-        camera.fov = scripted.targetFov;
-        camera.updateProjectionMatrix();
-        /* A cut that then creeps in: start a little further out and a
-           little wider, and drift to the frame slowly. On television a
-           face is cut to and then pushed in on, never whipped round to. */
-        if (opts.push && !(o.dress === 'table' && GameState.data.settings.reducedMotion)) {
-          const k = typeof opts.push === 'number' ? opts.push : 0.1;
-          scripted.pos.sub(scripted.targetLook).multiplyScalar(1 + k).add(scripted.targetLook);
-          clearOfProps(scripted.pos);
-          camera.fov = scripted.targetFov * (1 + k * 0.6);
-          camera.updateProjectionMatrix();
-          scripted.speed = opts.speed || 0.7;
-        }
+      frameTo(clearOfProps(shot.pos.clone()), shot.look, tight ? 17 : shot.fov || 46,
+              Object.assign({}, opts, { speed: opts.speed || shot.speed || 1 }));
+    }
+
+    /* The one way the scripted camera gets anywhere. A lens that swings
+       across a room makes people ill, however smoothly it does it, so a
+       new framing far from this one is a cut, as it is on television;
+       only a small change is a move, and it is held to a pace the eye can
+       follow. A cut nobody asked for still creeps in a little. */
+    const CUT = { turn: 28, dist: 2.2, zoom: 1.7 };       // degrees, metres, times
+    const PACE = { turn: 12, dist: 0.9, zoom: 0.16 };     // the most of each a second
+    const from = V(0, 0, 0), to = V(0, 0, 0);
+    function frameTo(pos, look, fov, opts) {
+      const calm = GameState.data.settings.reducedMotion;
+      from.copy(scripted.look).sub(scripted.pos); to.copy(look).sub(pos);
+      const len = Math.sqrt(from.lengthSq() * to.lengthSq()) || 1;
+      const turn = Math.acos(U.clamp((from.x * to.x + from.y * to.y + from.z * to.z) / len, -1, 1)) * 180 / Math.PI;
+      const dist = scripted.pos.distanceTo(pos), zoom = Math.abs(Math.log(fov / camera.fov));
+      const far = turn > CUT.turn || dist > CUT.dist || zoom > Math.log(CUT.zoom);
+      const cut = opts.cut || far || calm;
+      scripted.targetPos.copy(pos);
+      scripted.targetLook.copy(look);
+      scripted.targetFov = fov;
+      // a spring's fastest moment is 2/e of its rate, times how far it has to go
+      const most = (d, v) => (d > 1e-3 ? v * Math.E / 2 / d : 9);
+      if (!cut) {
+        scripted.speed = Math.min(opts.speed, most(turn, PACE.turn), most(dist, PACE.dist), most(zoom, PACE.zoom));
+        return;
+      }
+      scripted.pos.copy(pos);
+      scripted.look.copy(look);
+      settle();
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+      /* A cut that then creeps in: start a little further out and drift
+         to the frame slowly. The lens does not zoom as well: the two
+         together are what makes a push feel like falling. */
+      const k = Math.min(0.16, opts.push === true ? 0.1 : opts.push || (opts.cut ? 0 : 0.05));
+      scripted.speed = Math.min(opts.speed, 0.6);
+      if (k && !calm) {
+        scripted.pos.sub(look).multiplyScalar(1 + k).add(look);
+        clearOfProps(scripted.pos);
       }
     }
 
@@ -523,6 +544,75 @@ const Stage = (() => {
         const pool = who === 'claudia' ? ['nod', 'leanIn', 'glance'] : ['nod', 'glance', 'leanIn', 'leanBack', 'think'];
         reactions.push({ f, at: 0.8 + Math.random() * 2.5, name: pool[Math.floor(Math.random() * pool.length)] });
       }
+    }
+
+    /* ---- where everybody else is looking ----
+       On the hill, at breakfast, at the round table and at the fire each
+       browser says where its own person is standing and looking, and
+       everybody else's head (and feet, where people can walk) follows.
+       By day castle-net.js does this. It rides the same live channel and
+       is never kept: a glance from a second ago is worth nothing.
+       Never from the turret or a bedroom: who is up at night is a secret. */
+    const shared = !o.free && (o.dress === 'table' || o.dress === 'breakfast' || o.dress === 'fire' || !!o.ceremony)
+      && typeof Party !== 'undefined' && !!Party.on;
+    const looks = new Map();             // playerId -> { x, z, h, v, t }
+    const LOOK_MS = 80, LOOK_IDLE = 1000, LOOK_STALE = 3500;
+    let sharing = true, lookSent = null, lookAtMs = 0;
+    const lookKey = () => (typeof Session !== 'undefined' && Session.state ? Session.state.phase + ':' + (Session.state.day | 0) : '');
+    const offLooks = shared ? Party.on('sync', (msg, who) => {
+      if (!msg || msg.k !== 'look' || !who || msg.d !== lookKey()) return;
+      const p = msg.p;
+      if (!Array.isArray(p)) { looks.delete(who); return; }
+      if (p.length < 4 || !p.slice(0, 4).every(Number.isFinite) || Math.abs(p[0]) > 200 || Math.abs(p[1]) > 200) return;
+      looks.set(who, { x: p[0], z: p[1], h: p[2], v: U.clamp(p[3], -1.3, 1.3), t: Date.now() });
+    }) : null;
+    function sendLook() {
+      if (!shared || !mySeat || !Party.connected || !Party.post) return;
+      const me = Session.playerById(mySeat.id);
+      if (!me || !me.alive) return;
+      const r = (v) => Math.round(v * 100) / 100;
+      // eyes on a panel or a film are not looking at anybody
+      const p = sharing && firstPerson.controls
+        ? [r(firstPerson.pos.x), r(firstPerson.pos.z), r(U.wrapAngle(firstPerson.yaw + Math.PI)), r(firstPerson.pitch)] : 0;
+      const same = p === lookSent || (p && lookSent && p.every((v, i) => Math.abs(v - lookSent[i]) < 0.015));
+      const now = Date.now();
+      if (now - lookAtMs < (same ? LOOK_IDLE : LOOK_MS)) return;
+      lookAtMs = now; lookSent = p;
+      Party.post('sync', { k: 'look', d: lookKey(), p });
+    }
+    /* Draw somebody the way they really are. True if there was anything
+       live to draw; otherwise the stage decides where they look. */
+    function followLook(f, dt) {
+      const l = looks.get(f.userData.playerId);
+      if (!l || Date.now() - l.t > LOOK_STALE) {
+        if (f.userData.live) { f.userData.live = false; if (!seatedDress) Figure.setLocomotion(f, 0, 0); }
+        return false;
+      }
+      f.userData.live = true;
+      let moving = false;
+      if (!seatedDress) {
+        const bx = f.position.x, bz = f.position.z, k = 1 - Math.exp(-9 * dt);
+        if (Math.hypot(l.x - bx, l.z - bz) > 6) f.position.set(l.x, f.position.y, l.z);
+        else { f.position.x += (l.x - bx) * k; f.position.z += (l.z - bz) * k; }
+        f.position.y = land.heightAt(f.position.x, f.position.z);
+        const v = dt > 0 ? Math.min(6, Math.hypot(f.position.x - bx, f.position.z - bz) / dt) : 0;
+        f.userData.pace = U.damp(f.userData.pace || 0, v, 8, dt);
+        moving = f.userData.pace > 0.3;
+        Figure.setLocomotion(f, moving ? f.userData.pace : 0, 0);
+        const seat = seats.find(x => x.id === f.userData.playerId);
+        if (seat) seat.pos.copy(f.position);
+      }
+      if (scripted.active) {
+        // a shot of them is a shot of their face: turned back to the room, eyes where the scene wants
+        if (!seatedDress && !moving) {
+          const c = (seats.find(x => x.id === f.userData.playerId) || {}).face || cPos;
+          f.rotation.y = U.angLerp(f.rotation.y, Math.atan2(c.x - f.position.x, c.z - f.position.z), 1 - Math.exp(-5 * dt));
+        }
+        f.userData.live = false;
+        return false;
+      }
+      Figure.faceAs(f, l.h, l.v, { moving, seated: seatedDress }, dt);
+      return true;
     }
 
     /* Elimination belongs to the stage, whatever scene is using it.
@@ -632,11 +722,11 @@ const Stage = (() => {
            frame. It carries the aim with it, and a long lens gets less of
            it, or a close-up would jump about the screen. */
         if (!GameState.data.settings.reducedMotion && scripted.shake > 0.001) {
-          const a = scripted.shake * 0.02 * Math.min(1, camera.fov / 46);
+          const a = Math.min(1, scripted.shake) * 0.011 * Math.min(1, camera.fov / 46);
           knock.set(a * (Math.sin(t * 29) * 0.6 + Math.sin(t * 41 + 1.3) * 0.4),
                     a * (Math.sin(t * 34 + 0.7) * 0.6 + Math.sin(t * 23) * 0.4), 0).applyQuaternion(camera.quaternion);
           camera.position.add(knock); aimAt.add(knock);
-          scripted.shake = U.damp(scripted.shake, 0, 4.5, dt);
+          scripted.shake = U.damp(scripted.shake, 0, 7, dt);
         }
         camera.lookAt(aimAt);
       } else {
@@ -647,6 +737,7 @@ const Stage = (() => {
         camera.rotation.set(firstPerson.pitch, firstPerson.yaw, 0, 'YXZ');
       }
       if (mySeat) mySeat.pos.copy(firstPerson.pos);
+      sendLook();
 
       if (parkedCar && !o.vehicleDirected) parkedCar.update(dt,t,[],false,null,camera);
       land.update(dt, camera.position, t);
@@ -710,7 +801,7 @@ const Stage = (() => {
         Figure.setSpeaking(f, heard || own, lv > 0 ? lv : undefined);
         Figure.update(f, dt, t);
         EstateMaterials.figureLOD(f,camera);
-        if (f.userData.walk || o.free) continue;
+        if (f.userData.walk || o.free || followLook(f, dt)) continue;
         const restFocus = claudia.visible ? cPos : V(0, f.position.y + 1.2, 0);
         if (gaze) { Figure.lookAt(f, gaze); continue; }
         Figure.lookAt(f, focusId === 'claudia' || !focusId || focusId === pid
@@ -734,6 +825,7 @@ const Stage = (() => {
 
     function dispose() {
       if (offEliminated) offEliminated();
+      if (offLooks) offLooks();
       Input.setMouseAim(false);
       Input.setTouchMode('drive');
       offLock();
@@ -951,20 +1043,15 @@ const Stage = (() => {
       setShot, setSpeaking, setControls, setCinematic, shotOn, update, dispose,
       walkIn, walkPath, hideFigure, setSeated: setSeatedAll, setWalk, claudiaCircle, claudiaEnter,
       get claudiaWalking() { return !!cWalk; },
+      // stop or start telling the room where you are looking
+      setSharing(on) { sharing = !!on; },
       // point everybody's eyes at something: a door, a chair, a name
       setGaze(v) { gaze = v || null; },
       // the scripted camera: put it somewhere, and keep it on somebody
       aim(pos, look, opts3 = {}) {
         if (!scripted.active) setCinematic(true);
-        scripted.targetPos.copy(pos);
-        if (look) scripted.targetLook.copy(look);
-        scripted.targetFov = opts3.fov || scripted.targetFov;
-        scripted.speed = opts3.speed || 1.2;
-        if (opts3.cut) {
-          scripted.pos.copy(pos); if (look) scripted.look.copy(look);
-          settle();
-          camera.fov = scripted.targetFov; camera.updateProjectionMatrix();
-        }
+        frameTo(pos, look || scripted.targetLook.clone(), opts3.fov || scripted.targetFov,
+                Object.assign({}, opts3, { speed: opts3.speed || 1.2 }));
       },
       track(fig) { tracking = fig || null; },
       letLeave(id, ms = 30000) { if (id) leaving.set(id, Date.now() + Math.max(0, Math.min(45000, ms))); },
@@ -1180,8 +1267,8 @@ const Stage = (() => {
 
   /* Breakfast: one long table down the middle of the great hall, a
      chair for everybody at the start of the game whether or not they
-     come down, the table laid — plates, silver, goblets, bread and fruit
-     — and candelabra lit because it is that kind of house. */
+     come down, the table laid and loaded (see breakfast.js), and
+     candelabra lit because it is that kind of house. */
   function buildLongTable(land, props, seats) {
     const g = new THREE.Group();
     const y = land.heightAt(0, 0);
@@ -1203,63 +1290,27 @@ const Stage = (() => {
       leg.position.set(sx * (width / 2 - 0.12), 0, cz + sz * (len / 2 - 0.25));
       g.add(leg);
     }
-    const china = CastleSurfaces.material('china', { color: '#f2efe8', roughness: 0.3 });
     const silver = CastleSurfaces.material('metal', { color: '#d6d8da', metalness: 0.5, roughness: 0.25 });
-    const linen = CastleSurfaces.material('linen', { color: '#ece5d6', roughness: 1 });
-    const plateG = CastleProps.lathe([[0.0, 0], [0.1, 0], [0.12, 0.008], [0.17, 0.018], [0.175, 0.024], [0.16, 0.02], [0.11, 0.012], [0, 0.012]], 24);
-    const gobletG = CastleProps.lathe([[0.04, 0], [0.035, 0.008], [0.008, 0.02], [0.008, 0.09], [0.035, 0.11], [0.045, 0.17], [0.041, 0.17], [0.03, 0.115], [0, 0.11]], 14);
-    for (const s of seats) {
-      const side = s.pos.x > 0 ? 1 : -1;
-      s.chair = seatChair(g, m, s, y, { back: 1.2 }, V(side * 0.05, 0, 0));
-      const plate = new THREE.Mesh(plateG, china);
-      plate.position.set(side * 0.44, TOP, s.pos.z); g.add(plate);
-      const napkin = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.02, 0.15), linen);
-      napkin.position.set(side * 0.44, TOP + 0.022, s.pos.z); napkin.rotation.y = 0.6; g.add(napkin);
-      for (const dz of [-0.23, 0.23]) {
-        const k = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.006, 0.2), silver);
-        k.position.set(side * 0.44, TOP + 0.003, s.pos.z + dz * (dz < 0 ? 1.12 : 1)); g.add(k);
-      }
-      const goblet = new THREE.Mesh(gobletG, silver);
-      goblet.position.set(side * 0.27, TOP, s.pos.z + 0.26); g.add(goblet);
-    }
-    // down the middle: candelabra, bread on boards, bowls of fruit, jugs
+    for (const s of seats) s.chair = seatChair(g, m, s, y, { back: 1.2 }, V((s.pos.x > 0 ? 1 : -1) * 0.05, 0, 0));
     const [wax, flame, core] = flameMats();
     const candles = [];
-    const bread = CastleSurfaces.material('crust', { color: '#b8803f', roughness: 0.9 });
-    const fruitCols = ['#a8241e', '#6f9a2a', '#e08a1e', '#b5302a', '#7aa232'];
-    const fruits = fruitCols.map(c => CastleSurfaces.material('skin', { color: c, roughness: 0.5 }));
-    for (let i = 0; i < 4; i++) {
-      const z = cz - len / 2 + 0.95 + i * ((len - 1.9) / 3);
-      if (i === 1 || i === 2) {
-        const stem = new THREE.Mesh(CastleProps.lathe([[0.1, 0], [0.09, 0.03], [0.03, 0.06], [0.022, 0.36], [0.045, 0.38], [0, 0.39]], 16), silver);
-        stem.position.set(0, TOP, z); g.add(stem);
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.44), silver);
-        arm.position.set(0, TOP + 0.33, z); g.add(arm);
-        const pts = [];
-        for (const dz of [-0.22, 0, 0.22]) {
-          const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.022, 0.04, 10), silver);
-          const cy = TOP + (dz ? 0.34 : 0.39);
-          cup.position.set(0, cy + 0.02, z + dz); g.add(cup);
-          pts.push([0, cy + 0.04, z + dz, 0.22, 0.024]);
-        }
-        pillarCandles(g, pts, wax, flame, core);
-        candles.push(candleLight(g, 0, TOP + 0.75, z, 2.6, 6.5));
-      } else {
-        const board = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.025, 24), m.wood);
-        board.position.set(0, TOP + 0.0125, z - 0.3); g.add(board);
-        const loaf = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 9), bread);
-        loaf.scale.set(1.35, 0.6, 0.9); loaf.position.set(0, TOP + 0.09, z - 0.3); g.add(loaf);
-        const bowl = new THREE.Mesh(CastleProps.lathe([[0.05, 0], [0.04, 0.02], [0.07, 0.04], [0.16, 0.1], [0.155, 0.105], [0, 0.06]], 20), silver);
-        bowl.position.set(0, TOP, z + 0.3); g.add(bowl);
-        for (let f = 0; f < 6; f++) {
-          const a = f / 6 * Math.PI * 2;
-          const fr = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 7), fruits[(f + i) % fruits.length]);
-          fr.position.set(Math.cos(a) * 0.075, TOP + 0.1 + (f % 2) * 0.02, z + 0.3 + Math.sin(a) * 0.075); g.add(fr);
-        }
-        const jug = new THREE.Mesh(CastleProps.lathe([[0.06, 0], [0.075, 0.05], [0.07, 0.14], [0.045, 0.2], [0.05, 0.24], [0, 0.23]], 16), china);
-        jug.position.set(0.18, TOP, z + 0.02); g.add(jug);
+    const lights = [1, 2].map(i => cz - len / 2 + 0.95 + i * ((len - 1.9) / 3));
+    for (const z of lights) {
+      const stem = new THREE.Mesh(CastleProps.lathe([[0.1, 0], [0.09, 0.03], [0.03, 0.06], [0.022, 0.36], [0.045, 0.38], [0, 0.39]], 16), silver);
+      stem.position.set(0, TOP, z); g.add(stem);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.44), silver);
+      arm.position.set(0, TOP + 0.33, z); g.add(arm);
+      const pts = [];
+      for (const dz of [-0.22, 0, 0.22]) {
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.022, 0.04, 10), silver);
+        const cy = TOP + (dz ? 0.34 : 0.39);
+        cup.position.set(0, cy + 0.02, z + dz); g.add(cup);
+        pts.push([0, cy + 0.04, z + dz, 0.22, 0.024]);
       }
+      pillarCandles(g, pts, wax, flame, core);
+      candles.push(candleLight(g, 0, TOP + 0.75, z, 2.6, 6.5));
     }
+    Breakfast.lay(g, seats, { top: TOP, z0: head, z1: head + len, keep: lights });
     g.userData.candles = candles;
     props.add(g);
     return g;

@@ -79,7 +79,8 @@ const Titles = (() => {
   }
 
   /* The cast over the opening, one name a bar: a lower third that
-     changes on the downbeat. Returns a function that stops it early. */
+     changes on the downbeat. An entry can be a list of names, which go
+     up together, stacked. Returns a function that stops it early. */
   function cast(names, o = {}) {
     const el = layer('title-cast');
     if (!el || !names || !names.length) return () => {};
@@ -94,7 +95,7 @@ const Titles = (() => {
       if (dead) return;
       if (i >= names.length) { el.className = 'off'; return; }
       el.innerHTML = (i === 0 && o.kicker ? `<div class="tc-kicker">${esc(o.kicker)}</div>` : '<div class="tc-kicker">&nbsp;</div>')
-        + `<div class="tc-name">${esc(names[i])}</div>`;
+        + [].concat(names[i]).map(n => `<div class="tc-name">${esc(n)}</div>`).join('');
       el.className = '';
       void el.offsetWidth;
       el.className = 'on';

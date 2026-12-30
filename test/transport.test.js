@@ -128,28 +128,22 @@ await atest('only the host may move the running order, and everybody goes into t
   ok(g1.Session.state.chores && g1.Session.state.chores.endsAt > Date.now(), 'with the day\'s clock running');
 });
 
-await atest('call-outs use the sender identity, sync to spectators and survive catch-up', async () => {
+await atest('a guest cannot write a table stance; the host can, and it survives catch-up', async () => {
   const { host, g1, g2 } = await party(103);
   const s = host.Session.state;
   s.phase = 'table';
   Object.assign(s.finale, { kind: 'table', stage: 'name' });
-  s.players[2].alive = false;
-  const heard = [];
-  g2.Net.on(e => { if (e.type === 'challenge') heard.push(e); });
   host.Net.send({ type: 'openFloor', all: true, seconds: 20 });
   await settle();
-  g2.Net.send({ type: 'challenge', playerId: 'host', targetId: 'gst1' });
   g1.Net.send({ type: 'tableStance', authority: true, targetId: 'host', kind: 'defend' });
-  g1.Net.send({ type: 'challenge', playerId: 'gst2', targetId: 'host', at: 0 });
   await settle();
-  eq(heard, [{ type: 'challenge', playerId: 'gst1', targetId: 'host' }]);
   eq(s.finale.stances, []);
+  host.Net.send({ type: 'tableStance', playerId: 'gst1', targetId: 'host', kind: 'accuse' });
+  await settle();
   g1.Net.connect(g1.Transports.GuestTransport);
   await settle();
   for (const c of [host, g1, g2]) {
-    const f = c.Session.state.finale;
-    eq(f.challenges, [{ playerId: 'gst1', targetId: 'host' }]);
-    ok(f.challengeUntil > Date.now() && f.challengeUntil <= Date.now() + 8000);
+    eq(c.Session.state.finale.stances, [{ playerId: 'gst1', targetId: 'host', kind: 'accuse' }]);
     ok(c.Session.state.floor.all && !c.Session.state.floor.done);
   }
   host.Net.send({ type: 'yieldFloor', close: true });

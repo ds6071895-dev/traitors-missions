@@ -2305,25 +2305,6 @@ test('at the fire each AI weighs end or banish with the count, the gone, and its
   }
 });
 
-test('the called-out AI answers its accuser once and the whole room remembers', () => {
-  const W = world({ phase: 'table' });
-  const s = W.ctx.Session.state;
-  Object.assign(s.finale, { kind: 'table', stage: 'name' });
-  W.ctx.Session.dispatch({ type: 'openFloor', all: true, seconds: 60 });
-  const call = { type: 'challenge', playerId: 'p1', targetId: 'm' };
-  W.ctx.Session.dispatch(call);
-  W.net(call);
-  W.step(5);
-  const replies = W.asked.filter(a => /Defend yourself/.test(a.text));
-  eq(replies.map(a => a.id), ['m']);
-  ok(replies[0].text.includes('Answer Ana by name'));
-  ok(W.prompts.find(p => p.id === 'f').text.includes('Ana called out Morag'));
-  W.reply('m', 'Ana, what evidence do you have?');
-  W.step(5);
-  eq(W.asked.filter(a => /Defend yourself/.test(a.text)).length, 1);
-  ok(s.floor.all && !s.floor.done);
-});
-
 test('only public, unambiguous table defences go to the host for reactions', () => {
   const W = world({ phase: 'table' });
   const sent = [];

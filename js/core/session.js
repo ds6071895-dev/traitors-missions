@@ -163,7 +163,6 @@ const Session = (() => {
     change: new Set(),   // (state) — anything at all moved
     phase:  new Set(),   // (phase, prev)
     beat:   new Set(),   // (n)
-    challenge: new Set(),
     vote:   new Set(),   // ({ playerId, stage, choice|targetId })
     decision:new Set(),  // ({ playerId, choice }) — a decision pouch has burned
     nameReveal:new Set(),// ({ playerId, targetId }) — a name has been said aloud
@@ -679,7 +678,6 @@ const Session = (() => {
       case 'speakName': moved = doSpeakName(action); break;
       case 'reveal':  moved = doReveal(); break;
       case 'pouch':   moved = doPouch(); break;
-      case 'challenge': moved = doChallenge(action); break;
       case 'tableStance': moved = action.authority && doTableStance(action); break;
       case 'openFloor':  moved = doOpenFloor(action); break;
       case 'yieldFloor': moved = doYieldFloor(action); break;
@@ -1532,23 +1530,12 @@ const Session = (() => {
      machine sleeps, which is precisely the moment they would rather it
      did not. */
 
-  const CHALLENGE_MS = 8000;
   function openTablePair(a) {
     const f = state.finale, floor = state.floor;
     if (state.phase !== 'table' || f.kind !== 'table' || f.stage !== 'name' || f.nameRound
         || !floor || !floor.all || floor.done || Date.now() >= floor.endsAt) return false;
     const p = playerById(a.playerId), t = playerById(a.targetId);
     return p && p.alive && t && t.alive && p !== t;
-  }
-
-  function doChallenge(a) {
-    const f = state.finale, now = Date.now();
-    if (!openTablePair(a) || now < f.challengeUntil || f.challenges.some(x => x.playerId === a.playerId)) return false;
-    const call = { playerId: a.playerId, targetId: a.targetId };
-    f.challenges.push(call);
-    f.challengeUntil = now + CHALLENGE_MS;
-    emit('challenge', call);
-    return true;
   }
 
   // Only a relation heard by the whole table. Never store the transcript.
@@ -1570,7 +1557,7 @@ const Session = (() => {
     const seconds = Math.max(5, Math.min(600, a.seconds || fallback));
 
     if (a.all) {
-      if (state.phase === 'table') Object.assign(state.finale, { challenges: [], challengeUntil: 0, stances: [] });
+      if (state.phase === 'table') Object.assign(state.finale, { stances: [] });
       const f = { all: true, queue: [], playerId: null, ready: [],
                   endsAt: Date.now() + seconds * 1000, seconds, done: false };
       state.floor = f;
@@ -2319,7 +2306,7 @@ const Session = (() => {
     finaleNext, beganAlone, holdNight, pacedSeconds, stakes, changedVote,
     SEATS, MIN_PLAYERS, FINALE_AT, NIGHT_SECONDS, RECRUIT_NIGHT_EXTRA, nightSeconds, PICK_SECONDS, TASK_SECONDS, TASK_MIN, BELL_AT,
     RECRUIT_SECONDS, LAST_WORDS_SECONDS, FLOOR_SECONDS, WISE_SECONDS,
-    CHALLENGE_MS, tableSeconds, TABLE_MIN, TABLE_MAX, traitorCount, randomMost, askedCount, castChances, cleanCast,
+    tableSeconds, TABLE_MIN, TABLE_MAX, traitorCount, randomMost, askedCount, castChances, cleanCast,
     CAST_MODES, NONE_MAX, WANT_MIN, WANT_MAX,
 
     /* Host-only: who is standing next to whom, and who can see it. The

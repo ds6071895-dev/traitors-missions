@@ -25,7 +25,7 @@ function table(n, twist) {
     Voice: { show: noop, clear: noop }, Music: { roundtable: () => band, sceneMusic: () => ({}) },
     Net: { send: a => ctx.Session.dispatch({ ...a, authority: true }), on: () => noop },
     RoomUI: { slateCount: (rows, id, progress) => { if (rows) counts.push({ rows, id, progress }); },
-      showBoard: noop, hideBoard: noop, choreBoard: noop, tableCall: noop },
+      showBoard: noop, hideBoard: noop, choreBoard: noop },
     Scenes: {
       wait, barrier: noop, Cine: { card: x => { if (x) cards.push(x); } },
       Drama: { build, end: noop, hit: noop, hush: (st, m, shot, o) => wait(o.hold),
@@ -68,47 +68,33 @@ function table(n, twist) {
   return { S, s, f: s.finale, scene, ctx, counts, cards, shots, cues, wait, vote, seconds: () => (now - 1700000000000) / 1000 };
 }
 
-test('only living opponents on the open table, one challenge each, eight seconds shared', () => {
+test('only stances between two living players on the open table are kept, the latest of each', () => {
   const { S, s, f, wait } = table(5);
-  const call = (from, to) => S.dispatch({ type: 'challenge', playerId: 'p' + from, targetId: 'p' + to });
-  const events = [];
-  S.on('challenge', x => events.push(x));
-  call(0, 1);
+  const stance = (from, to, kind = 'accuse') =>
+    S.dispatch({ type: 'tableStance', authority: true, playerId: 'p' + from, targetId: 'p' + to, kind });
+  stance(0, 1);
   S.dispatch({ type: 'openFloor', all: true, seconds: 30 });
-  const clock = JSON.stringify(s.floor);
   s.players[4].alive = false;
-  call(0, 4); call(4, 0); call(0, 0); call(0, 7);
-  eq(events, []);
-  call(0, 1);
-  wait(7.999); call(1, 2);
-  eq(events.length, 1);
-  wait(0.001); call(0, 2); call(1, 2);
-  eq(events, [{ playerId: 'p0', targetId: 'p1' }, { playerId: 'p1', targetId: 'p2' }]);
-  eq(JSON.stringify(s.floor), clock);
-  wait(23); call(2, 3);
-  S.dispatch({ type: 'yieldFloor', close: true, authority: true });
-  call(2, 3);
-  eq(f.challenges.length, 2);
-  S.dispatch({ type: 'openFloor', all: true });
-  call(0, 1);
-  eq(f.challenges.length, 1);
-  s.phase = 'finale'; wait(9); call(1, 2);
-  eq(f.challenges.length, 1);
+  stance(0, 4); stance(4, 0); stance(0, 0); stance(0, 7);
+  eq(f.stances, []);
+  stance(0, 1); stance(0, 1, 'defend');
+  eq(f.stances, [{ playerId: 'p0', targetId: 'p1', kind: 'defend' }]);
+  wait(31); stance(2, 3);
+  eq(f.stances.length, 1);
 });
 
-test('two brief shots, live microphones and a lighting ramp in the final fifteen seconds', () => {
+test('the lights ramp down over the final fifteen seconds and the camera stays yours', () => {
   const { S, s, wait, scene, shots } = table(5);
   const levels = [];
   scene.stage.land.setLevel = x => levels.push(x);
   scene.stage.setCinematic = (on, shot) => shots.push(on ? shot : 'off');
   scene._debating = true;
   S.dispatch({ type: 'openFloor', all: true, seconds: 20 });
-  S.dispatch({ type: 'challenge', playerId: 'p1', targetId: 'p2' });
-  scene.update(0); wait(1.2); scene.update(0); wait(2.1); scene.update(0);
-  eq(shots, ['on:p1', 'on:p2', 'off']);
-  eq(levels, [1, 1, 1]);
-  wait(6); scene.update(0); wait(10); scene.update(0);
-  ok(levels[4] < levels[3] && levels[3] < 1);
+  scene.update(0); wait(4); scene.update(0);
+  eq(levels, [1, 1]);
+  wait(6); scene.update(0); wait(9); scene.update(0);
+  ok(levels[3] < levels[2] && levels[2] < 1);
+  eq(shots, []);
   ok(s.floor.all && !s.floor.playerId && !s.floor.done);
 });
 
@@ -125,9 +111,9 @@ test('the edit alternates close leaders and cannot call a tie or a heavy slate s
 test('public accusers, defenders and revealed voters react differently to each outcome', () => {
   const { scene, f, S } = table(8);
   S.dispatch({ type: 'openFloor', all: true });
-  S.dispatch({ type: 'challenge', playerId: 'p6', targetId: 'p2' });
+  S.dispatch({ type: 'tableStance', authority: true, playerId: 'p6', targetId: 'p2', kind: 'accuse' });
   S.dispatch({ type: 'tableStance', authority: true, playerId: 'p5', targetId: 'p2', kind: 'defend', text: 'discard' });
-  eq(f.stances, [{ playerId: 'p5', targetId: 'p2', kind: 'defend' }]);
+  eq(f.stances, [{ playerId: 'p6', targetId: 'p2', kind: 'accuse' }, { playerId: 'p5', targetId: 'p2', kind: 'defend' }]);
   f.namesShown = [{ playerId: 'p4', targetId: 'p2' }];
   eq(scene._reactions('p2', 'faithful'), [{ id: 'p6', act: 'handsFace' }, { id: 'p5', act: 'shake' }, { id: 'p4', act: 'headDown' }]);
   eq(scene._reactions('p2', 'traitor').map(x => x.act), ['clap', 'gasp', 'relief']);
@@ -192,9 +178,8 @@ test('public accusers, defenders and revealed voters react differently to each o
   for (const n of [5, 8, 12]) for (const close of [true, false]) {
     await atest(n + ' players, ' + (close ? 'close count' : 'landslide') + ', from entry to empty chair', async () => {
       const W = table(n);
-      const { scene, f, counts, cues, cards } = W;
+      const { scene, f, counts, cues } = W;
       const targets = Array.from({ length: n }, (_, i) => i === 0 || (close && i % 2 === 0 && i < n - 2) ? 1 : 0);
-      f.challenges = [{ playerId: 'p3', targetId: 'p2' }];
       const ballot = scene._ballot.bind(scene);
       scene._ballot = async () => {
         // All bots submit while Claudia introduces the ballot.
@@ -207,7 +192,6 @@ test('public accusers, defenders and revealed voters react differently to each o
       eq(f.stage, 'done');
       eq(counts.at(-1).progress, n + ' / ' + n);
       eq(counts.at(-1).rows.slice().sort(), Object.entries(f.lastTally.counts).sort());
-      ok(cards.some(x => x.sub?.includes('Called out Name2')));
       ok(cues.includes('floor-p0') && cues.includes('faithful'));
       eq(cues.slice(-2), ['table-exit', 'door-shut']);
       const before = baseline[n][close ? 0 : 1];

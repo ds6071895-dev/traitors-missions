@@ -92,9 +92,10 @@ const CastleNet = (() => {
       if (prev.vx !== undefined) { vx = prev.vx * 0.35 + vx * 0.65; vz = prev.vz * 0.35 + vz * 0.65; }
     }
     /* `w`, a fifth field, is "working at a station" — only how they are
-       drawn. A build that predates it sends four and ignores a fifth. */
+       drawn — and `v`, a sixth, how far up or down they are looking. A
+       build that predates them sends fewer and ignores the rest. */
     poses.set(id, { x: p[0], z: p[1], h: p[2], g: typeof p[3] === 'string' ? p[3] : null,
-                    w: p[4] === 1, t: now, room, vx, vz });
+                    w: p[4] === 1, v: Number.isFinite(p[5]) ? U.clamp(p[5], -1.3, 1.3) : 0, t: now, room, vx, vz });
     if (Number.isFinite(sentAt)) remember(id, p, sentAt, now);
   }
 
@@ -131,12 +132,12 @@ const CastleNet = (() => {
 
   /* Our own person: kept here at once, sent fifteen times a second while
      they move and twice a second while they do not. */
-  function publish(id, x, z, h, g, w) {
-    take(id, [x, z, h, g || 0, w ? 1 : 0]);
+  function publish(id, x, z, h, g, w, v = 0) {
+    take(id, [x, z, h, g || 0, w ? 1 : 0, v]);
     const now = Date.now();
-    const p = [wire(x), wire(z), wire(h), g || 0, w ? 1 : 0];
+    const p = [wire(x), wire(z), wire(h), g || 0, w ? 1 : 0, wire(v)];
     const still = lastSent && p.every((v, i) => (typeof v === 'number' && typeof lastSent[i] === 'number'
-      ? Math.abs(v - lastSent[i]) < (i === 2 ? 0.02 : 0.01) : v === lastSent[i]));
+      ? Math.abs(v - lastSent[i]) < (i === 2 || i === 5 ? 0.02 : 0.01) : v === lastSent[i]));
     if (now - lastSend < (still ? IDLE_MS : SEND_MS)) return;
     lastSend = now;
     if (typeof Party === 'undefined' || !Party.connected || !Party.post) return;
@@ -168,10 +169,10 @@ const CastleNet = (() => {
     const list = trail.get(id);
     if (!list || list.length < 2) {
       const ahead = Math.min(0.2, Math.max(0, (Date.now() - p.t) / 1000));
-      return { x: p.x + (p.vx || 0) * ahead, z: p.z + (p.vz || 0) * ahead, h: p.h, g: p.g, w: p.w, room: p.room };
+      return { x: p.x + (p.vx || 0) * ahead, z: p.z + (p.vz || 0) * ahead, h: p.h, g: p.g, w: p.w, v: p.v, room: p.room };
     }
     const at = Date.now() - DELAY;
-    const pose = (x, z, h) => ({ x, z, h, g: p.g, w: p.w, room: p.room });
+    const pose = (x, z, h) => ({ x, z, h, g: p.g, w: p.w, v: p.v, room: p.room });
     if (at <= list[0].at) return pose(list[0].x, list[0].z, list[0].h);
     const last = list[list.length - 1];
     if (at >= last.at) {

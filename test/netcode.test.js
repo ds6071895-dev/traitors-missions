@@ -153,6 +153,19 @@ const broadcasts = (bus, from) => bus.sent.filter(m => m.from === 'host' && m.ch
     }
   });
 
+  test('how far up or down somebody is looking is drawn too, and a page that does not say is level', () => {
+    const ctx = H.load(['js/core/util.js', 'js/world/castle-layout.js', NEW]);
+    let handler = null;
+    ctx.Party = ctx.globalThis.Party = { connected: true, hostId: 'host', isHost: false, on: (ch, fn) => { handler = fn; return () => {}; }, post() {} };
+    ctx.CastleNet.start('d1');
+    handler({ k: 'cpose', d: 'd1', t: 1, p: [0, 12, 0, 0, 0, -0.4] }, 'ana');
+    handler({ k: 'cpose', d: 'd1', t: 1, p: [1, 12, 0, 0, 0] }, 'bo');
+    handler({ k: 'cpose', d: 'd1', t: 1, p: [2, 12, 0, 0, 0, 1e9] }, 'cal');
+    eq(ctx.CastleNet.now('ana').v, -0.4);
+    eq(ctx.CastleNet.now('bo').v, 0);
+    ok(ctx.CastleNet.now('cal').v < 1.5, 'nobody looks further than a neck goes');
+  });
+
   if (process.env.COMPARE) {
     const old = [11, 12, 13].map(seed => walk(path.relative(H.ROOT, path.resolve(process.env.COMPARE)), seed));
     console.log('\n  wobble, same walk:   old ' + old.map(w => Math.round(w.wobble * 100) + '%').join(' ')

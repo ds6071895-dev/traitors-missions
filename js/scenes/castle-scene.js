@@ -395,7 +395,6 @@ class CastleScene {
       const race = CastleScene.race(tally, remaining, last, lastFace);
       const { decisive, locked, focus } = race;
       if (focus) lastFace = focus;
-      const link = CastleScene.slateLink(f, voter, target);
       /* The room winds up a notch a slate. The last one gets a build of
          its own — short, dry, a clock tripping over itself — and the
          breath it ends on is the beat before the name. */
@@ -423,10 +422,10 @@ class CastleScene {
       Scenes.Cine.card({ kicker: voter.local ? 'Your slate' : voter.name + '’s slate',
                          title: target.local ? 'YOU' : target.name.toUpperCase(), tone: 'slate',
                          cls: (decisive ? 'last ' : '') + 'heat-' + Math.min(3, Math.round(heat * 3)),
-                         sub: link || (last ? 'The last slate.' : (said + 1) + ' of ' + total) });
+                         sub: last ? 'The last slate.' : (said + 1) + ' of ' + total });
       turn(voter, target);
       // the slate turns on the writer's face; then the name's face, as it lands on them
-      await this._sleep(decisive || link ? 0.95 : 0.72);
+      await this._sleep(decisive ? 0.95 : 0.72);
       if (!this._alive) return;
       const reaction = focus || target.id;
       Scenes.Drama.shot(this.stage, 'on:' + reaction, { cut: true, push: focus ? 0.2 : 0.08, speed: 0.5 });
@@ -490,15 +489,6 @@ class CastleScene {
     const locked = gap > remaining;
     const focus = second && gap <= 1 ? (first[0] === lastFace ? second[0] : first[0]) : null;
     return { locked, decisive: last && !locked, focus };
-  }
-
-  static slateLink(f, voter, target) {
-    if (f.sealed || f.nameRound) return '';
-    const call = f.challenges?.find(c => c.playerId === voter.id);
-    if (!call) return '';
-    if (call.targetId === target.id) return 'Stood by the call-out.';
-    const accused = Session.playerById(call.targetId);
-    return accused ? 'Called out ' + castleEsc(accused.name) + ' · voted differently.' : '';
   }
 
   /* ---------------- the count ----------------

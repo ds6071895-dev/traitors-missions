@@ -35,23 +35,14 @@ codes are four letters, and the host's browser runs the game's rules.
 The poison is the only way anybody dies. The murdered and the banished stay to watch;
 the living cannot hear them.
 
-### Calling someone out
+### The vote
 
-During the open discussion, choose another living player and press **Call Out**.
-Everyone sees the accusation and a prompt for the accused. You can interrupt or
-defend either person. The clock keeps running and each microphone keeps its current
-mute setting. Each player gets one call per discussion. The whole table waits eight
-seconds between calls. Open the notebook to review this table’s call-outs.
-Spectators see the exchange and the vote.
-
-AI contestants remember public accusations and answer in a gap in the conversation.
-The lights dim over the final fifteen seconds. As each slate turns, the tally updates
-and the card flags a voter who called out someone else. The shield counts twice on
-a heavy-slate day. Sealed ballots skip the live count. A tie starts a fresh count
+The lights dim over the final fifteen seconds. As each slate turns, the tally
+updates. The shield counts twice on a heavy-slate day. Sealed ballots skip the live count. A tie starts a fresh count
 for the revote.
 
-The banishment camera follows public accusers, defenders and voters. Spoken defences
-are available when the AI director hears them in the open discussion. Private chats
+The banishment camera follows public accusers, defenders and voters. Spoken accusations
+and defences are available when the AI director hears them in the open discussion. Private chats
 and alliances stay out of the edit. The last shot is the empty chair.
 
 ### What you have to go on
@@ -332,8 +323,8 @@ human speaking time, network delays and device-dependent audio playback.
 Run `npm run test:browser` with Playwright Chromium or set `CHROMIUM_PATH`
 to a local Chromium executable. The test sends synthetic microphone and
 contestant audio through the local room server and checks playback levels
-on the host and guests. It also checks the call-out controls and tally at phone
-sizes, including spectator and reduced-motion views. It needs no AI keys.
+on the host and guests. It also checks the vote tally at phone size
+with reduced motion. It needs no AI keys.
 
 The WebSocket tests cover admission, private routing, voice routing
 (the turret and the dead), reconnection and retry; `voice-socket.test.js` covers the

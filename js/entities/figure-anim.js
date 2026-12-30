@@ -595,7 +595,7 @@ const FigureAnim = (() => {
     }
     const yawWant = U.clamp(U.wrapAngle(gazeYaw), -1.4, 1.4);
     const pitchWant = U.clamp(d.pitchWant || 0, -0.4, 0.4);
-    const gr = A.gazeRate || 1;
+    const gr = d.live ? 4 : A.gazeRate || 1;        // a real person's glance is not smoothed away
     A.eyeY = U.damp(A.eyeY, yawWant, 12, dt);
     A.eyeX = U.damp(A.eyeX, pitchWant, 12, dt);
     A.neckY = U.damp(A.neckY, U.clamp(yawWant, -1.05, 1.05), 2.4 * gr, dt);
