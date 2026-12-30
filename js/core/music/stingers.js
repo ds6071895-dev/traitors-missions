@@ -390,6 +390,14 @@ const MusicStingers = (() => {
         I.bell(S, t + 0.08 + i * 0.09, S.hz(oct(s, 3)), 0, 0.6, { ratio: 1.4, decay: 3.8, pri: 0 }));
     },
 
+    // the ropes come off: a bell over the water, and a chord that leaves with it
+    'cast-off'(S, t) {
+      I.bell(S, t, S.hz(oct(0, 3)), 0, 0.7, { ratio: 1.4, decay: 5, pri: 0 });
+      I.timpani(S, t, S.hz(oct(0, 1)), 0, 1, { pri: 0 });
+      I.boom(S, t, 0, 0, 0.8, { len: 3 });
+      [0, 7, 12, 14].forEach((s, i) => I.strings(S, t + 0.1 + i * 0.06, S.hz(oct(s, 3)), 3.4, 0.55, { art: 'swell', pri: 0, voices: 2, fam: 'hiStr' }));
+    },
+
     // the bedroom door, locked for the night
     'door-lock'(S, t) {
       I.tom(S, t, 0, 0, 0.8, { pri: 0 });

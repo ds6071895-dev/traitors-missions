@@ -49,6 +49,7 @@ const Show = (() => {
       twistsEarly: !!opts.twistsEarly,
       twistChance: opts.twistChance === undefined ? null : opts.twistChance,
       hideRoles: !!opts.hideRoles,
+      lastBoat: opts.lastBoat !== false,
       forceTwist: opts.forceTwist || null,
       cast: opts.cast || null,
       wants: opts.wants || null,
@@ -153,6 +154,7 @@ const Show = (() => {
       else if (phase === 'finale') Scenes.play(new FinaleScene(), o);
       else if (phase === 'night') Scenes.play(new NightScene(), o);
       else if (phase === 'breakfast') Scenes.play(new BreakfastScene(), o);
+      else if (phase === 'boats') Scenes.play(new BoatsScene(), o);
       else if (phase === 'table') Scenes.play(new RoundtableScene(), o);
     };
     /* A browser catching up, or the welcome, is a plain cut. Every other
@@ -174,7 +176,9 @@ const Show = (() => {
          browser shows the film: somebody else's may. */
       if (typeof Vista !== 'undefined') {
         if (phase === 'night' && isHost && Session.holdNight) Session.holdNight(40000);
-        try { if (Vista.wanted(phase)) await Vista.play({ to: phase, signal: controller.signal }); }
+        // up from the loch in the dark: the grounds have just been seen
+        const b = Session.state.boats, fromBoats = phase === 'table' && !!b && b.day === Session.state.day;
+        try { if (Vista.wanted(phase) && !fromBoats) await Vista.play({ to: phase, signal: controller.signal }); }
         catch (e) { console.warn('vista', e); }
         if (controller.signal.aborted || !running) return;
       }
@@ -256,6 +260,7 @@ const Show = (() => {
     clearTimeout(verdictGuard);
     const el = (id) => document.getElementById(id);
     const won = !!o.won;
+    const mine = (o.roles || []).find(r => (Session.playerById(r.id) || {}).local);
     // the fire keeps burning behind this, but the letterbox has done its
     // job and would otherwise clip the panel on a short screen
     Scenes.Cine.bars(false);
@@ -279,6 +284,8 @@ const Show = (() => {
                                                  : 'You were murdered — but the ones who did it were caught.')
       : o.fate === 'banished' ? (o.role === 'traitor' ? 'They found you at the round table.'
                                                       : 'They banished you, and you were Faithful all along.')
+      : o.fate === 'ashore' ? (mine && mine.took ? 'You took ' + U.money(mine.took) + ' and stayed on the shore.'
+                                             : 'They rowed away and left you on the shore.')
       : o.fate === 'left' ? 'You left the castle before the end.'
       : o.role === 'traitor'
         ? (won ? 'They never found you.' : 'They found you.')
@@ -297,6 +304,7 @@ const Show = (() => {
            + `<span class="vc-fate">${p.winner ? 'won ' + U.money(p.payout)
                                       : (p.alive ? 'no share'
                                          : (p.out === 'murdered' ? 'murdered — £0'
+                                           : p.out === 'ashore' ? (p.took ? 'stayed ashore — ' + U.money(p.took) : 'left ashore — £0')
                                            : p.out === 'left' ? 'left — £0' : 'banished — £0'))}</span>`
            + '</div>';
     }).join('');
@@ -314,14 +322,16 @@ const Show = (() => {
           : p.out === 'murdered' ? 'murdered' + (n ? ' on night ' + n : '')
           : p.out === 'exposed' ? 'exposed' + (n ? ' on day ' + n : '')
           : p.out === 'banished' ? 'banished' + (n ? ' on day ' + n : '')
+          : p.out === 'ashore' ? (p.took ? 'took ' + U.money(p.took) + ' and stayed ashore' : 'left on the shore')
           : p.out === 'left' ? 'left the castle' : 'survived';
         return { name: you ? 'You' : p.name, role: p.role, fate };
       }));
     }
 
     el('verdict-pot').textContent = U.money(o.pot);
-    el('verdict-banked').textContent = won ? '+' + U.money(o.banked) : 'lost';
-    el('verdict-banked').className = 'verdict-banked ' + (won ? 'win' : 'lose');
+    const kept = won || !!o.banked;            // somebody who took the money keeps it, win or lose
+    el('verdict-banked').textContent = kept ? '+' + U.money(o.banked) : 'lost';
+    el('verdict-banked').className = 'verdict-banked ' + (kept ? 'win' : 'lose');
     el('verdict-total').textContent = U.money(GameState.prizePot);
 
     Screens.show('verdict');

@@ -16,7 +16,7 @@
 const H = require('./harness');
 const { test, eq, ok, section } = H;
 
-const FILES = ['js/core/util.js', 'js/core/state.js', 'js/core/chores.js', 'js/core/session.js'];
+const FILES = ['js/core/util.js', 'js/core/state.js', 'js/core/chores.js', 'js/core/boats.js', 'js/core/session.js'];
 
 let now = 1.7e12;
 class FakeDate extends Date {
@@ -28,6 +28,15 @@ function fresh() {
   const ctx = H.load(FILES, { Date: FakeDate });
   ctx.GameState.load();
   return ctx;
+}
+
+/* For the loops of whole games: one house for forty of them, as a room
+   that plays again uses the same page. A new context a game was most of
+   what this suite spent its time on. */
+let house = null, played = 0;
+function again() {
+  if (!house || played++ % 40 === 0) house = fresh();
+  return house;
 }
 
 const NAMES = ['Ana', 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kit', 'Lou'];
@@ -117,6 +126,32 @@ function playGame(ctx, seed, n, opts = {}) {
         if (seatsNow.indexOf(S.playerById(b.victim).seat) >= 0) log.victimsWereTraitors++;
       }
       S.dispatch({ type: 'advance', authority: true });
+    } else if (st.phase === 'boats') {
+      const B = ctx.Boats, b = st.boats;
+      if (b.stage === 'waiting') { S.dispatch({ type: 'boatsOpen', authority: true }); log.boats = { day: log.days, alive: living.length, left: b.left }; }
+      else if (b.stage === 'scramble' || b.stage === 'call') {
+        for (let k = 0; k < 40; k++) {
+          const a = pick(living).id, c = pick(living).id, x = r();
+          if (x < 0.5) { S.dispatch({ type: 'boatAsk', playerId: a, targetId: c }); if (r() < 0.6) S.dispatch({ type: 'boatAsk', playerId: c, targetId: a }); }
+          else if (x < 0.6) S.dispatch({ type: 'boatOut', playerId: a });
+          else if (x < 0.7) S.dispatch({ type: 'boatGrab', playerId: a });
+          else if (x < 0.705) S.dispatch({ type: 'boatStay', playerId: a });
+          now += 700;
+          const where = b.boats.flatMap(z => z.seats).concat(b.stayed);
+          eq(new Set(where).size, where.length, 'nobody is in two places');
+          ok(b.boats.every(z => z.cap === 1 || z.seats.length !== 1), 'nobody has a boat of two to themselves');
+          if (!B.live(b)) break;
+        }
+        if (B.live(b)) { now = B.next(b); S.dispatch({ type: 'boatsTick', authority: true }); }
+      } else if (b.stage === 'gone') {
+        eq(b.ashore.length, b.left, 'exactly as many as there were not seats for');
+        const pot = st.pot;
+        for (let k = 0; k < b.left; k++) S.dispatch({ type: 'boatsReveal', authority: true });
+        eq(st.pot, pot - st.players.reduce((n, p) => n + (p.took || 0), 0), 'the money came out of the pot');
+        ok(st.pot >= 0);
+        S.dispatch({ type: 'boatsCross', authority: true });
+      } else if (b.stage === 'crossing') { now = b.endsAt; S.dispatch({ type: 'boatsTick', authority: true }); }
+      else S.dispatch({ type: 'advance', authority: true });
     } else if (st.phase === 'table' || st.phase === 'finale') {
       const f = st.finale;
       if (st.phase === 'table' && !(st.exposure && st.exposure.checked)) {
@@ -309,7 +344,7 @@ test('every game terminates, and the days match the table size', () => {
   for (const n of [5, 6, 7, 8, 9, 10, 11, 12]) {
     let fires = 0;
     for (let seed = 1; seed <= (n > 8 ? 60 : 150); seed++) {
-      const ctx = fresh();
+      const ctx = again();
       const log = playGame(ctx, seed * 13 + n, n);
       eq(log.phase, 'verdict', n + 'p seed ' + seed + ' reaches a verdict');
       ok(log.outcome && log.outcome.roles.length === n, 'with every card face up');
@@ -322,7 +357,7 @@ test('every game terminates, and the days match the table size', () => {
 
 test('the poison is the only way anybody dies, and never more than one a night', () => {
   for (let seed = 1; seed <= 400; seed++) {
-    const ctx = fresh();
+    const ctx = again();
     const log = playGame(ctx, seed, 5 + (seed % 8));
     ok(log.deathsPerNight.every(d => d <= 1), 'one death a night at most, seed ' + seed);
     ok(log.deaths.every(id => log.poisons.indexOf(id) >= 0), 'every death was poisoned first, seed ' + seed);
@@ -335,7 +370,7 @@ test('the poison is the only way anybody dies, and never more than one a night',
 test('a carrier who loses their nerve is always exposed, and nobody dies that night', () => {
   let exposures = 0;
   for (let seed = 1; seed <= 200; seed++) {
-    const ctx = fresh();
+    const ctx = again();
     const log = playGame(ctx, seed, 7 + (seed % 2), { nerve: 0 });
     eq(log.deaths.length, 0, 'no poison, no death');
     ok(log.exposed.length >= 1, 'and somebody was exposed, seed ' + seed);
@@ -348,7 +383,7 @@ test('a carrier who loses their nerve is always exposed, and nobody dies that ni
 test('a recruit is only ever offered when the Faithfuls can spare one', () => {
   let offered = 0, allowedNights = 0;
   for (let seed = 1; seed <= 400; seed++) {
-    const ctx = fresh();
+    const ctx = again();
     const log = playGame(ctx, seed, 8);
     allowedNights += log.recruitAllowed.filter(Boolean).length;
     for (const x of log.recruits) { offered++; ok(x.allowed, 'offered only when allowed'); }
@@ -359,7 +394,7 @@ test('a recruit is only ever offered when the Faithfuls can spare one', () => {
 
 test('recruitment never opens at five or six', () => {
   for (let seed = 1; seed <= 200; seed++) {
-    const ctx = fresh();
+    const ctx = again();
     const log = playGame(ctx, seed, 5 + (seed % 2));
     ok(log.recruitAllowed.every(x => !x), 'never at ' + (5 + (seed % 2)));
   }
@@ -368,7 +403,7 @@ test('recruitment never opens at five or six', () => {
 test('the Fire of Truth only ends on a unanimous vote', () => {
   let ended = 0, sentRound = 0;
   for (let seed = 1; seed <= 300; seed++) {
-    const ctx = fresh();
+    const ctx = again();
     const log = playGame(ctx, seed, 5 + (seed % 4));
     if (log.outcome.baseReason === 'ended-by-vote' && log.decides.length) {
       ok(Object.values(log.decides[log.decides.length - 1]).every(v => v === 'end'), 'every pouch said end');
@@ -382,17 +417,17 @@ test('the Fire of Truth only ends on a unanimous vote', () => {
 test('the pot is earned in the castle, and goes to surviving Traitors, else to surviving Faithfuls', () => {
   let paidOut = 0;
   for (let seed = 1; seed <= 300; seed++) {
-    const ctx = fresh();
+    const ctx = again();
     const log = playGame(ctx, seed, 5 + (seed % 4));
     const o = log.outcome;
-    ok(o.pot > 0 && o.pot % 500 === 0, 'the pot is jobs at five hundred each: ' + o.pot);
+    ok(o.pot > 0 && o.pot % 100 === 0 && (o.pot % 500 === 0 || o.roles.some(p => p.took)), 'the pot is jobs at five hundred each, less what somebody left with: ' + o.pot);
     const living = o.roles.filter(p => p.alive);
     const traitors = living.filter(p => p.role === 'traitor');
     const winners = o.roles.filter(p => p.winner);
     if (traitors.length) eq(winners.map(p => p.id).sort(), traitors.map(p => p.id).sort(), 'Traitors take it');
     else eq(winners.map(p => p.id).sort(), living.map(p => p.id).sort(), 'Faithfuls share it');
-    eq(o.roles.reduce((a, p) => a + p.payout, 0), winners.length ? o.pot : 0, 'all of the pot, exactly');
-    ok(o.roles.filter(p => !p.alive).every(p => p.payout === 0), 'the dead are paid nothing');
+    eq(o.roles.reduce((a, p) => a + p.payout - p.took, 0), winners.length ? o.pot : 0, 'all of the pot, exactly');
+    ok(o.roles.filter(p => !p.alive).every(p => p.payout === p.took), 'the dead are paid nothing but what they took');
     paidOut++;
   }
   ok(paidOut === 300);

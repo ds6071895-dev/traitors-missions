@@ -5,7 +5,9 @@ const Estate = (() => {
     const low=opts.lightweight||GameState.data.settings.quality==='low';
     const medium=GameState.data.settings.quality==='medium';
     const rng=U.makeRng(opts.seed||4242),origin=EstateLayout.anchors[opts.location||'welcome']||[0,22,0];
-    const turn=opts.location==='fire'?Math.PI-Math.atan2(147,138):0,axisY=V(0,1,0);
+    const facing=opts.location==='fire'?[147,138]:opts.location==='boats'?[EstateLayout.landing.out.x,EstateLayout.landing.out.z]:null;
+    // the way the loch lies is always -z, so she can stand with her back to it
+    const turn=facing?Math.PI-Math.atan2(...facing):0,axisY=V(0,1,0);
     const toLocal=p=>p.applyAxisAngle(axisY,turn),toWorld=(x,z)=>V(x,0,z).applyAxisAngle(axisY,-turn).add(V(origin[0],0,origin[2]));
     const group=new THREE.Group();group.name='highland-estate';group.rotation.y=turn;group.position.copy(toLocal(V(-origin[0],0,-origin[2])));scene.add(group);
     const mats={}, batches=new Map(),lights=[],gates=[];
@@ -218,7 +220,7 @@ const Estate = (() => {
         v=Math.min(to,v+step,...[nearA,nearB,middleA,middleB].filter(x=>x>v));out.push(v);}
       return out;
     };
-    const xs=axis(-800,800,-35,90,-280,420),zs=axis(-500,1200,-65,75,-100,650);
+    const xs=axis(-800,800,-35,EstateLayout.landing.x+15,-280,420),zs=axis(-500,1200,-65,75,-100,650);
     const positions=[],uvs=[],colors=[],indices=[],c=new THREE.Color();
     // The hill stands ~.7m proud of the paving right behind the seat wall, and
     // one grid cell interpolates that rise back under the stone. Every vertex
@@ -241,7 +243,7 @@ const Estate = (() => {
     g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();
     const terrain=new THREE.Mesh(g,EstateMaterials.material('ground',{vertexColors:true}));terrain.name='estate-terrain';group.add(terrain);
     // Enclosed lake meshes, never a following ocean plane with exposed edges.
-    const wind={value:0}, water=Highlands.loch(wind);
+    const wind={value:0,dusk(sun){water.userData.dusk(sun);}}, water=Highlands.loch(wind);
     for(const l of EstateLayout.lakes){
       const shape=new THREE.Shape();for(let i=0;i<=96;i++){const a=i/96*Math.PI*2,rr=1+.025*Math.sin(a*7);const x=Math.cos(a)*l.rx*rr,z=Math.sin(a)*l.rz*rr;if(!i)shape.moveTo(x,z);else shape.lineTo(x,z);}
       const geo=new THREE.ShapeGeometry(shape,1);geo.rotateX(-Math.PI/2);
@@ -275,11 +277,12 @@ const Estate = (() => {
     Highlands.meadow(group,ground,U.makeRng(712),low,pathTufts);
     for(const [id,parts]of batches){const merged=EstateMaterials.merge(parts);group.add(new THREE.Mesh(merged,mat(id)));parts.forEach(p=>p.dispose());}
     let night=!!opts.night;
-    function setNight(on){night=!!on;lightHouse(night);lights.forEach(l=>l.intensity=night?2.2:.15);haze(night);water.color.set(night?'#405977':'#9bcbdc');}
+    function setNight(on){night=!!on;lightHouse(night||opts.evening);lights.forEach(l=>l.intensity=night?2.2:opts.evening?1.4:.15);haze(night);
+      water.color.set(night?'#405977':opts.evening?'#7f8fb4':'#9bcbdc');wind.dusk(opts.evening&&!night?Sky.SUN_DIR:null);}
     setNight(night);
     const local=p=>toLocal(V(p[0]-origin[0],p[1],p[2]-origin[2]));
     const anchors=Object.fromEntries(Object.entries(EstateLayout.anchors).map(([k,p])=>[k,local(p)]));
-    const heightAt=(x,z)=>{const p=toWorld(x,z);return EstateLayout.heightAt(p.x,p.z);};
+    const heightAt=(x,z)=>{const p=toWorld(x,z),L=EstateLayout.landing;return L.onDeck(p.x,p.z)?L.deck.y:EstateLayout.heightAt(p.x,p.z);};
     return {group,water,anchors,origin,landmark:anchors.castle.clone().add(V(0,27,0)),heightAt,setNight,
       walkable:(x,z)=>{const p=toWorld(x,z);return EstateLayout.walkable(p.x,p.z);},
       constrain(pos,prev){
@@ -293,8 +296,14 @@ const Estate = (() => {
       dispose(){Engine.disposeObject(group);}
     };
   }
+  /* Last light over the loch, for the landing: the sun is nearly on the far
+     hills, out over the water and a little to one side, so faces have some
+     gold on them and the boats go out into it. */
+  const DUSK={id:'estate-dusk',starCount:260,zenith:'#1f2c5e',middle:'#7a6fae',horizon:'#ffb380',fog:'#c79aa0',glow:'#ff8d4a',sunDir:[-.34,.165,-.92],sunScale:1500,
+    sunInner:'rgba(255,238,205,1)',sunOuter:'rgba(255,126,62,.50)',cloud:'#f0b3a8',cloudEmissive:'#b45a52',cloudIntensity:.42,
+    peakRock:'#4d5478',peakGrass:'#3a5266',nearRock:'#474e6a',nearGrass:'#35505a'};
   function atmosphere(night=false){
-    Sky.setPreset(night?{id:'estate-night',starCount:1400,zenith:'#101f34',middle:'#263b51',horizon:'#586676',fog:'#4c5c6a',glow:'#54667f',sunDir:[-.4,.52,-.6],sunScale:750,
+    Sky.setPreset(night==='dusk'?DUSK:night?{id:'estate-night',starCount:1400,zenith:'#101f34',middle:'#263b51',horizon:'#586676',fog:'#4c5c6a',glow:'#54667f',sunDir:[-.4,.52,-.6],sunScale:750,
       sunInner:'rgba(217,234,245,.8)',sunOuter:'rgba(133,170,211,.12)',cloud:'#455769',cloudEmissive:'#233244',cloudIntensity:.12,
       peakRock:'#4c5a68',peakGrass:'#344852',nearRock:'#425361',nearGrass:'#344c4c'}:
       {id:'estate-golden',zenith:'#2d6297',middle:'#77b0d9',horizon:'#ffe0bc',fog:'#c1d5de',glow:'#ffda96',sunDir:[-.78,.44,.44],sunScale:1150,
@@ -310,14 +319,14 @@ const Estate = (() => {
   }
   // The ceremony and the view through a window share this light rig.
   function light(scene,time,weather,seed) {
-    const night=time==='night';
-    atmosphere(night);
+    const night=time==='night',dusk=time==='dusk';
+    atmosphere(dusk?'dusk':night);
     scene.fog=fog(time,weather);
     scene.add(Conditions.lights({time}));
-    const fill=new THREE.DirectionalLight(night ? '#c6d4ff' : '#fff4e0',night ? .62 : 1);
+    const fill=new THREE.DirectionalLight(night ? '#c6d4ff' : dusk ? '#b9b4e6' : '#fff4e0',night ? .62 : dusk ? .55 : 1);
     fill.position.set(8,16,20);
     scene.add(fill);
-    if(!night)scene.add(new THREE.HemisphereLight('#fff9e6','#8fc25e',.75));
+    if(!night)scene.add(dusk?new THREE.HemisphereLight('#c3b3e0','#4c5a4c',.35):new THREE.HemisphereLight('#fff9e6','#8fc25e',.75));
     Sky.build(scene,U.makeRng(seed+17),{birds:!night});
   }
   return {build,atmosphere,fog,light};

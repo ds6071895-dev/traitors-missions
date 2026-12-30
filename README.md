@@ -30,9 +30,10 @@ codes are four letters, and the host's browser runs the game's rules.
 | **The night** | Everybody to their room, and the door locks. Claudia names the shield holder. The poison takes, unless it went into them. The Traitors meet in the turret — with more than one of them, they choose who carries tomorrow (most votes, with three); having lost one of their own, they may offer a Faithful a seat (who may refuse at no cost). The poisoned find a letter under their door. |
 | **Breakfast** | One at a time, or in pairs at a big table, through the great hall's door, the camera on it, the table turning to look. The empty chair is the news, and then everybody goes through to the round table. If the poison went into the shield holder, nobody is missing, and Claudia says who it was meant for. The round table then opens on that near miss. |
 | **The round table** | Straight from breakfast, with the body fresh and yesterday's hand-overs in everybody's notebook. If the carrier never used the poison, Claudia exposes them on the spot — that is the day's banishment, and there is no vote. Otherwise: an open discussion, with how many jobs everybody did on the board, until Claudia calls it; then everybody writes a name, the slates are turned one at a time, a tie is voted again, and tied twice Claudia draws. **Once a game, the Wise One may overrule**: their vote panel has an *Overrule the table* switch. The Wise One's slate turns last and decides who goes. The banished get the floor for their final words before the reveal. |
+| **The Last Boat** | Games that start with eight or more, once, on day two between breakfast and the round table (the host can turn it off in the lobby). Claudia takes everybody down to the loch at dusk. The rowing boats take two each and **there are not enough seats**. Walk up to somebody and hold `E` to offer your hand; when you both have, you share a boat. Until the boats leave, either of you can climb out (`F`) or take somebody else's hand, and whoever you were with is back on the shore. For the last twenty seconds the coracle is untied: one seat, first there. Anybody may instead take that day's money from the chest, out of the pot, and leave the game. Whoever is on the shore when the ropes come off is out, and says what they were. Everybody else rows: twenty seconds alone with your partner, and no other boat can hear. The round table is still that night. |
 | **Again, or the fire** | After the table, the day repeats until four or fewer are left. Then the **Fire of Truth**: everybody speaks in turn, then **End** or **Banish Again** — ending must be unanimous; one Banish and somebody else goes, down to the final two. Then every pouch is opened. |
 
-The poison is the only way anybody dies. The murdered and the banished stay to watch;
+The poison is the only way anybody dies; the table, the fire and the Last Boat only send people home. The murdered and the banished stay to watch;
 the living cannot hear them.
 
 ### The vote
@@ -299,6 +300,7 @@ and checks the poison is the only way anybody dies, that every game ends, and th
 goes to the right people; `privacy.test.js` checks that no role, job list, notebook or
 poison ever leaks into the shared state; `castle.test.js` checks who can see a hand-over
 through walls and doorways and that the AI contestants can walk everywhere;
+`boats.test.js` plays the Last Boat, its clock, and evenings of nothing but AIs;
 `doors.test.js` checks which rooms a door seals, who may move a door, and that a shut
 room is out of sight and out of earshot;
 `ai-director.test.js` checks the AIs answer the room one at a time; `company.test.js`
@@ -400,6 +402,7 @@ smoke test after deployment.
 ```
 ?bots=1                     the whole game, hand dealt from the seed (five seats)
 ?bots=all&n=12              a table of twelve
+?bots=boats&n=9              the Last Boat and nothing else
 ?bots=tasks,table           a day in the castle and the round table
 ?bots=finale                the fire and nothing else
 ?bots=all&traitor=you       you are a Traitor (and carry the poison)

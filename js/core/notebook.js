@@ -103,7 +103,7 @@ const Notebook = (() => {
     const s = Session.state;
     const rows = [];
     (s.murdered || []).forEach(m => rows.push({ day: m.day, html: '<b>' + esc(m.name) + '</b> was murdered' + (m.role ? ' — ' + esc(m.role) : '') }));
-    (s.banished || []).forEach(b => rows.push({ day: b.day, html: '<b>' + esc(b.name) + '</b> was ' + (b.exposed ? 'exposed' : 'banished')
+    (s.banished || []).forEach(b => rows.push({ day: b.day, html: '<b>' + esc(b.name) + '</b> ' + (b.took ? 'took ' + U.money(b.took) + ' and stayed ashore' : b.ashore ? 'was left on the shore' : 'was ' + (b.exposed ? 'exposed' : 'banished'))
       + (b.role === 'veiled' ? ' — <span class="nb-v">veiled</span>'
          : b.role ? ' — <span class="' + (b.role === 'traitor' ? 'nb-t' : 'nb-f') + '">' + (b.role === 'traitor' ? 'a Traitor' : 'a Faithful') + '</span>' : '') }));
     if (!rows.length) return '<p class="nb-none">Nobody yet.</p>';

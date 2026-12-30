@@ -58,6 +58,7 @@ const MusicTrackMap = (() => {
   const WELCOME = N('welcome', 2);
   const FIRE = N('fire', 4);
   const AFTER = N('after', 2);
+  const LOCH = N('boats', 2);
   const turn = (pool, k) => pool.slice(k).concat(pool.slice(0, k));
 
   const work = { bed: WORK };
@@ -103,6 +104,15 @@ const MusicTrackMap = (() => {
       breakfast: { bed: BREAKFAST, part: 'intro' },
       absence: { bed: ABSENCE, part: 'intro' },
       saved: { bed: SAVED },
+    },
+    // the Last Boat: asking, the bell, the ropes off, and two people a long way out
+    boats: {
+      loch: { bed: LOCH, part: 'intro' },
+      lastCall: { bed: ['lastcall-1'], part: 'intro' },
+      away: { bed: ['away-1'], part: 'intro' },
+      shoreTraitor: { bed: CAUGHT, part: 'drive' },
+      shoreFaithful: { bed: ['away-1'], part: 'drive' },
+      crossing: { bed: ['crossing-1'], part: 'intro' },
     },
     explore: {
       roam: { bed: EXPLORE },
@@ -178,6 +188,7 @@ const MusicTrackMap = (() => {
     shield: NONE,
     'shield-held': BREATHE,
     'door-lock': BREATHE,
+    'cast-off': ['castoff-1'],
     walkout: NONE,
     'prefinale-arrive': BREATHE,
     'poison-done': NONE,
@@ -202,23 +213,22 @@ const MusicTrackMap = (() => {
   // how the room is led into each scene, from whatever key the last one was in
   const manner = {
     title: 'bright', ceremony: 'bright', explore: 'bright', tasks: 'bright',
-    murder: 'dark', roundtable: 'grand', finale: 'grand', vista: 'quick',
+    murder: 'dark', roundtable: 'grand', finale: 'grand', vista: 'quick', boats: 'dark',
   };
   // … except that one cue plays both the night and the morning after it
   const mannerOf = { 'murder:dawn': 'bright', 'murder:breakfast': 'bright' };
   // what each scene opens on, for the film that leads there: [cue, section, scene key]
   const opens = {
     night: ['murder', 'nightfall'], breakfast: ['murder', 'dawn'], table: ['roundtable', 'gather'],
-    tasks: ['tasks', 'work'], finale: ['finale', 'arrival'],
+    tasks: ['tasks', 'work'], finale: ['finale', 'arrival'], boats: ['boats', 'loch'],
   };
 
-  // a build released with one of these lands on that hit, not its own
   const answers = new Set(['reveal-traitor', 'reveal-faithful', 'murder-hit', 'twist', 'last-pouch', 'breakfast-absent', 'overrule']);
 
   /* What each scene will want next, so it can be fetched while this one
-     plays: the day goes tasks → night → breakfast → table → (fire). */
+     plays: the day goes tasks → night → breakfast → (the loch, once) → table → (fire). */
   const next = {
-    title: ['ceremony'], ceremony: ['tasks'], tasks: ['murder'], murder: ['roundtable'],
+    title: ['ceremony'], ceremony: ['tasks'], tasks: ['murder'], murder: ['roundtable', 'boats'], boats: ['roundtable'],
     roundtable: ['tasks', 'finale'], finale: [], explore: [], vista: [],
   };
 
@@ -229,12 +239,13 @@ const MusicTrackMap = (() => {
   /* What a cue decodes as soon as it starts, so the build or hit is
      ready by the time a scene asks for it: build shapes, and stingers. */
   const warm = {
-    ceremony: ['wise', 'role'], tasks: ['countdown', 'twist'], murder: ['letter'],
+    ceremony: ['wise', 'role'], tasks: ['countdown', 'twist'], murder: ['letter'], boats: ['banish'],
     roundtable: ['banish', 'slate', 'count', 'twist'], finale: ['pouch'],
   };
   const hits = {
     ceremony: ['role-traitor', 'wise-call', 'wise-reveal'],
     tasks: ['castle-open', 'bell', 'day-end', 'twist'],
+    boats: ['bell', 'cast-off', 'reveal-traitor', 'reveal-faithful'],
     murder: ['murder-hit', 'recruited', 'breakfast-absent'],
     roundtable: ['reveal-traitor', 'reveal-faithful', 'banish', 'tie', 'overrule'],
     finale: ['reveal-traitor', 'reveal-faithful', 'last-pouch', 'win', 'traitor-win', 'lose'],

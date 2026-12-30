@@ -78,6 +78,7 @@ const Net = (() => {
         Session.on('night',   (n)       => emit({ type: 'night',   ...n })),
         Session.on('arrive',  (a)       => emit({ type: 'arrive',  ...a })),
         Session.on('murder',  (m)       => emit({ type: 'murder',  ...m })),
+        Session.on('boat',    (b)       => emit({ type: 'boat',    ...b })),
         Session.on('cue',     (c)       => emit({ type: 'cue',     ...c })),
         Session.on('private', ()        => emit({ type: 'private' })),
         Session.on('outcome', (o)       => emit({ type: 'outcome', outcome: o })),

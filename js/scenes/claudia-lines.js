@@ -463,6 +463,101 @@ const ClaudiaLines = (() => {
     "twistTableHeavyNone": [
       [ "Nobody held the shield.", "Every slate counts once." ]
     ],
+    "boatsOpen": [
+      [ "No table yet.", "Tonight, {count} of you cross the loch." ],
+      [ "Look at the water.", "All {count} of you want to be across it." ],
+      [ "The house is that way.", "{count} of you. And these are the boats." ]
+    ],
+    "boatsSeats": [
+      [ "Count the seats.", "There are only {count}." ],
+      [ "{count} seats.", "You can all do that sum." ],
+      [ "I had {count} seats made ready.", "I did not miscount." ]
+    ],
+    "boatsRules": [
+      [ "Two to a boat. Both must agree.", "And either of you can change your mind." ],
+      [ "Find somebody. Both say yes, and you have a boat.", "Until they climb out of it." ],
+      [ "Nobody rows alone.", "Ask nicely. Then watch who you asked." ]
+    ],
+    "boatsMoney": [
+      [ "Or stay behind, and leave with {pot}.", "It comes out of the pot." ],
+      [ "Anybody can take {pot} and go home.", "The others are paying for it." ]
+    ],
+    "boatsGo": [
+      [ "When the bell goes, you have twenty seconds.", "Find a friend." ],
+      [ "Whoever is on the shore at the end is out.", "Go." ],
+      [ "Left on the shore, you go home.", "Off you go." ]
+    ],
+    "boatsCall": [
+      [ "Last call.", "If you are standing up, you are losing." ],
+      [ "Twenty seconds.", "Beg, if it helps." ],
+      [ "Last call.", "Anybody want to change their mind?" ]
+    ],
+    "boatsCallCoracle": [
+      [ "Last call.", "The coracle is loose. It takes one." ],
+      [ "Twenty seconds.", "One small boat, for whoever is quickest." ]
+    ],
+    "boatsGone": [
+      [ "There they go.", "And on the shore: {name}." ],
+      [ "Nobody turned round.", "Left behind: {name}." ]
+    ],
+    "boatsGoneTwo": [
+      [ "There they go.", "And on the shore: {names}." ],
+      [ "Nobody turned round.", "Left behind: {names}." ]
+    ],
+    "boatsLeft": [
+      [ "{name}. Nobody kept you a seat.", "Tell them what you think of that." ],
+      [ "They can still hear you, {name}.", "Not for long." ],
+      [ "{name}. Every one of them saw you standing there.", "Say something." ]
+    ],
+    "boatsLeftYou": [
+      [ "Nobody kept you a seat.", "Tell them what you think of that." ],
+      [ "They can still hear you.", "Not for long." ]
+    ],
+    "boatsTook": [
+      [ "{name} had a choice.", "{name} chose {pot}." ],
+      [ "{pot}, {name}.", "I hope they forgive you." ]
+    ],
+    "boatsTookYou": [
+      [ "You had a choice.", "You chose {pot}." ],
+      [ "{pot}. It is yours.", "I hope they forgive you." ]
+    ],
+    "boatsWasTraitor": [
+      [ "A Traitor, and you left them standing there.", "Well done." ],
+      [ "{name} was a Traitor.", "You rowed away from the right one." ]
+    ],
+    "boatsWasTraitorYou": [
+      [ "They rowed away from a Traitor.", "They did not even know." ]
+    ],
+    "boatsWasFaithful": [
+      [ "{name} was Faithful.", "One of you should have moved over." ],
+      [ "Faithful.", "And somebody out there is smiling." ]
+    ],
+    "boatsWasFaithfulYou": [
+      [ "Faithful, and left behind.", "Somebody out there is smiling." ]
+    ],
+    "boatsAlone": [
+      [ "Nobody else can hear a word. Ask {name} anything." ],
+      [ "No walls, no doors, nobody listening. Just {name}." ]
+    ],
+    "boatsCoracle": [
+      [ "Nobody to talk to. Watch who is whispering." ]
+    ],
+    "boatsLanded": [
+      [ "Mind the step.", "And mind what you were just told." ],
+      [ "Across, and mostly in one piece.", "Now you can sit down and accuse each other." ],
+      [ "The table is laid.", "There is an empty chair at it. You put it there." ]
+    ],
+    "tableAfterBoats": [
+      [ "Somebody was left on that shore tonight.", "Somebody here let it happen." ],
+      [ "You have all been in a boat with somebody.", "What did they tell you?" ]
+    ],
+    "tableAskBoat": [
+      [ "{name}. You got out of a boat tonight.", "Why?" ],
+      [ "{name}, you left somebody sitting there.", "What did you know about them?" ]
+    ],
+    "tableAskBoatYou": [
+      [ "You got out of a boat tonight.", "Why?" ]
+    ],
     "sealedResult": [
       [ "The slates stay sealed.", "{name}. {count} votes." ],
       [ "{count} votes for {name}.", "Nobody will know whose." ]
@@ -1272,7 +1367,8 @@ const ClaudiaLines = (() => {
       return out;
     }
 
-    const banished = s.banished || [], murdered = s.murdered || [];
+    // whoever was left on the shore was not sent home by a table
+    const banished = (s.banished || []).filter(b => !b.ashore), murdered = s.murdered || [];
     const left = (s.players || []).filter(p => p.alive).length;
     const last = left <= VISTA_FIRE_AT + 1 || day + 1 >= VISTA_MAX_DAYS;
 

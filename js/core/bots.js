@@ -19,6 +19,7 @@
      ?bots=finale                  the fire and nothing else
      ?bots=night,table             the murder and the round table
      ?bots=intro,finale            no castle, all the talking
+     ?bots=boats&n=9               the Last Boat and nothing else
      ?bots=tasks,table             a day in the castle, then the table
      ?bots=all&traitor=you         you are a Traitor
      ?bots=all&traitor=2           the second bot is
@@ -49,6 +50,7 @@ const Bots = (() => {
     intro: 'intro', hill: 'intro', welcome: 'intro', opening: 'intro',
     m1: 'tasks', mission: 'tasks', missions: 'tasks', tasks: 'tasks', day: 'tasks', castle: 'tasks', jobs: 'tasks',
     night: 'night', murder: 'night', turret: 'night', breakfast: 'night',
+    boats: 'boats', boat: 'boats', loch: 'boats', lastboat: 'boats',
     table: 'table', roundtable: 'table', 'round-table': 'table', banish: 'table',
     finale: 'finale', fire: 'finale', fireplace: 'finale', end: 'finale',
   };
@@ -163,6 +165,8 @@ const Bots = (() => {
       twistChance: q.has('often') ? Number(q.get('often')) : null,
       // `roles=hidden`: nobody banished says what they were until the end
       hideRoles: q.get('roles') === 'hidden',
+      // `boats=off`: a big table without its evening on the loch
+      lastBoat: q.get('boats') !== 'off',
     };
   }
 
@@ -473,6 +477,7 @@ const Bots = (() => {
       twistsEarly: !!cfg.twistsEarly,
       twistChance: cfg.twistChance === undefined ? null : cfg.twistChance,
       hideRoles: !!cfg.hideRoles,
+      lastBoat: cfg.lastBoat !== false,
       forceTwist: cfg.twist || null,
     });
     think();

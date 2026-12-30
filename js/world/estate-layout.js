@@ -3,7 +3,7 @@ const EstateLayout = (() => {
   const anchors = Object.freeze({ welcome: [0,22,0], boarding: [8,22,-14],
     castle: [-3,22,-43], gate: [0,22,38], bridge: [-20,14,220],
     overlook: [65,18,302], terraceEntrance: [36,17.94,12], fire: [48,14,-8],
-    returnStop: [14,22,8], loch: [195,1,130] });
+    returnStop: [14,22,8], loch: [195,1,130], boats: [96.4,1.62,37.6] });
   // Finish the forecourt turn before the wall, then stay centred through
   // both the gatehouse and its narrow, walled causeway.
   const controls = [[8,22,-14],[14,22,8],[0,22,24],[0,22,32],[0,22,44],[0,22,60],[0,22,76],[0,22,86],[-30,20,100],
@@ -117,6 +117,28 @@ const EstateLayout = (() => {
   }
   const lakes=[{x:195,z:130,rx:115,rz:230,y:1},{x:-480,z:580,rx:90,rz:150,y:5},{x:490,z:670,rx:120,rz:85,y:5}];
   function basin(x,z,l){return Math.hypot((x-l.x)/l.rx,(z-l.z)/l.rz);}
+  /* The landing, on the west shore of the near loch: a shelf of shingle cut
+     into the bank, a timber quay along its edge and enough water off it to
+     float a boat. `a` is metres in from the edge of the quay's middle, `c`
+     metres along the shore, `out` the way the boats go. */
+  const landing=(()=>{
+    const [x,y,z]=anchors.boats,n=Math.hypot(.973,.229),out={x:.973/n,z:.229/n};
+    const at=(px,pz)=>({a:-((px-x)*out.x+(pz-z)*out.z),c:-(px-x)*out.z+(pz-z)*out.x});
+    const deck={y,front:-1.6,back:1.9,half:10.5};
+    // how deep it is, or how high the shingle stands, at `a`
+    const bed=a=>a<-14?-5:a<-1?-5+(a+14)/13*5.45:a<3?.45+(a+1)/4*1.1:a<12?1.55+(a-3)/9*.75:2.3+(a-12)*.09;
+    const ease=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+    function grade(px,pz,h){
+      const p=at(px,pz);
+      if(p.a<-34||p.a>34||Math.abs(p.c)>30)return h;
+      const w=(1-ease((Math.abs(p.c)-13)/15))*(1-ease((p.a-12)/20))*ease((p.a+34)/16);
+      const to=p.a<-14?Math.min(h,-5):bed(p.a);
+      return h+(to-h)*w;
+    }
+    const onDeck=(px,pz)=>{const p=at(px,pz);return p.a>deck.front&&p.a<deck.back&&Math.abs(p.c)<deck.half;};
+    const walk=(px,pz)=>{const p=at(px,pz);return Math.abs(p.c)<deck.half-.35&&p.a>deck.front+.3&&p.a<10.5;};
+    return {x,y,z,out,at,deck,grade,onDeck,walk};
+  })();
   function heightAt(x,z) {
     let h=18+Math.sin(x*.009)*12+Math.cos(z*.013)*8+Math.sin(x*.025+z*.014)*4;
     for(const l of lakes){const d=basin(x,z,l);if(d<1.18)h=h*clamp((d-.90)/.28,0,1)+(l.y-6)*(1-clamp((d-.90)/.28,0,1));}
@@ -138,6 +160,7 @@ const EstateLayout = (() => {
       const base=terrace.y+(terrace.wall.height-.15)*w,t=clamp((tr-start)/16,0,1),ease=t*t*(3-2*t);
       h=tr<start?base:base+(h-base)*(ease+(t-ease)*.6*w);
     }
+    h=landing.grade(x,z,h);
     const creek=Math.abs(z-220);
     if(x>-60&&x<20&&creek<10){const bank=6+(h-6)*clamp((creek-4.5)/5.5,0,1),ends=clamp((Math.abs(x+20)-30)/10,0,1);h=bank+(h-bank)*ends;}
     const r=route.nearest(x,z);
@@ -153,7 +176,7 @@ const EstateLayout = (() => {
     if(Math.abs(x)<2.7&&z>=-31&&z<=-23)return true;
     if(Math.abs(x)<3&&z>=31&&z<70)return true;
     if(Math.hypot(x-48,z+8)<11.5)return true;
-    return footpath.nearest(x,z,2.2).distance<2.2;
+    return landing.walk(x,z)||footpath.nearest(x,z,2.2).distance<2.2;
   }
-  return {anchors,route,path,footpath,terrace,terraceWall,lakes,heightAt,walkable,basin};
+  return {anchors,landing,route,path,footpath,terrace,terraceWall,lakes,heightAt,walkable,basin};
 })();

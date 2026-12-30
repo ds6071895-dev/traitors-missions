@@ -150,6 +150,20 @@ const FigureClips = (() => {
                           { head: [0.42, 0, 0], spine2: [0.22, 0, 0] })],
       [1.0, {}],
     ], face: [[0, { frown: 1, browIn: 1, lids: 0.5 }]] },
+    /* A pull on a pair of oars, long and slow: the reach, the drive with the
+       back in it, and forward again. The boats keep the same clock (shore.js). */
+    row: { dur: 3.2, fade: [0.5, 0.6], mask: 'upper', loop: true, keys: [
+      [0.0, Object.assign(both((k, s) => ({ ['arm_' + k]: [-1.18, -s * 0.10, s * 0.05], ['fore_' + k]: [-0.22, 0, 0], hand: [0.85, 0.85, 0.8, 0] })),
+                          { spine1: [0.12, 0, 0], spine2: [0.16, 0, 0], head: [-0.14, 0, 0] })],
+      [0.24, Object.assign(both((k, s) => ({ ['arm_' + k]: [-0.72, -s * 0.10, s * 0.10], ['fore_' + k]: [-0.85, 0, 0], hand: [0.85, 0.85, 0.8, 0] })),
+                           { spine1: [0, 0, 0], spine2: [0.02, 0, 0], head: [0, 0, 0] })],
+      [0.48, Object.assign(both((k, s) => ({ ['arm_' + k]: [0.10, -s * 0.08, s * 0.20], ['fore_' + k]: [-1.72, 0, 0], hand: [0.85, 0.85, 0.8, 0] })),
+                           { spine1: [-0.10, 0, 0], spine2: [-0.09, 0, 0], head: [0.10, 0, 0] })],
+      [0.74, Object.assign(both((k, s) => ({ ['arm_' + k]: [-0.62, -s * 0.10, s * 0.12], ['fore_' + k]: [-1.02, 0, 0], hand: [0.85, 0.85, 0.8, 0] })),
+                           { spine1: [0.02, 0, 0], spine2: [0.04, 0, 0], head: [0, 0, 0] })],
+      [1.0, Object.assign(both((k, s) => ({ ['arm_' + k]: [-1.18, -s * 0.10, s * 0.05], ['fore_' + k]: [-0.22, 0, 0], hand: [0.85, 0.85, 0.8, 0] })),
+                          { spine1: [0.12, 0, 0], spine2: [0.16, 0, 0], head: [-0.14, 0, 0] })],
+    ] },
     relief: { dur: 1.8, fade: [0.25, 0.6], mask: 'upper', keys: [
       [0.0, {}],
       [0.3, Object.assign(both((k, s) => ({ ['clav_' + k]: [0, 0, s * 0.12] })), { head: [-0.12, 0, 0], spine2: [-0.06, 0, 0] })],

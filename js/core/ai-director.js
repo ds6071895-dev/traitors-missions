@@ -132,6 +132,9 @@ const AIDirector = (() => {
       parameters: { type: 'object', properties: {} } },
     { name: 'get_away', description: 'By day in the castle only. If you are Faithful and have come to suspect the person you are with is a Traitor, call this to hurry off to where other people are before they can slip you the poison. Make a quick excuse as you go.',
       parameters: { type: 'object', properties: { name: { type: 'string', description: 'Who you are getting away from.' } }, required: ['name'] } },
+    { name: 'boat', description: 'Only at the Last Boat, on the quay. ask: hold out your hand to somebody to share a boat, or take the hand they are holding out to you (it only works when you both do it; if either of you already has a partner, that partner is left behind). out: climb out of the boat you are in. stay: give up your place in the game for the money.',
+      parameters: { type: 'object', properties: { action: { type: 'string', enum: ['ask', 'out', 'stay'], description: 'ask, out or stay' },
+                                                  name: { type: 'string', description: 'Who, for ask.' } }, required: ['action'] } },
     { name: 'alliance', description: 'Shake on an alliance once you and another player have both said out loud that you will work together (form), or end one because they betrayed you or you now suspect them (break). Only call it after it was really agreed or broken in the conversation.',
       parameters: { type: 'object', properties: { name: { type: 'string', description: 'The other player.' },
                                                   action: { type: 'string', enum: ['form', 'break'], description: 'form or break' } }, required: ['name', 'action'] } },
@@ -306,8 +309,9 @@ const AIDirector = (() => {
     out.push('Day ' + (s.day + 1) + '. Phase: ' + phaseWords(s) + '.');
     out.push('Still in the game: ' + alive.join(', ') + '.');
     if (s.murdered.length) out.push('Murdered (all were Faithful): ' + s.murdered.map(m => m.name).join(', ') + '.');
-    if (s.banished.length) out.push('Banished: ' + s.banished.map(b => b.name + ' (' + roleWords(b.role) + ')').join(', ') + '.');
+    if (s.banished.length) out.push('Banished: ' + s.banished.map(b => b.name + ' (' + (b.ashore ? (b.took ? 'took the money at the boats, ' : 'left behind at the boats, ') : '') + roleWords(b.role) + ')').join(', ') + '.');
     out.push(dealtWords(s) + ' Prize pot: ' + U.money(s.pot) + '.');
+    if (s.boats) out.push(boatsText(s));
     if (s.chores && s.chores.done) {
       out.push('Jobs done round the castle today: '
         + Session.alive().map(p => p.name + ' ' + (s.chores.done[p.id] || 0)).join(', ') + '.');
@@ -340,11 +344,12 @@ const AIDirector = (() => {
      than the game's latest turn and still has the dead in it, talking —
      so this goes with every turn it is asked to take, not only in its
      prompt, and wins over whatever the history says. */
+  const goneHow = (b) => (b.exposed ? 'exposed' : b.took ? 'took money and stayed ashore' : b.ashore ? 'left behind on the shore' : 'banished');
   function goneList(s) {
     const out = [];
     for (const m of s.murdered || []) out.push({ id: m.id, name: m.name, how: 'poisoned on day ' + (m.day + 1) + ', a Faithful' });
     for (const b of s.banished || []) {
-      out.push({ id: b.id, name: b.name, how: (b.exposed ? 'exposed' : 'banished') + ' on day ' + (b.day + 1) + ', ' + roleWords(b.role) });
+      out.push({ id: b.id, name: b.name, how: goneHow(b) + ' on day ' + (b.day + 1) + ', ' + roleWords(b.role) });
     }
     for (const p of s.players) if (!p.alive && !out.some(x => x.id === p.id)) out.push({ id: p.id, name: p.name, how: 'left the game' });
     return out;
@@ -386,6 +391,39 @@ const AIDirector = (() => {
       + ' (the host kept the exact number secret).';
   }
 
+  /* The Last Boat (boats.js): the rules in a breath while it is played,
+     and who did what to whom for the rest of the game. All public. */
+  function boatsWords(s) {
+    const b = s.boats || {};
+    if (b.stage === 'crossing') return 'the middle of the loch, in a rowing boat with one other person, where nobody else can hear a word';
+    if (b.stage === 'gone' || b.stage === 'done') return 'the edge of the loch, with the boats gone and whoever was left on the shore out of the game';
+    return 'the Last Boat, on the quay at dusk. The rowing boats take two each and there are not enough seats. Two people share a boat only if both agree, and either may climb out for somebody else until the boats leave; whoever is still on the shore then is OUT of the game'
+      + (b.stage === 'call' ? '. The bell has gone: only seconds left' : '');
+  }
+  function boatsText(s) {
+    const b = s.boats;
+    if (!b) return '';
+    const out = [];
+    if (s.phase === 'boats') {
+      out.push('Boats: ' + b.boats.map(x => (x.cap === 1 ? 'the coracle (one seat)' : 'the ' + x.name) + ' — '
+        + (x.seats.length ? x.seats.map(nameOf).join(' and ') : 'empty')).join('; ') + '.');
+      if (Boats.live(b)) {
+        const on = Boats.shore(b, Session.alive().map(p => p.id)).map(nameOf);
+        out.push('Still without a seat: ' + (on.join(', ') || 'nobody') + '. ' + b.left + ' will be left behind.');
+        const hands = Object.keys(b.asks).map(k => nameOf(k) + ' is asking ' + nameOf(b.asks[k]));
+        if (hands.length) out.push(hands.join('; ') + '.');
+      }
+    }
+    const did = boatDeeds(b);
+    if (did.length) out.push((s.phase === 'boats' ? 'Tonight: ' : 'At the boats on day ' + (b.day + 1) + ': ') + did.join('; ') + '.');
+    return out.join(' ');
+  }
+  function boatDeeds(b) {
+    return (b.log || []).filter(e => e.kind === 'swap' || e.kind === 'took' || (e.kind === 'out' && e.c)).slice(-6)
+      .map(e => (e.kind === 'swap' ? nameOf(e.a) + ' left ' + nameOf(e.c) + ' for ' + nameOf(e.b)
+        : e.kind === 'took' ? nameOf(e.a) + ' took the money and stayed' : nameOf(e.a) + ' climbed out on ' + nameOf(e.c)));
+  }
+
   function phaseWords(s) {
     switch (s.phase) {
       case 'hill': return 'the welcome on the estate';
@@ -393,6 +431,7 @@ const AIDirector = (() => {
       case 'night': return 'night — everybody is locked in their rooms; the poison is taking somebody';
       case 'breakfast': return 'breakfast — finding out who was murdered';
       case 'table': return 'the round table, arguing about who poisoned whom and deciding who to banish';
+      case 'boats': return boatsWords(s);
       case 'finale': return 'the final fire — the Fire of Truth';
       default: return s.phase;
     }
@@ -469,7 +508,7 @@ const AIDirector = (() => {
     const s = Session.state;
     if (!s) return '';
     const out = [];
-    const last = s.phase === 'table' || s.phase === 'finale' || s.phase === 'verdict' ? s.day : s.day - 1;
+    const last = s.phase === 'boats' || s.phase === 'table' || s.phase === 'finale' || s.phase === 'verdict' ? s.day : s.day - 1;
     for (let d = 0; d <= last && d <= s.day; d++) {
       const bits = [];
       const tw = (s.twistsUsed || []).find(t => t.day === d);
@@ -482,7 +521,8 @@ const AIDirector = (() => {
         const mine = votes.filter(v => v.target === botId).map(v => nameOf(v.voter));
         if (mine.length) bits.push(mine.join(' and ') + ' wrote YOUR name');
       }
-      for (const b of s.banished || []) if (b.day === d) bits.push(b.name + (b.exposed ? ' exposed' : ' banished') + ' (' + roleWords(b.role) + ')');
+      for (const b of s.banished || []) if (b.day === d) bits.push(b.name + ' ' + goneHow(b) + ' (' + roleWords(b.role) + ')');
+      if (s.boats && s.boats.day === d) bits.push(...boatDeeds(s.boats));
       for (const p of pacts) {
         if (p.a !== botId && p.b !== botId) continue;
         const other = nameOf(p.a === botId ? p.b : p.a);
@@ -596,6 +636,16 @@ const AIDirector = (() => {
       else if (x.kind === 'accuse' && r === 'faithful') bump(x.who, 1, 'pushed against ' + who + ', who was Faithful');
       else if (x.kind === 'accuse' && r === 'traitor') bump(x.who, -1, 'called out ' + who + ' before they were caught');
       else if (x.kind === 'accuse' && x.about === botId) bump(x.who, 0.5, 'has been pointing at you, and you know you are Faithful');
+    }
+    /* The boats: being climbed out on is remembered by the one it was done
+       to, and a little by everybody. */
+    for (const e of (s.boats && s.boats.log) || []) {
+      if ((e.kind !== 'swap' && e.kind !== 'out') || !e.c || partners.has(e.a)) continue;
+      const w = nameOf(e.a) + ':' + e.c;
+      if (counted.has(w)) continue;
+      counted.add(w);
+      if (e.c === botId) bump(e.a, traitor ? 1 : 2, 'left you standing on the shore at the boats');
+      else if (!traitor) bump(e.a, 0.6, 'left ' + nameOf(e.c) + ' behind at the boats');
     }
     if (!traitor) {
       // a hand-over to somebody who was dead by the next breakfast is the one that matters
@@ -1037,9 +1087,15 @@ const AIDirector = (() => {
     const p = Session.playerById(id) || {};
     return !b || b.revealed || !p.bot || b.arrived.indexOf(id) >= 0 || !p.alive;
   }
+  const crossing = (s) => !!s && s.phase === 'boats' && !!s.boats && s.boats.stage === 'crossing';
   function inEarshot(aId, bId) {
     const s = Session.state;
     if (s && s.phase === 'breakfast') return inHall(aId) && inHall(bId);
+    // out on the water, only whoever is in the same boat
+    if (s && s.phase === 'boats' && s.boats && s.boats.stage === 'crossing') {
+      const x = Boats.boatOf(s.boats, aId);
+      return aId === bId || (!!x && x.seats.indexOf(bId) >= 0);
+    }
     if (!s || s.phase !== 'tasks' || typeof CastleNet === 'undefined') return true;
     const a = CastleNet.get(aId), b = CastleNet.get(bId);
     if (!a || !b) return true;
@@ -1052,7 +1108,7 @@ const AIDirector = (() => {
     if (s && s.phase === 'breakfast' && s.breakfast && !s.breakfast.revealed) {
       return Session.alive().filter(p => p.id !== id && inEarshot(id, p.id)).map(p => p.id);
     }
-    if (!s || s.phase !== 'tasks') return null;
+    if (!s || (s.phase !== 'tasks' && !crossing(s))) return null;
     return Session.alive().filter(p => p.id !== id && inEarshot(id, p.id)).map(p => p.id);
   }
 
@@ -1885,7 +1941,7 @@ const AIDirector = (() => {
     /* Captions follow the voice: by day a line from across the house is
        not something your screen should print. */
     if (!turret) Net.send({ type: 'cue', text: m.text, voice: true, id: b.id,
-                            near: s.phase === 'tasks' ? (earsOf(b.id) || []) : undefined });
+                            near: s.phase === 'tasks' || crossing(s) ? (earsOf(b.id) || []) : undefined });
   }
 
   function onDone(m) {
@@ -2414,6 +2470,20 @@ const AIDirector = (() => {
       CastleBots.flee(botId, from.id);
       return { ok: true };
     }
+    if (name === 'boat') {
+      if (s.phase !== 'boats' || !s.boats || !Boats.live(s.boats) || typeof BoatsBots === 'undefined') return { ok: false, reason: 'There are no boats to get into now.' };
+      if (a.action === 'out' || a.action === 'stay') {
+        if (a.action === 'out' && !Boats.boatOf(s.boats, botId)) return { ok: false, reason: 'You are not in a boat.' };
+        return { ok: BoatsBots.decide(botId, a.action) };
+      }
+      const other = findByName(a.name);
+      if (!other || other.id === botId) return { ok: false, reason: 'Name somebody still in the game.' };
+      const mate = Boats.partnerOf(s.boats, botId);
+      if (mate && fellows(botId, mate)) return { ok: false, reason: 'You are not leaving ' + nameOf(mate) + ' on the shore.' };
+      const theirs = s.boats.asks[other.id] === botId;
+      BoatsBots.decide(botId, 'ask', other.id);
+      return { ok: true, note: theirs ? 'You took their hand: you share a boat.' : 'Your hand is out to ' + other.name + '. They have to take it.' };
+    }
     if (name === 'alliance') {
       const other = findByName(a.name);
       if (!other || other.id === botId) return { ok: false, reason: 'Name somebody still in the game.' };
@@ -2590,8 +2660,9 @@ const AIDirector = (() => {
       const key = 'floor:' + f.playerId + ':' + f.endsAt;
       if (!asked.has(key) && !speaking) {
         asked.add(key);
-        const lastWords = s.finale && s.finale.stage === 'reveal' && s.finale.pending === f.playerId;
-        const why = !lastWords && whyCue(f.playerId, s);
+        const shoreWords = s.phase === 'boats' ? shoreCue(f.playerId, s) : '';
+        const lastWords = !shoreWords && s.finale && s.finale.stage === 'reveal' && s.finale.pending === f.playerId;
+        const why = shoreWords || (!lastWords && whyCue(f.playerId, s));
         // its turn by the fire is also when it says what it was asked to
         const saying = !lastWords && !why ? sayings.find(x => x.bot === f.playerId && sayingReady(x, s)) : null;
         speak(f.playerId, saying ? sayingCue(saying) + saidAtFire(f.playerId, s) : why ? why : lastWords
@@ -2638,6 +2709,7 @@ const AIDirector = (() => {
     // everywhere else — the hill, the castle by day, breakfast — the
     // AIs talk back when they are talked to
     if (s.phase === 'tasks') { intents(s, quiet); if (!heardLast && sayQueued(quiet)) return; }
+    if (s.phase === 'boats') { afloatTick(s, quiet); if (!heardLast && sayQueued(quiet)) return; }
     if (sayTick(s, quiet)) return;
     chatTick(s, quiet);
   }
@@ -2713,6 +2785,8 @@ const AIDirector = (() => {
   function ceremonyOn() {
     const s = Session.state;
     if (s && s.floor && !s.floor.done && s.floor.all) return false;
+    // the host may be watching from the shore, with the bars up; the boats are not
+    if (crossing(s)) return false;
     return typeof Scenes !== 'undefined' && !!(Scenes.Cine && Scenes.Cine.barsOn);
   }
 
@@ -2967,7 +3041,7 @@ const AIDirector = (() => {
   const otherHumansNear = (humanId, s) => s.players.some(p => !p.bot && p.alive && p.id !== humanId && hears(p.id, humanId, s));
 
   function oneOnOneBot(humanId, s) {
-    if (!s || (s.phase !== 'tasks' && s.phase !== 'night' && s.phase !== 'breakfast')) return null;
+    if (!s || (s.phase !== 'tasks' && s.phase !== 'night' && s.phase !== 'breakfast' && !crossing(s))) return null;
     if (otherHumansNear(humanId, s)) return null;
     const near = listeners(humanId, s);
     return near.length === 1 ? near[0] : null;
@@ -3385,6 +3459,63 @@ const AIDirector = (() => {
       return speak(id, q.cue);
     }
     return false;
+  }
+
+  /* ---------------- the Last Boat ----------------
+     Who gets into what is BoatsBots' business; this is what they say
+     while they do it. One line, to one person, at the moment it happens. */
+  function boatSays(kind, id, to, extra) {
+    if (!active || !Session.state || Session.state.phase !== 'boats' || !isBot(id)) return;
+    const s = Session.state, T = to ? nameOf(to) : '', X = extra ? nameOf(extra) : '';
+    const person = to && !(Session.playerById(to) || {}).bot;
+    // between two AIs it is mostly done with a nod
+    if (to && !person && Math.random() < 0.6) return;
+    const cue = {
+      ask: 'You have walked up to ' + T + ' and are holding out your hand to share a boat.' + (X ? ' They are already sitting with ' + X + ': give them one good reason to climb out for you.'
+        : ' Ask them, by name, in one short sentence, with a reason they should pick you.'),
+      no: T + ' is holding out a hand to you and you do not want to take it' + (X ? ', because you are staying with ' + X : '') + '. Tell them so by name in one short sentence: kind, or not.',
+      leaving: 'You are climbing out on ' + T + ' to go with ' + X + ' instead. Say one short sentence to ' + T + ' as you go: guilty, brisk or shameless, in your own way.',
+      left: T + ' has just climbed out and left you on the shore' + (X ? ' for ' + X : '') + '. React to ' + T + ' by name in one short sentence, hurt or furious.',
+      beg: 'The bell has gone, you have no seat, and there are seconds left. Beg somebody with a seat, by name, to climb out for you, or whoever is still standing to take your hand. One short, desperate sentence.',
+    }[kind];
+    if (cue) queued.set(id, { cue: 'Right now: ' + phaseWords(s) + '. ' + cue, until: Date.now() + (kind === 'left' || kind === 'beg' ? 7000 : 5000) });
+  }
+
+  // whether this voice would rather be in a boat with them: its own read, turned round
+  function regard(botId, other) {
+    if (!active) return 0;
+    const traitor = (Session.privateView(botId) || {}).role === 'traitor';
+    if (traitor && fellows(botId, other)) return 0.6;
+    const x = suspicion(botId, traitor).find(q => q.id === other);
+    return (x ? -x.score * 0.22 : 0) + (pactOf(botId, other) ? 0.6 : 0);
+  }
+
+  // left on the shore, with everybody rowing away: what they shout after them
+  function shoreCue(id, s) {
+    const b = s.boats;
+    if (!b || b.ashore.indexOf(id) < 0) return '';
+    const by = (b.log || []).slice().reverse().find(e => e.c === id && (e.kind === 'swap' || e.kind === 'out'));
+    return (b.stayed.indexOf(id) >= 0 ? 'You took the money and stayed behind, and the others are rowing away. Say goodbye across the water in two short sentences: no apology, or a small one.'
+      : 'The boats have gone without you and you are out of the game. Shout two short sentences across the water after them'
+        + (by ? ', and at least one of them at ' + nameOf(by.a) + ', who left you' : '') + '.')
+      + ' Never say or hint whether you are a Traitor or a Faithful: the castle says it right after you.';
+  }
+
+  /* Alone in a boat with a person: the AI opens, once, if they do not. */
+  function afloatTick(s, quiet) {
+    if (!crossing(s) || speaking || queued.size) return;
+    const k = 'afloat:' + s.day;
+    for (const x of s.boats.boats) {
+      const ai = x.seats.find(isBot), h = x.seats.find(id => !isBot(id));
+      if (!ai || !h || asked.has(k + ':' + ai)) continue;
+      if (quiet < 1.2) return;
+      asked.add(k + ':' + ai);
+      const traitor = (Session.privateView(ai) || {}).role === 'traitor';
+      queued.set(ai, { until: Date.now() + 12000, cue: 'Right now: ' + phaseWords(s) + '. It is only you and ' + nameOf(h) + ' in this boat, for twenty seconds. '
+        + (traitor ? 'Make them trust you: tell them something that sounds like a secret, and ask who they think it is.'
+                   : 'Tell them quietly who you really suspect and why, and ask them the same.') + ' Two short sentences at most, to ' + nameOf(h) + ' by name.' });
+      return;
+    }
   }
 
   function nextSpeaker(s) {
@@ -3916,6 +4047,32 @@ const AIDirector = (() => {
       log(e.role === 'veiled' ? e.name + ' was banished, veiled: role unknown until the end.'
           : e.name + ' was banished and revealed as ' + (e.role === 'traitor' ? 'a TRAITOR.' : 'a Faithful.'));
     }
+    if (e.type === 'boat') {
+      const N = nameOf;
+      if (e.kind === 'pair') {
+        log(N(e.b) + ' and ' + N(e.a) + ' agreed to share a boat' + (e.out || []).map(o => '; ' + N(o.by) + ' left ' + N(o.id) + ' behind to do it').join('') + '.');
+        for (const o of e.out || []) {
+          const to = o.by === e.a ? e.b : e.a;
+          note('system', 'Claudia', N(o.by) + ' climbed out on ' + N(o.id) + ' to go with ' + N(to) + '.', 'room');
+          breakPact(o.by, o.id, o.by, 'left ' + N(o.id) + ' on the shore at the boats');
+          if (isBot(o.id)) { boatSays('left', o.id, o.by, to); owe(o.id, N(o.by) + ' climbed out of a boat and left you on the shore for ' + N(to) + '. Make them answer for it by name, in one or two sentences.'); }
+        }
+      }
+      if (e.kind === 'out' && e.c) {
+        log(N(e.a) + ' climbed out of a boat on ' + N(e.c) + '.');
+        if (isBot(e.c)) { boatSays('left', e.c, e.a); owe(e.c, N(e.a) + ' climbed out and left you without a seat at the boats. Ask them why, by name, in one sentence.'); }
+      }
+      if (e.kind === 'took') { log(N(e.a) + ' took the money and gave up their seat.'); note('system', 'Claudia', N(e.a) + ' took the money and is staying on the shore.', 'room'); }
+      if (e.kind === 'gone') { queued.clear(); heardLast = null; thread = null; pendingAI = null; }
+      if (e.kind === 'crossing') { heardLast = null; thread = null; pendingAI = null; conversations.clear(); claudiaLastBusy = Date.now() - AFTER_CLAUDIA_MS; }
+      if (e.kind === 'landed') { queued.clear(); heardLast = null; }
+      if (e.kind === 'ashore') {
+        const what = e.role === 'veiled' ? 'nobody was told whether they were a Traitor or a Faithful' : 'they were ' + (e.role === 'traitor' ? 'a TRAITOR' : 'a Faithful');
+        note('system', 'Claudia', e.name + (e.took ? ' took ' + U.money(e.took) + ' and stayed on the shore: ' : ' was left on the shore: ') + what + '.', 'room');
+        log(e.name + (e.took ? ' took ' + U.money(e.took) + ' and stayed behind' : ' was left behind on the shore') + '; ' + what + '.');
+        if (speaking && speaking.id === e.playerId) { AI.hush(speaking.id, true); finishTurn(speaking.id); }
+      }
+    }
     if (e.type === 'nameReveal') {
       const ally = pactOf(e.playerId, e.targetId);
       if (isBot(e.playerId) && ((Session.privateView(e.playerId) || {}).partners || []).indexOf(e.targetId) >= 0) soldOut.set(e.playerId, nameOf(e.targetId));
@@ -3941,6 +4098,7 @@ const AIDirector = (() => {
     saying: (id) => (active ? pendingSaying(id) : null),
     turretOrder: () => (active ? liveTurretOrder() : null),
     allies: (id) => (active ? alliesOf(id) : []),
+    boatSays, regard,
     levels: () => new Map(),
     BOT_FUNCTIONS, CLAUDIA_FUNCTIONS,
     get active() { return active; },

@@ -263,6 +263,13 @@
               <output id="lobby-hidden-out">Off</output>
             </span>
           </label>
+          <label class="lr-row lr-toggle" for="lobby-boats">
+            <span class="lr-label"><b>The Last Boat</b><small>With 8 or more, day 2 ends at the loch: two to a boat, and not enough boats</small></span>
+            <span class="lr-control">
+              <input type="checkbox" id="lobby-boats" data-nav><i class="lr-switch" aria-hidden="true"></i>
+              <output id="lobby-boats-out">On</output>
+            </span>
+          </label>
         </section>
         <section class="lr-pane" data-pane="ai" role="tabpanel" hidden>
           <div class="lr-ai" id="lobby-ai"></div>
@@ -511,12 +518,14 @@
 <script src="js/core/party.js"></script>
 <script src="js/core/chores.js"></script>
 <script src="js/core/twists.js"></script>
+<script src="js/core/boats.js"></script>
 <script src="js/core/session.js"></script>
 <script src="js/core/net.js"></script>
 <script src="js/core/transports.js"></script>
 <script src="js/core/voicechat.js"></script>
 <script src="js/core/netstats.js"></script>
 <script src="js/core/lobby.js"></script>
+<script src="js/core/boats-bots.js"></script>
 <script src="js/core/bots.js"></script>
 <script src="js/core/roomui.js"></script>
 <script src="js/core/slate.js"></script>
@@ -558,6 +567,7 @@
 <script src="js/fx/nametag.js"></script>
 <script src="js/scenes/claudia-lines.js"></script>
 <script src="js/world/ceremony.js"></script>
+<script src="js/world/shore.js"></script>
 <script src="js/scenes/stage.js"></script>
 <script src="js/core/portrait.js"></script>
 <script src="js/scenes/dressing.js"></script>
@@ -571,6 +581,7 @@
 <script src="js/scenes/roundtable.js"></script>
 <script src="js/scenes/night.js"></script>
 <script src="js/scenes/breakfast.js"></script>
+<script src="js/scenes/boats.js"></script>
 <script src="js/scenes/chore-games.js"></script>
 <script src="js/scenes/tasks.js"></script>
 <script src="js/scenes/explore.js"></script>

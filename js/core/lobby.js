@@ -272,12 +272,13 @@ const Lobby = (() => {
     const cast = castChoice();
     const twists = twistsOn();
     const hideRoles = hiddenOn();
+    const lastBoat = boatsOn();
     // the wants stay on this machine: the deal is drawn here and nowhere else
     const said = Object.assign({}, wants, { [Party.selfId()]: myWant() });
     const dealWants = {};
     for (const p of list) if (Object.hasOwn(said, p.id)) dealWants[p.id] = said[p.id];
-    Party.post('go', { seed, players, ai: aiOn, taskSeconds, tableTalk, twistsEarly, twistChance, cast, twists, hideRoles });
-    launch(seed, players, aiOn, taskSeconds, cast, dealWants, twists, hideRoles, { tableTalk, twistsEarly, twistChance });
+    Party.post('go', { seed, players, ai: aiOn, taskSeconds, tableTalk, twistsEarly, twistChance, cast, twists, hideRoles, lastBoat });
+    launch(seed, players, aiOn, taskSeconds, cast, dealWants, twists, hideRoles, { tableTalk, twistsEarly, twistChance, lastBoat });
   }
 
   /* How long the day in the castle lasts: the host's to set, never under
@@ -307,6 +308,10 @@ const Lobby = (() => {
   const oftenStop = () => OFTEN[oftenIndex()];
   // whether the banished keep their role to themselves: off unless the host turned it on
   const hiddenOn = () => GameState.settings.hideRoles === true;
+  /* The Last Boat (core/boats.js): on unless the host turned it off, and
+     only ever played by a table big enough for it. */
+  const boatsOn = () => GameState.settings.lastBoat !== false;
+  const BOATS_FROM = (typeof Boats !== 'undefined' && Boats.MIN_START) || 8;
   function paintTwists() {
     const box = el('lobby-twists'), out = el('lobby-twists-out');
     if (box) box.checked = twistsOn();
@@ -320,6 +325,10 @@ const Lobby = (() => {
     const hid = el('lobby-hidden'), hout = el('lobby-hidden-out');
     if (hid) hid.checked = hiddenOn();
     if (hout) hout.textContent = hiddenOn() ? 'On' : 'Off';
+    const bt = el('lobby-boats'), btOut = el('lobby-boats-out');
+    const big = tableSize() >= BOATS_FROM;
+    if (bt) bt.checked = boatsOn();
+    if (btOut) btOut.textContent = !boatsOn() ? 'Off' : big ? 'On' : 'Needs ' + BOATS_FROM;
     /* Hidden roles already does what the veiled twist does, every day:
        the deck leaves that one out, and the line under Twists says so. */
     const note = el('lobby-twists-note');
@@ -355,6 +364,7 @@ const Lobby = (() => {
       { k: 'Jobs', v: clock(t) },
       { k: 'Table', v: tableTime() ? clock(tableTime()) : 'Auto' },
       { k: 'Twists', v: !twistsOn() ? 'Off' : oftenStop().label + (earlyOn() ? ' · from day 1' : '') },
+      ...(tableSize() >= BOATS_FROM ? [{ k: 'Last Boat', v: boatsOn() ? 'Day 2' : 'Off' }] : []),
       { k: 'Roles', v: hiddenOn() ? 'Hidden' : 'Revealed', hot: hiddenOn() },
     ];
   }
@@ -452,7 +462,7 @@ const Lobby = (() => {
       Show.beginParty({ seed, players: seated, host: Party.isHost, ai: aiOn || null, taskSeconds, tableTalk: more.tableTalk || null,
                         twists: twists !== false, twistsEarly: !!more.twistsEarly,
                         twistChance: Number.isFinite(more.twistChance) ? more.twistChance : null,
-                        hideRoles: !!hideRoles, cast: cast || null, wants: Party.isHost ? dealWants || null : null });
+                        hideRoles: !!hideRoles, lastBoat: more.lastBoat !== false, cast: cast || null, wants: Party.isHost ? dealWants || null : null });
     }, 420);
   }
 
@@ -514,6 +524,12 @@ const Lobby = (() => {
     const early = el('lobby-early');
     if (early) early.addEventListener('change', () => {
       GameState.settings.twistsEarly = !!early.checked;
+      GameState.save();
+      paint();
+    });
+    const bt = el('lobby-boats');
+    if (bt) bt.addEventListener('change', () => {
+      GameState.settings.lastBoat = !!bt.checked;
       GameState.save();
       paint();
     });
@@ -595,7 +611,7 @@ const Lobby = (() => {
       if (Party.isHost || started || !data) return;
       started = true;
       launch(data.seed, data.players || [], data.ai || null, data.taskSeconds, data.cast || null, null, data.twists,
-             !!data.hideRoles, { tableTalk: data.tableTalk || null, twistsEarly: !!data.twistsEarly,
+             !!data.hideRoles, { tableTalk: data.tableTalk || null, twistsEarly: !!data.twistsEarly, lastBoat: data.lastBoat !== false,
                                  twistChance: Number.isFinite(data.twistChance) ? data.twistChance : null });
     });
     VoiceChat.on('state', paint);

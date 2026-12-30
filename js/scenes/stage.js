@@ -7,7 +7,8 @@
    its focus at the origin, Claudia standing 3.4 m to the north of it,
    the contestants seated or standing round it, and a camera.
 
-   Dressings: `none` (standing in an arc), `fire`, `table` (the round
+   Dressings: `none` (standing in an arc), `fire`, `boats` (the landing on
+   the loch, see shore.js), `table` (the round
    table, a full ring of chairs), `breakfast` (the long table),
    `conclave` (the Traitors' small table in the turret), `bedroom`.
 
@@ -61,7 +62,7 @@ const Stage = (() => {
       Estate.light(scene, hour.time, o.weather, o.seed);
 
       land = Estate.build(scene, {
-        seed: o.seed, location: o.location || (o.dress === 'fire' ? 'fire' : 'welcome'),
+        seed: o.seed, location: o.location || (o.dress === 'fire' ? 'fire' : o.dress === 'boats' ? 'boats' : 'welcome'),
         moteColor: hour.moteColour,
         /* The castle over the water lights its windows at the same hour
            the hill puts its fire out, which is the one thing that makes
@@ -101,7 +102,7 @@ const Stage = (() => {
        so the camera looking at her also looks out over the glen behind
        her. Every framing in every scene depends on that. */
     const claudia = Figure.build({ palette: 'claudia', height: 1.74, hair: 'long' });
-    const cPos = o.ceremony ? Ceremony.centre() : V(0, 0, -3.4);
+    const cPos = o.ceremony ? Ceremony.centre() : o.dress === 'boats' ? Shore.spotFor((o.boats || []).length) : V(0, 0, -3.4);
     // For a private visit, her usual entrance ends just inside this door.
     const entrance = o.claudiaAtDoor && land.doorAt(o.room);
     if (entrance) cPos.copy(entrance).setLength(entrance.length() - 0.85);
@@ -144,7 +145,7 @@ const Stage = (() => {
         mySeat = seat;
         // At the table the camera leaves our seat during the slates
         // and the walk out. Only those shots need our own figure.
-        if (o.dress !== 'table') { figures.push(null); continue; }
+        if (o.dress !== 'table' && o.dress !== 'boats') { figures.push(null); continue; }
       }
       /* How they dressed, which everybody agreed on in the lobby. A
          player who somehow arrived without a look still has to be
@@ -191,6 +192,9 @@ const Stage = (() => {
     if (o.dress === 'breakfast') table = buildLongTable(land, props, seats);
     if (o.dress === 'conclave') table = buildConclave(land, props, seats);
     if (o.dress === 'fire') fire = buildFirePit(land, props);
+    // the landing brings its own fire: the beacon answers a role as the pit does
+    const shore = o.dress === 'boats' ? Shore.build(props, { boats: o.boats, seed: o.seed, ground: land.heightAt }) : null;
+    if (shore) { fire = shore.fire; fire.userData.want = 1; }
 
     /* A free walk round the house wants the house furnished: the round
        table in its chamber and the long table in the great hall, each
@@ -251,7 +255,7 @@ const Stage = (() => {
        fire, which is the difference between an intimate shot and a
        wall of wax. Every framing below is checked against both. */
     const EYE = seatedDress ? 1.22 : 1.60;
-    const PROP_R = o.dress === 'fire' ? 2.05 : o.dress === 'conclave' ? 1.0
+    const PROP_R = shore ? 0 : o.dress === 'fire' ? 2.05 : o.dress === 'conclave' ? 1.0
                  : o.dress === 'table' && table ? table.userData.radius + 0.3 : 1.85;
 
     /* Named shots are staging references during ordinary dialogue. They
@@ -553,7 +557,7 @@ const Stage = (() => {
        By day castle-net.js does this. It rides the same live channel and
        is never kept: a glance from a second ago is worth nothing.
        Never from the turret or a bedroom: who is up at night is a secret. */
-    const shared = !o.free && (o.dress === 'table' || o.dress === 'breakfast' || o.dress === 'fire' || !!o.ceremony)
+    const shared = !o.free && (o.dress === 'table' || o.dress === 'breakfast' || o.dress === 'fire' || o.dress === 'boats' || !!o.ceremony)
       && typeof Party !== 'undefined' && !!Party.on;
     const looks = new Map();             // playerId -> { x, z, h, v, t }
     const LOOK_MS = 80, LOOK_IDLE = 1000, LOOK_STALE = 3500;
@@ -647,6 +651,12 @@ const Stage = (() => {
 
     let t = 0;
     let fireBoost = 1;
+    /* Two hooks for a scene whose people are somewhere the stage did not
+       put them. `driver(f, dt)` places one figure for the frame and says
+       'seat' (it is sitting in something that moves), 'walk' (it is on its
+       way somewhere) or nothing. `mount()` is the same for the camera:
+       { pos, ry, eye } of the seat you are in, or null on your feet. */
+    let driver = null, mount = null, mounted = null;
 
     function update(dt) {
       removeEliminated();
@@ -671,7 +681,19 @@ const Stage = (() => {
         firstPerson.vel.z = U.damp(firstPerson.vel.z, 0, 12, dt);
       }
 
+      const seatOf = mount ? mount() : null;
       const previous = firstPerson.pos.clone();
+      if (seatOf) {
+        /* Down into it in half a second, and after that wherever it goes.
+           The boat turning turns you with it, or whoever is opposite would
+           slide out of the frame. */
+        if (!mounted) mounted = { ry: seatOf.ry, k: GameState.data.settings.reducedMotion ? 1 : 0, from: firstPerson.pos.clone() };
+        mounted.k = Math.min(1, mounted.k + dt / 0.55);
+        firstPerson.yaw += U.wrapAngle(seatOf.ry - mounted.ry); mounted.ry = seatOf.ry;
+        firstPerson.pos.lerpVectors(mounted.from, seatOf.pos, U.smoothstep(0, 1, mounted.k));
+        firstPerson.vel.set(0, 0, 0);
+      } else {
+      mounted = null;
       firstPerson.pos.x += firstPerson.vel.x * dt;
       firstPerson.pos.z += firstPerson.vel.z * dt;
       /* Keep the table/fire and every visible person solid enough that
@@ -680,6 +702,7 @@ const Stage = (() => {
          had their say could put you inside one, and from inside a wall
          every step is refused, which is being stuck in it. */
       const blockers = (o.dress === 'none' || o.dress === 'bedroom' ? []
+        : shore ? shore.blockers
         : o.dress === 'breakfast' ? [-1.7, -0.6, 0.5, 1.6, 2.7, 3.4].concat(tableEnd > 4.2 ? [tableEnd - 0.75] : []).map(z => ({ pos: V(0, 0, z), r: 0.95 }))
         : [{ pos: V(0, 0, 0), r: PROP_R + 0.35 }])
         .concat(ceremony ? ceremony.blockers : [])
@@ -689,7 +712,7 @@ const Stage = (() => {
         .concat(o.free
           ? figures.filter(f => f && f.visible && !f.userData.hidden).map(f => ({ pos: f.position, r: 0.45 }))
           : seats.filter(s => {
-            if (s.local) return false;
+            if (s.local || s.aboard) return false;
             const p = typeof Session !== 'undefined' ? Session.playerById(s.id) : null;
             return !p || p.alive;
           }).map(s => ({ pos: s.pos, r: 0.58 })));
@@ -705,10 +728,11 @@ const Stage = (() => {
       land.constrain(firstPerson.pos, previous);
       if (parkedCar && Math.abs(firstPerson.pos.x-parkedCar.group.position.x)<1.6 && Math.abs(firstPerson.pos.z-parkedCar.group.position.z)<2.8) firstPerson.pos.copy(previous);
       firstPerson.pos.y = land.heightAt(firstPerson.pos.x, firstPerson.pos.z);
+      }
       const speed = Math.hypot(firstPerson.vel.x, firstPerson.vel.z);
       firstPerson.bob += dt * (3.2 + speed * 1.3);
       const bob = !GameState.data.settings.reducedMotion && speed > 0.15 ? Math.sin(firstPerson.bob) * 0.025 : 0;
-      firstPerson.eye = U.damp(firstPerson.eye, firstPerson.walk || !seatedDress ? 1.62 : 1.22, 5, dt);
+      firstPerson.eye = U.damp(firstPerson.eye, seatOf ? seatOf.eye : firstPerson.walk || !seatedDress ? 1.62 : 1.22, 5, dt);
       if (scripted.active) {
         if (tracking) scripted.targetLook.set(tracking.position.x, tracking.position.y + 1.45, tracking.position.z);
         ease3(scripted.pos, scripted.vPos, scripted.targetPos, dt);
@@ -776,10 +800,11 @@ const Stage = (() => {
       for (const f of figures) {
         if (!f) continue;
         stepWalk(f, dt);
+        const held = driver && !f.userData.walk ? driver(f, dt, t) : null;
         const pid = f.userData.playerId;
         const heard = !!hearing && VoiceChat.talking(pid);
         Nametag.setLit(f.userData.tag, heard);
-        f.visible = !f.userData.hidden && (o.dress !== 'table' || !f.userData.local || scripted.active)
+        f.visible = !f.userData.hidden && ((o.dress !== 'table' && !shore) || !f.userData.local || scripted.active)
           && f.position.distanceTo(camera.position)<65;
         /* Not over a scripted shot. The pouch going into the fire is
            the one minute of this game that is direction rather than
@@ -801,7 +826,13 @@ const Stage = (() => {
         Figure.setSpeaking(f, heard || own, lv > 0 ? lv : undefined);
         Figure.update(f, dt, t);
         EstateMaterials.figureLOD(f,camera);
-        if (f.userData.walk || o.free || followLook(f, dt)) continue;
+        if (f.userData.walk || o.free) continue;
+        if (held) {
+          const l = held === 'seat' && !scripted.active && looks.get(pid);
+          if (l && Date.now() - l.t < LOOK_STALE) { Figure.faceAs(f, l.h, l.v, { seated: true }, dt); continue; }
+          f.userData.live = false;
+          if (f.userData.lookTo) { Figure.lookAt(f, f.userData.lookTo); continue; }
+        } else if (followLook(f, dt)) continue;
         const restFocus = claudia.visible ? cPos : V(0, f.position.y + 1.2, 0);
         if (gaze) { Figure.lookAt(f, gaze); continue; }
         Figure.lookAt(f, focusId === 'claudia' || !focusId || focusId === pid
@@ -810,6 +841,7 @@ const Stage = (() => {
       }
 
       if (ceremony) ceremony.update(dt,t);
+      if (shore) shore.update(dt, t, camera);
       if (fire) {
         // Keep the sightline to faces clear during first-person discussion.
         const target = scripted.active ? fire.userData.want : Math.min(.52, fire.userData.want);
@@ -1043,6 +1075,15 @@ const Stage = (() => {
       setShot, setSpeaking, setControls, setCinematic, shotOn, update, dispose,
       walkIn, walkPath, hideFigure, setSeated: setSeatedAll, setWalk, claudiaCircle, claudiaEnter,
       get claudiaWalking() { return !!cWalk; },
+      shore,
+      get time() { return t; },
+      setDriver(fn) { driver = fn || null; },
+      setMount(fn) { mount = fn || null; },
+      // put the person at the keyboard somewhere, looking at something
+      placeMe(pos, look) {
+        firstPerson.pos.set(pos.x, land.heightAt(pos.x, pos.z), pos.z); firstPerson.vel.set(0, 0, 0); mounted = null;
+        if (look) firstPerson.yaw = Math.atan2(-(look.x - pos.x), -(look.z - pos.z));
+      },
       // stop or start telling the room where you are looking
       setSharing(on) { sharing = !!on; },
       // point everybody's eyes at something: a door, a chair, a name
@@ -1120,6 +1161,11 @@ const Stage = (() => {
         const a = -Math.PI / 2 + (i + 0.5) / Math.max(1, n) * TAU;
         return { x: Math.cos(a) * 1.35, z: Math.sin(a) * 1.35, a, face: V(0, 0, 0) };
       } };
+    }
+    if (dress === 'boats') {
+      // a loose crowd at the back of the quay, facing her and the water
+      const at = Shore.homes(n);
+      return { ring: 4, at(i) { return { x: at[i].x, z: at[i].z, a: 0, face: null }; } };
     }
     if (dress === 'bedroom') {
       return { ring: 1, at() { return { x: 0.6, z: 0.4, a: 0, face: V(0, 1, -2) }; } };

@@ -350,7 +350,8 @@ const Sky = (() => {
 
     sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTexture(look.sunInner, look.sunOuter),
-      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false,
+      // a sun low enough to go behind the hills has to go behind them
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: look.id === 'estate-dusk', fog: false,
       transparent: true,
     }));
     sunSprite.scale.setScalar(look.sunScale);

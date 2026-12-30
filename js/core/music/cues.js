@@ -968,9 +968,24 @@ const MusicCues = (() => {
     },
   };
 
+  /* ---------------- the Last Boat ----------------
+     The loch at dusk. The recorded score has pieces of its own for it;
+     without them it borrows: the clock of the table while people find
+     each other, the day's bell for the last call, the walk out for the
+     boats going, and a room with only a clock in it out on the water. */
+  const BOATS = {
+    level: 0.6, room: 'hall', reverb: 0.32,
+    gears: ['loch', 'lastCall', 'away'],
+    sections: {
+      loch: ROUNDTABLE.sections.debateClock, lastCall: Object.assign({}, TASKS.sections.bell),
+      away: ROUNDTABLE.sections.banishFaithful, crossing: EXPLORE.sections.turret,
+      shoreTraitor: ROUNDTABLE.sections.banishTraitor, shoreFaithful: ROUNDTABLE.sections.banishFaithful,
+    },
+  };
+
   const CUES = {
     title: TITLE, finale: FINALE, ceremony: CEREMONY, tasks: TASKS,
-    roundtable: ROUNDTABLE, murder: MURDER, explore: EXPLORE,
+    roundtable: ROUNDTABLE, murder: MURDER, explore: EXPLORE, boats: BOATS,
   };
 
 
@@ -1012,6 +1027,7 @@ const MusicCues = (() => {
     ceremony: { title: 3, wiseCall: 2, wiseClock: 1, wiseRise: 0, wiseReveal: 3 },
     title: { gate: 3, anthem: 3, gate2: 3, gate3: 3, anthem2: 3, anthem3: 3 },
     explore: { roam: 1, turret: 0, round: 1 },
+    boats: { loch: 1, lastCall: 3, away: 0, crossing: 0, shoreTraitor: 3, shoreFaithful: 0 },
     roundtable: { gather: 1, debate: 1, debateClock: 1, slate: 0, reveal: 0, lastWords: 0, drumroll: 0, walkout: 3,
                   overruleRise: 0, overrule: 4 },
     murder: { nightfall: 0, nightGlass: 0, nightBells: 0, conclave: 1, deed: 0, dawn: 0, breakfast: 1, absence: 0 },

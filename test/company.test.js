@@ -366,4 +366,37 @@ test('the fright is spoken: a line queued by the walker goes out in the next gap
   ok(/getting away/.test(T.asked[0].text));
 });
 
+section('the Last Boat — what they say, and who hears it');
+
+function afloat(stage) {
+  const T = talk(), S = T.ctx.Session.state, sent = [];
+  T.ctx.Boats = { live: (b) => b.stage === 'scramble' || b.stage === 'call',
+    boatOf: (b, id) => b.boats.find(x => x.seats.includes(id)) || null,
+    partnerOf: (b, id) => { const x = b.boats.find(q => q.seats.includes(id)); return (x && x.seats.find(o => o !== id)) || null; },
+    shore: (b, ids) => ids.filter(id => !b.boats.some(x => x.seats.includes(id))) };
+  T.ctx.BoatsBots = { decide: (...a) => { sent.push(a); return true; } };
+  S.phase = 'boats';
+  S.boats = { day: 1, left: 1, money: 500, stage, asks: { p1: 'm' }, stayed: [], ashore: [], log: [],
+    boats: [{ id: 'b0', name: 'Selkie', cap: 2, seats: stage === 'crossing' ? ['p1', 'm'] : [] },
+            { id: 'b1', name: 'Kelpie', cap: 2, seats: stage === 'crossing' ? ['p2', 'f'] : [] }] };
+  return { T, S, sent };
+}
+
+test('talked round, an AI takes your hand with its own tool', () => {
+  const { T, sent } = afloat('scramble');
+  T.emit('tool', { id: 'm', calls: [{ name: 'boat', callId: 'c1', arguments: JSON.stringify({ action: 'ask', name: 'Ana' }) }] });
+  eq(sent, [['m', 'ask', 'p1']]);
+  ok(T.tools[0].answer.ok);
+});
+
+test('on the water an AI answers whoever is in its boat, and never hears the next one', () => {
+  const { T } = afloat('crossing');
+  T.step(1);
+  T.asked.length = 0;
+  T.say('p2', 'I think it is Morag, honestly, what do you reckon?');
+  T.step(4);
+  const heard = T.asked.filter(a => /I think it is Morag/.test(a.text));
+  ok(heard.length >= 1 && heard.every(a => a.id === 'f'), JSON.stringify(heard.map(a => a.id)));
+});
+
 H.report();

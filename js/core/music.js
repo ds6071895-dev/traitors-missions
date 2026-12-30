@@ -1129,6 +1129,9 @@ const Music = (() => {
   const roundtable = (o = {}) => play('roundtable', { section: 'gather', variant: o.variant, key: o.key, seed: o.seed });
   const murder = (section = 'nightfall', o = {}) => play('murder', { section, variant: o.variant, key: o.key, seed: o.seed });
 
+  // the loch at dusk, once in a big game: see `scenes/boats.js`
+  const boats = (o = {}) => play('boats', { section: 'loch', variant: o.variant, key: o.key, seed: o.seed });
+
   /* The film between two rooms (`scenes/vista.js`): a short cue for the
      room it leads `to`, and it knows the piece that room opens on, so
      when it stops the band is already on its way there. There is no
@@ -1167,7 +1170,7 @@ const Music = (() => {
      a semitone each time it cannot decide; the fire is home, in D,
      where every verdict ends. Returns what `dayMusic` does, keyed for
      the scene. */
-  const SCENE_KEYS = { day: 0, night: -4, breakfast: 0, table: 5, fire: null };
+  const SCENE_KEYS = { day: 0, night: -4, breakfast: 0, boats: -2, table: 5, fire: null };
   function sceneMusic(scene, seed, day, o = {}) {
     const dm = dayMusic(seed, day);
     const off = SCENE_KEYS[scene];
@@ -1195,7 +1198,7 @@ const Music = (() => {
   }
 
   return { title, ceremony, tasks, verdict, finale, play, explore,
-           roundtable, murder, vista, dayMusic, sceneMusic, SCENE_KEYS, formAt,
+           roundtable, murder, boats, vista, dayMusic, sceneMusic, SCENE_KEYS, formAt,
            duckAll, stopAll, pauseAll, sectionAll, stingerAll, verdictCue,
            Score, SILENT, PROGRESSIONS, STINGERS, CUES, hash, nextBeat, clock: Clock,
            get budget() { return BUDGET; }, setBudget(n) { BUDGET = Math.max(40, n | 0); Late.base = BUDGET; Late.cut = 0; },

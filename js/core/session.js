@@ -174,6 +174,7 @@ const Session = (() => {
     arrive: new Set(),   // ({ ids }) — a group has come down to breakfast
     murder: new Set(),   // ({ playerId|null, name }) — who never came down
     private:new Set(),   // () — something only one person may know has moved
+    boat:   new Set(),   // ({ kind, ... }) — the Last Boat: a hand out, a pair, a swap, the bell
     cue:    new Set(),   // ({ set, vars, text }) — Claudia says this, everywhere, now
     outcome:new Set(),   // (outcome)
   };
@@ -205,6 +206,7 @@ const Session = (() => {
     wise:     0x3c6ef372,
     twist:    0x1b873593,
     count:    0x7f4a7c15,
+    boats:    0x6a09e667,
   };
 
   const BIG_TABLE = 10;            // from here up there is a third Traitor
@@ -304,12 +306,12 @@ const Session = (() => {
   const isTraitor = (p) => !!p && secret.traitors.has(p.seat);
 
   /* ---------------- the running order ----------------
-     Five parts, and a night is a selection of them. Real nights play
+     Six parts, and a night is a selection of them. Real nights play
      all of them; a rehearsal may switch any off. Switched-off tasks
      still pay something into the pot, because the fire divides one; a
      switched-off night murders nobody and a switched-off table banishes
      nobody. */
-  const PARTS = ['intro', 'tasks', 'night', 'table', 'finale'];
+  const PARTS = ['intro', 'tasks', 'night', 'boats', 'table', 'finale'];
   const partOn = (id) => !state || !state.parts || state.parts.indexOf(id) >= 0;
   const bigNight = () => !!state && state.players.length >= MIN_PLAYERS;
 
@@ -366,7 +368,7 @@ const Session = (() => {
         look: p.look || null,     // how they dressed, so everyone draws them the same
         local: !!p.local,
         alive: true,
-        out: null,                // how they left: murdered | banished | exposed | left
+        out: null,                // how they left: murdered | banished | exposed | ashore | left
       };
       if (p.bot) { out.bot = true; if (p.voice) out.voice = String(p.voice).slice(0, 40); }
       return out;
@@ -375,7 +377,7 @@ const Session = (() => {
       v: V,
       seed,
       startedAt: Date.now(),
-      phase: 'hill',            // hill | tasks | table | night | breakfast | finale | verdict
+      phase: 'hill',            // hill | tasks | night | breakfast | boats | table | finale | verdict
       parts: parts && parts.length ? parts.slice() : PARTS.slice(),
       ai: opts && opts.ai ? { claudia: !!opts.ai.claudia } : null,
       taskSeconds: clampTask(opts && opts.taskSeconds === undefined ? TASK_SECONDS : opts && opts.taskSeconds),
@@ -386,6 +388,8 @@ const Session = (() => {
       twistChance: opts && Number.isFinite(Number(opts.twistChance)) && opts.twistChance !== null
         ? Math.max(0, Math.min(1, Number(opts.twistChance))) : null,  // how often; null is the default
       hideRoles: !!(opts && opts.hideRoles),     // the host's switch: the banished never say what they were
+      lastBoat: !(opts && opts.lastBoat === false),  // the host's switch: one night on the loch in a big game
+      boats: null,              // the Last Boat, once it is played (boats.js); all of it is public
       twist: null,              // { day, id } — today's twist, said aloud (twists.js)
       twistsUsed: [],           // [{ day, id }] — in draw order
       forceTwist: opts && opts.rehearsal && opts.forceTwist ? String(opts.forceTwist).slice(0, 16) : null,
@@ -444,6 +448,7 @@ const Session = (() => {
     clearFloorTimer();
     clearNightTimer();
     clearTaskTimer();
+    clearBoatTimer();
     clearWiseTimer();
     /* Both of the rehearsal levers are gated on the same flag, and the
        flag is only ever set by `Bots`. A night with real people in it
@@ -534,6 +539,7 @@ const Session = (() => {
     clearFloorTimer();
     clearNightTimer();
     clearTaskTimer();
+    clearBoatTimer();
     clearWiseTimer();
     rehearsal = false;
     state = null;
@@ -551,7 +557,7 @@ const Session = (() => {
   function syncGameState() {
     if (!state) return;
     const map = { hill: 'lobby', tasks: 'tasks', night: 'night',
-                  breakfast: 'night', table: 'roundtable',
+                  breakfast: 'night', boats: 'roundtable', table: 'roundtable',
                   finale: 'endgame', verdict: 'endgame' };
     GameState.data.phase = map[state.phase] || 'lobby';
     GameState.data.round = state.day + 1;
@@ -687,6 +693,11 @@ const Session = (() => {
       case 'breakfastNext': moved = action.authority ? doBreakfastNext() : false; break;
       case 'leave':      moved = action.authority ? doLeave(action) : false; break;
       case 'cue':        if (action.authority) doCue(action); break;
+      case 'boatAsk': case 'boatOut': case 'boatGrab': case 'boatStay': moved = doBoat(action); break;
+      case 'boatsOpen':  moved = action.authority ? doBoatsOpen() : false; break;
+      case 'boatsReveal': moved = action.authority ? doBoatsReveal() : false; break;
+      case 'boatsCross': moved = action.authority ? doBoatsCross() : false; break;
+      case 'boatsTick':  moved = action.authority ? boatsTick() : false; break;
       case 'wiseOpen':   moved = action.authority ? doWiseOpen() : false; break;
       case 'wisePick':   moved = doWisePick(action); break;
       case 'wiseTick':   moved = action.authority ? wiseTick() : false; break;
@@ -1133,8 +1144,133 @@ const Session = (() => {
 
   function afterBreakfast() {
     if (allFound()) { endGame('all-found'); return true; }
+    if (boatsTonight()) return beginBoats();
+    return toTable();
+  }
+
+  function toTable() {
     if (partOn('table')) return beginTable();
     return afterTable();
+  }
+
+  /* ---------------- the Last Boat ----------------
+     Once, on the second evening of a game that started with eight or
+     more, the people still in it settle one departure among themselves
+     (boats.js has the rules). It comes between breakfast and the round
+     table, so the table that night argues about who left whom. */
+  function boatsTonight() {
+    if (typeof Boats === 'undefined' || !state.lastBoat || !partOn('boats') || state.boats) return false;
+    // a rehearsal without the castle in it is there to look at this
+    const now = state.day === 1 || (rehearsal && !partOn('tasks'));
+    return now && state.players.length >= Boats.MIN_START && alive().length >= Boats.MIN_LEFT;
+  }
+
+  function beginBoats() {
+    const done = (state.chores && state.chores.done) || {};
+    const jobs = Object.keys(done).reduce((n, id) => n + done[id], 0);
+    state.boats = Boats.create({ day: state.day, ids: alive().map(p => p.id), pot: state.pot,
+      dayTotal: jobs * (typeof Chores !== 'undefined' ? Chores.VALUE : 500) });
+    setPhase('boats', true);
+    return true;
+  }
+
+  // one thing happened on the shore: everybody sees it
+  function boatMoved(e) {
+    if (!e) return false;
+    emit('boat', e);
+    return true;
+  }
+
+  function doBoat(a) {
+    const b = state.boats, p = playerById(a.playerId), now = Date.now();
+    if (state.phase !== 'boats' || !b || !p || !p.alive) return false;
+    if (Boats.live(b) && now >= b.endsAt) return boatsTick();
+    if (a.type === 'boatAsk') {
+      const t = playerById(a.targetId);
+      return !!t && t.alive && boatMoved(Boats.ask(b, p.id, t.id, now));
+    }
+    if (a.type === 'boatOut') return boatMoved(Boats.out(b, p.id, now));
+    if (a.type === 'boatGrab') return boatMoved(Boats.grab(b, p.id));
+    if (a.type === 'boatStay') {
+      const e = Boats.stay(b, p.id, now);
+      if (e) armBoats();
+      return boatMoved(e);
+    }
+    return false;
+  }
+
+  /* The host's scene says when: the clock starts once Claudia has said
+     the rules and everybody is on the shore, the crossing once everybody
+     left behind has been heard. */
+  function doBoatsOpen() {
+    if (state.phase !== 'boats' || !boatMoved(Boats.open(state.boats, Date.now()))) return false;
+    armBoats();
+    return true;
+  }
+
+  function boatsTick() {
+    const b = state && state.boats;
+    if (!b || state.phase !== 'boats') return false;
+    const now = Date.now();
+    let moved = boatMoved(Boats.call(b, now));
+    const r = rngFor(SALT.boats, state.seed);
+    if (boatMoved(Boats.settle(b, alive().map(p => p.id), now, r))) moved = true;
+    if (boatMoved(Boats.landed(b, now))) moved = true;
+    if (moved) armBoats();
+    return moved;
+  }
+
+  let boatTimer = null;
+  function armBoats() {
+    clearBoatTimer();
+    const at = state && state.boats && state.phase === 'boats' ? Boats.next(state.boats) : 0;
+    if (!at) return;
+    boatTimer = setTimeout(() => {
+      boatTimer = null;
+      if (!state || state.phase !== 'boats') return;
+      if (boatsTick()) emit('change', state);
+      else armBoats();             // a timer may come back a millisecond early
+    }, Math.max(5, at - Date.now() + 10));
+    if (boatTimer && typeof boatTimer.unref === 'function') boatTimer.unref();
+  }
+  function clearBoatTimer() { if (boatTimer) { clearTimeout(boatTimer); boatTimer = null; } }
+
+  /* One of the people left on the shore says what they were, and they
+     are out. Somebody who chose it goes with the money, which was the
+     pot's until now. */
+  function doBoatsReveal() {
+    const b = state.boats;
+    if (state.phase !== 'boats' || !b || b.stage !== 'gone') return false;
+    const p = b.ashore.map(playerById).find(q => q && q.alive);
+    if (!p) return false;
+    const real = roleOfSeat(p.seat);
+    const veiled = (state.hideRoles || isTwist('veiled')) && !allFoundWithout(p);
+    if (veiled) secret.veiled[p.id] = real;
+    const role = veiled ? 'veiled' : real;
+    const took = b.stayed.indexOf(p.id) >= 0 ? Math.min(b.money, state.pot) : 0;
+    state.pot -= took;
+    if (took) p.took = took;
+    p.alive = false;
+    p.out = 'ashore';
+    b.told.push(p.id);
+    if (secret.carrier === p.id) secret.carrier = null;
+    if (secret.owed === p.id) secret.owed = null;
+    state.banished.push(Object.assign({ id: p.id, name: p.name, day: state.day, role, ashore: true }, took ? { took } : {}));
+    GameState.logEvent('ashore', took ? `${p.name} took ${U.money(took)} and stayed` : `${p.name} was left on the shore`, { id: p.id, role });
+    emit('boat', { kind: 'ashore', playerId: p.id, name: p.name, role, took, last: b.ashore.every(id => !(playerById(id) || {}).alive) });
+    emit('private');
+    return true;
+  }
+
+  function doBoatsCross() {
+    const b = state.boats;
+    if (state.phase !== 'boats' || !b || b.stage !== 'gone') return false;
+    if (b.ashore.some(id => (playerById(id) || {}).alive)) return false;
+    if (allFound()) { endGame('all-found'); return true; }
+    if (alive().length < 2) { endGame('final-two'); return true; }
+    if (!boatMoved(Boats.cross(b, Date.now()))) return false;
+    armBoats();
+    return true;
   }
 
   function afterTable() {
@@ -1469,6 +1605,7 @@ const Session = (() => {
     }
     if (secret.wise === p.id && !(state.wise && state.wise.used)) secret.wise = null;
     delete secret.picks[p.id];
+    if (state.phase === 'boats' && state.boats) Boats.gone(state.boats, p.id);
     if (state.phase === 'verdict') return true;
     if (allFound() || alive().length < 2) {
       endGame(allFound() ? 'all-found' : 'final-two');
@@ -1621,6 +1758,7 @@ const Session = (() => {
     clearFloorTimer();
     if (next !== 'night') clearNightTimer();
     if (next !== 'tasks') clearTaskTimer();
+    if (next !== 'boats') clearBoatTimer();
     state.floor = null;
     state.scene = { phase: next, ready: [], started: false };
     state.syncReady = {};
@@ -1757,6 +1895,10 @@ const Session = (() => {
     if (state.phase === 'breakfast') {
       if (!state.breakfast || !state.breakfast.revealed) return false;
       return afterBreakfast();
+    }
+    if (state.phase === 'boats') {
+      if (!state.boats || state.boats.stage !== 'done') return false;
+      return toTable();
     }
     if (state.phase === 'table') {
       if (state.finale.stage !== 'done') return false;
@@ -2168,6 +2310,7 @@ const Session = (() => {
   function endGame(reason) {
     clearNightTimer();
     clearTaskTimer();
+    clearBoatTimer();
     // the cards go face up: a veiled banishment says what it was at last
     for (const b of state.banished) if (b.role === 'veiled' && secret.veiled[b.id]) b.role = secret.veiled[b.id];
     const living = alive();
@@ -2190,6 +2333,8 @@ const Session = (() => {
       });
     }
     const won = !!(me && winnerIds.has(me.id));
+    // whoever took the money on the shore keeps it, however this ends
+    for (const p of state.players) if (p.took) payoutById.set(p.id, p.took);
     const banked = me ? (payoutById.get(me.id) || 0) : 0;
     if (banked > 0) GameState.addToPot(banked);
     if (me) {
@@ -2207,6 +2352,7 @@ const Session = (() => {
                                        role: roleOfSeat(p.seat), alive: p.alive,
                                        out: p.out || null,
                                        winner: winnerIds.has(p.id),
+                                       took: p.took || 0,
                                        payout: payoutById.get(p.id) || 0 })),
     };
     state.outcome = personalizeOutcome(publicOutcome, me && me.id, state);
@@ -2276,6 +2422,11 @@ const Session = (() => {
         }
         const rooms = Object.keys(groups).sort().map(r => groups[r]);
         if (rooms.length) routes.rooms = rooms;
+      }
+      // on the water, only whoever is in the boat with you
+      if (state.phase === 'boats' && state.boats && state.boats.stage === 'crossing') {
+        const pairs = state.boats.boats.map(x => x.seats.filter(id => living.indexOf(id) >= 0)).filter(g => g.length);
+        if (pairs.length) routes.rooms = pairs;
       }
       return routes;
     },

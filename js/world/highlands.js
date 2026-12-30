@@ -82,11 +82,15 @@ const Highlands = (() => {
 
   function loch(time) {
     const material=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
+    /* At last light the whole west is in the water: a warm sheen low down,
+       and a broken road of it under the sun. Nothing at any other hour. */
+    const sun={value:new THREE.Vector3(0,0,-1)},warm={value:0};
+    material.userData.dusk=d=>{warm.value=d?1:0;if(d)sun.value.set(d.x,0,d.z).normalize();};
     material.onBeforeCompile=s=>{
-      s.uniforms.uTime=time;
+      s.uniforms.uTime=time;s.uniforms.uSun=sun;s.uniforms.uWarm=warm;
       s.vertexShader='varying vec3 vLake;\n'+s.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\n vLake=(modelMatrix*vec4(position,1.)).xyz;');
-      s.fragmentShader='uniform float uTime; varying vec3 vLake;\n'+noise+s.fragmentShader.replace('#include <color_fragment>',`
+      s.fragmentShader='uniform float uTime,uWarm; uniform vec3 uSun; varying vec3 vLake;\n'+noise+s.fragmentShader.replace('#include <color_fragment>',`
         vec3 eye=normalize(cameraPosition-vLake);
         vec2 p=vLake.xz;
         float wave=field(p*vec2(.61,1.86)+uTime*.32)*.6+
@@ -99,6 +103,14 @@ const Highlands = (() => {
         vec3 tint=mix(vec3(.26,.47,.55),vec3(.78,.99,1.08),reflected);
         tint=mix(tint,vec3(.08,.31,.36),smoothstep(.21,.56,horizon));
         diffuseColor.rgb *= tint + .29*(wave-.5) + ripple*.22;
+        if(uWarm>0.){
+          vec2 away=normalize(-eye.xz);
+          float low=1.-smoothstep(.02,.34,eye.y), toward=max(dot(away,uSun.xz),0.);
+          vec3 west=mix(vec3(.42,.27,.36),vec3(1.,.56,.32),pow(toward,3.));
+          diffuseColor.rgb=mix(diffuseColor.rgb,west,uWarm*low*(.52+.30*wave));
+          float road=pow(toward,60.)*(.35+1.3*smoothstep(.42,.80,wave));
+          diffuseColor.rgb+=uWarm*vec3(1.,.55,.26)*road*(.30+.70*low);
+        }
       `);
     };
     return material;

@@ -46,6 +46,7 @@ const Transports = (() => {
     ['night',      (n)       => ({ type: 'night',      ...n })],
     ['arrive',     (a)       => ({ type: 'arrive',     ...a })],
     ['murder',     (m)       => ({ type: 'murder',     ...m })],
+    ['boat',       (b)       => ({ type: 'boat',       ...b })],
     ['cue',        (c)       => ({ type: 'cue',        ...c })],
     ['outcome',    (o)       => ({ type: 'outcome',    outcome: o })],
   ];
@@ -58,12 +59,14 @@ const Transports = (() => {
   const GUEST_ACTIONS = new Set([
     'vote', 'name', 'decide', 'yieldFloor', 'sceneReady', 'syncReady',
     'chore', 'handover', 'poison', 'door', 'turretPick', 'recruitAnswer', 'wisePick',
+    'boatAsk', 'boatOut', 'boatGrab', 'boatStay',
   ]);
 
   /* Actions a contestant sends about themselves. On the host they are
      stamped with the host's own id — unless the contestant named is one
      of the AI seats the host plays for, which only the host can do. */
-  const SELF_ACTIONS = new Set(['chore', 'handover', 'poison', 'door', 'turretPick', 'recruitAnswer', 'wisePick']);
+  const SELF_ACTIONS = new Set(['chore', 'handover', 'poison', 'door', 'turretPick', 'recruitAnswer', 'wisePick',
+    'boatAsk', 'boatOut', 'boatGrab', 'boatStay']);
   const actsForSelf = (type) => SELF_ACTIONS.has(type);
   const isBotSeat = (id) => !!(id && Session.state
     && (Session.state.players.find(p => p.id === id) || {}).bot);
@@ -332,6 +335,12 @@ const Transports = (() => {
           }
           if (msg.at && msg.state.wise && msg.state.wise.endsAt) {
             msg.state.wise.endsAt += Date.now() - msg.at - lag;
+          }
+          if (msg.at && msg.state.boats) {
+            const b = msg.state.boats, shift = Date.now() - msg.at - lag;
+            if (b.endsAt) b.endsAt += shift;
+            if (b.callAt) b.callAt += shift;
+            for (const x of b.boats) if (x.until) x.until += shift;
           }
           Session.adopt(msg.state, Party.selfId());
         }

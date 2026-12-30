@@ -28,6 +28,7 @@ const Interlude = (() => {
     tasks:     ['morning', 'golden'],
     night:     ['dusk', 'night'],
     breakfast: ['night', 'morning'],   // all the way up: the hall it opens on is a morning
+    boats:     ['golden', 'dusk'],
     table:     ['dawn', 'morning'],
     finale:    ['dusk', 'night'],
   };
@@ -377,10 +378,14 @@ const Interlude = (() => {
     if (p.out === 'murdered') return 'poisoned';
     if (p.out === 'left') return 'left';
     const b = (s.banished || []).find(x => x.id === p.id);
+    if (p.out === 'ashore' && !(b && (b.role === 'traitor' || b.role === 'faithful'))) return 'left ashore';
     if (p.out === 'exposed' || (b && b.exposed)) return 'Traitor';
     if (b && (b.role === 'traitor' || b.role === 'faithful')) return b.role === 'traitor' ? 'Traitor' : 'Faithful';
     return 'banished';
   }
+
+  // the round table on the night of the Last Boat comes after dark
+  const afterBoats = (s) => !!(s && s.boats && s.boats.day === s.day && s.boats.stage === 'done');
 
   const ROMAN = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
 
@@ -401,6 +406,7 @@ const Interlude = (() => {
     if (to === 'finale') {
       return { kicker: 'The last night', title: 'THE FIRE OF TRUTH', chips: chips(), pot: s.pot | 0, full: true };
     }
+    if (to === 'boats') return { kicker: dayWord + ' · Dusk', title: 'THE LAST BOAT' };
     if (to === 'night') return { kicker: dayWord, title: 'NIGHT FALLS' };
     if (to === 'breakfast') return { kicker: dayWord + (weather ? ' · ' + weather : ''), title: 'MORNING' };
     if (to === 'table') return { kicker: last ? 'The last table' : dayWord, title: 'THE ROUND TABLE' };
@@ -446,6 +452,7 @@ const Interlude = (() => {
     tasks: ['il-bell', 'il-creak'],
     night: ['il-steps', 'key-turn'],
     breakfast: ['il-dawn'],
+    boats: ['bl-lap', 'il-creak'],
     table: ['il-chairs'],
     finale: ['il-crackle'],
   };
@@ -616,7 +623,7 @@ const Interlude = (() => {
     owner = me;
     const s = typeof Session !== 'undefined' ? Session.state : null;
     const to = o.to;
-    const [from, hour] = HOURS[to] || ['golden', 'golden'];
+    const [from, hour] = to === 'table' && afterBoats(s) ? ['dusk', 'night'] : HOURS[to] || ['golden', 'golden'];
     const weather = o.weather || weatherFor(to, s);
     const card = o.card !== undefined ? o.card : cardFor(to, s, { weather, twist: o.twist });
     const min = (card && card.full ? MIN_CARD : MIN) * 1000;

@@ -111,7 +111,7 @@ class RoundtableScene extends CastleScene {
     if (!this._alive) return;
     /* A Traitor caught at the last table had friends at it: she lets the
        room sit with that before anybody argues. */
-    const caught = (s.banished || []).find(b => b.day === s.day - 1 && b.role === 'traitor' && !b.exposed);
+    const caught = (s.banished || []).find(b => b.day === s.day - 1 && b.role === 'traitor' && !b.exposed && !b.ashore);
     if (caught) {
       await Scenes.Drama.still(0.9, { tone: false });
       await this._say('vouchFell', { name: caught.name }, 'claudia');
@@ -120,7 +120,7 @@ class RoundtableScene extends CastleScene {
     // a twist that changes this table is said again before anybody argues
     const tw = typeof Twists !== 'undefined' ? Twists.today(s) : null;
     // the host hid every role: said once, at the first table, before anybody argues
-    if (s.hideRoles && !(s.banished || []).some(b => !b.exposed)) await this._say('hiddenRolesTable', {}, 'claudia');
+    if (s.hideRoles && !(s.banished || []).some(b => !b.exposed && !b.ashore)) await this._say('hiddenRolesTable', {}, 'claudia');
     if (tw === 'sealed' || tw === 'veiled') await this._say(tw === 'sealed' ? 'twistTableSealed' : 'twistTableVeiled', {}, 'claudia');
     else if (tw === 'heavy') {
       const holder = s.shield && s.shield.day === s.day ? Session.playerById(s.shield.id) : null;
@@ -255,7 +255,14 @@ class RoundtableScene extends CastleScene {
   // breakfast, with a question for a table that has neither.
   async _openingQuestion() {
     const s = Session.state;
-    const previous = s.banished.find(b => b.day === s.day - 1 && b.role === 'faithful');
+    // the night of the boats, the question is always the boats
+    const bt = s.boats && s.boats.day === s.day ? s.boats : null;
+    if (bt) {
+      const left = (bt.log || []).slice().reverse().find(e => (e.kind === 'swap' || e.kind === 'out') && e.c && (Session.playerById(e.a) || {}).alive);
+      const by = left && Session.playerById(left.a);
+      return by ? this._say(this._setFor('tableAskBoat', by), { name: by.name }, 'claudia') : this._say('tableAfterBoats', {}, 'claudia');
+    }
+    const previous = s.banished.find(b => b.day === s.day - 1 && b.role === 'faithful' && !b.ashore);
     if (previous) return this._say('tableAskWrong', { name: previous.name }, 'claudia');
     const h = (Math.imul(((s.seed | 0) ^ 0x7ab1e) >>> 0, 0x9e3779b1) ^ Math.imul(s.day + 7, 0x85ebca6b)) >>> 0;
     if (s.day && h % 5 < 2) return this._say('tableFloor', {}, null);

@@ -119,7 +119,7 @@ section('session — setup');
 
 test('the running order is the castle, the night, the table and the fire', () => {
   const ctx = fresh();
-  eq(ctx.Session.PARTS, ['intro', 'tasks', 'night', 'table', 'finale']);
+  eq(ctx.Session.PARTS, ['intro', 'tasks', 'night', 'boats', 'table', 'finale']);
   start(ctx, FIVE, 3);
   eq(ctx.Session.state.phase, 'hill', 'it opens on the welcome');
   ok(!('missions' in ctx.Session.state), 'and there are no missions anywhere in it');
