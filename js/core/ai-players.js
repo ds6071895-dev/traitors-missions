@@ -15,7 +15,7 @@
 const AIPlayers = (() => {
 
   const MAX_TOTAL = 12;
-  const EARS_PER_MIN = 0.45 / 60;    // AssemblyAI realtime (agent) speech-to-text, per person
+  const EARS_PER_MIN = 0.60 / 60;    // AssemblyAI realtime (agent) speech-to-text, per person: 0.45, + 0.10 Voice Focus, + 0.05 prompting
   const TTS_PER_CHAR = 15 / 1e6;     // AssemblyAI text-to-speech
   const NIGHT_MINUTES = 45;
   const CALLS_PER_NIGHT = 320;       // AI turns plus "who answers?" judgements, a busy night

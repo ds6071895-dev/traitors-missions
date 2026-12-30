@@ -51,17 +51,32 @@ const FRAME = 960;                 // 20 ms of 24 kHz mono PCM16
 const MAX_SOCKETS = Number(process.env.AI_MAX_SOCKETS || process.env.DEEPGRAM_MAX_SOCKETS || 15);
 const KEEPALIVE_MS = 5000;
 const LISTEN_TAIL_MS = 1500;        // enough audio silence for endpointing
+const TALK_GAP_MS = 300;            // a shorter gap is the network running late, not the end of what they said
 const SILENCE = Buffer.alloc(FRAME);
 const ASSEMBLY_CHUNK = FRAME * 5;   // AssemblyAI likes 50–100 ms a message
 
-// Keep the hints specific to this game. The same public vocabulary goes
-// to every microphone, regardless of who holds which role or item.
+/* What AssemblyAI is told about the audio: what kind of talk it is, in
+   plain words (names and odd terms are the keyterms' job). Public, and
+   the same for every microphone. */
+const STT_PROMPT = 'English conversation between friends on a voice call, playing a party game based on the television show '
+  + 'The Traitors in a Scottish castle. They question each other, accuse players of being a Traitor, talk about who was '
+  + 'poisoned, and argue over who to banish at the Round Table.';
+/* How long a quiet before it asks whether the sentence is over. Its own
+   128 ms is a breath, and a sentence cut there loses the words around it. */
+const STT_TURN_SILENCE_MS = 400;
+/* Room echo, fans and other voices taken out first. Laptop and phone
+   microphones are "far-field"; "near-field" is headsets; "off" is off. */
+const STT_VOICE_FOCUS = process.env.ASSEMBLYAI_VOICE_FOCUS || 'far-field';
+
+// Keep the hints specific to this game, and unusual: an everyday word
+// here ("shield", "poison") gets heard when nobody said it. The same
+// public vocabulary goes to every microphone, regardless of who holds
+// which role or item.
 const GAME_TERMS = [
   'Claudia', 'Traitor', 'Traitors', 'Faithful', 'Faithfuls', 'Wise One',
-  'Round Table', 'banish', 'banished', 'banishment', 'revote', 'overrule',
-  'murdered', 'poison', 'poisoned', 'sealed letter', 'shield', 'shield holder',
-  'recruited', 'turret', 'Great Hall', 'prize pot', 'Fire of Truth',
-  'pouch', 'Banish Again', 'End the Game',
+  'Round Table', 'banish', 'banished', 'banishment', 'sealed letter',
+  'shield holder', 'turret', 'Great Hall', 'prize pot', 'Fire of Truth',
+  'Banish Again', 'End the Game',
 ];
 
 function speechTerms(s, speakers) {
@@ -1088,6 +1103,11 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     if (assembly) {
       const q = new URLSearchParams({ speech_model: ASSEMBLY_STT_MODEL, encoding: codec === 'opus' ? 'opus' : 'pcm_s16le' });
       if (codec !== 'opus') q.set('sample_rate', '24000');
+      if (!s.plainEars) {
+        q.set('prompt', STT_PROMPT);
+        q.set('min_turn_silence', String(STT_TURN_SILENCE_MS));
+        if (/^(?:near|far)-field$/.test(STT_VOICE_FOCUS)) q.set('voice_focus', STT_VOICE_FOCUS);
+      }
       url = assemblySttUrl + '?' + q; headers = { Authorization: s.speechKey };
     } else {
       const q = new URLSearchParams(codec === 'opus' ? {} : { encoding: 'linear16', sample_rate: '24000', channels: '1' });
@@ -1101,7 +1121,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     try { ws = new WebSocketImpl(url, { headers }); }
     catch (e) { micStatus(s, id, 'unavailable'); say(s, { op: 'error', id, message: 'Could not open transcription.' }); return null; }
     const ear = { id, ws, codec, assembly, ogg: !assembly && codec === 'opus' ? oggOpus((Math.random() * 0xffffffff) >>> 0) : null,
-                  headed: false, keepalive: null, silence: null, lastAudio: 0, closed: false, ready: false,
+                  headed: false, keepalive: null, silence: null, lastAudio: 0, padded: 0, closed: false, ready: false,
                   frames: 0, flushed: false, recognized: false, misses: 0, open: false, pcm: [], pcmBytes: 0,
                   pending: previous ? previous.pending : [], failures: previous ? previous.failures : 0, busyWait: 0 };
     s.ears.set(id, ear);
@@ -1138,7 +1158,10 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
         } else if (m.speech_final) say(s, { op: 'pause', id });
       } else if (m.type === 'UtteranceEnd') say(s, { op: 'pause', id });
     });
-    ws.on('error', (e) => say(s, { op: 'error', id, message: 'Transcription failed: ' + str(e && e.message, 200) }));
+    ws.on('error', (e) => {
+      ear.lastError = ear.lastError || str(e && e.message, 200);
+      say(s, { op: 'error', id, message: 'Transcription failed: ' + str(e && e.message, 200) });
+    });
     ws.on('close', (code, reason) => {
       clearInterval(ear.keepalive); clearInterval(ear.silence); clearTimeout(ear.formatWait);
       if (ear.closed || s.ears.get(id) !== ear) return;
@@ -1146,7 +1169,11 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
       if (ear.ogg && ear.frames) requestPCM(s.room, id);
       const why = str(reason, 200) + ' ' + (ear.lastError || '');
       let delay;
-      if (assembly && code === 1008 && /too many|concurren/i.test(why)) delay = 12000 + Math.random() * 6000;   // the free plan: 5 new streams a minute
+      if (assembly && !ear.ready && !s.plainEars && refusedSettings(code, why)) {
+        // it will not have the extra settings: plain transcription beats none
+        s.plainEars = true;
+        delay = 300;
+      } else if (assembly && code === 1008 && /too many|concurren/i.test(why)) delay = 12000 + Math.random() * 6000;   // the free plan: 5 new streams a minute
       else if (assembly && code === 1008) {
         delay = 60000;
         say(s, { op: 'error', id, message: 'AssemblyAI refused transcription: ' + (why || 'check the key and credit') });
@@ -1161,6 +1188,27 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
       }, delay);
     });
     return ear;
+  }
+
+  /* Turned away before it began, over how we asked rather than who is asking. */
+  function refusedSettings(code, why) {
+    if (/unauthori[sz]ed|api key|credit|balance|billing|too many|concurren/i.test(why)) return false;
+    return code === 3006 || /voice.?focus|min_turn_silence|prompt|parameter|validation|unsupported|server response: 4(?:00|22)/i.test(why);
+  }
+
+  /* What an AI or Claudia just said aloud, for the ears of the people who
+     heard it: an answer is far easier to make out knowing the question.
+     The host names those people — a word in a shut room, or in the
+     turret, must not colour what anybody else is heard to say. */
+  function context(s, msg) {
+    const text = str(msg.text, 1000).replace(/\s+/g, ' ').trim();
+    if (!text || !Array.isArray(msg.to)) return;
+    for (const id of new Set(msg.to.slice(0, 12).map(x => str(x, 36)))) {
+      const ear = s.ears.get(id);
+      if (ear && ear.assembly && ear.ready && !ear.closed && ear.ws.readyState === 1) {
+        ear.ws.send(JSON.stringify({ type: 'UpdateConfiguration', agent_context: text }));
+      }
+    }
   }
 
   function updateAssemblyTerms(s, ear) {
@@ -1270,9 +1318,14 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     ear.frames++;
     feed(ear, payload);
     ear.lastAudio = Date.now();
+    ear.padded = 0;
     /* Capture drops silence after its hangover, before the recogniser's
        endpoint. Keep its audio clock moving after a short name or question,
-       without sending silent packets to players or streaming them forever. */
+       without sending silent packets to players or streaming them forever.
+       Voice comes over TCP, in clumps: a gap of a tenth of a second is
+       the line, with the rest of the word still on its way, and silence
+       put there cuts the word in two. So nothing is added until the gap
+       is too long for that, and then the time waited is made up at once. */
     if (!ear.silence) ear.silence = setInterval(() => {
       const gap = Date.now() - ear.lastAudio;
       if (ear.closed || ear.ws.readyState !== 1 || gap > LISTEN_TAIL_MS) {
@@ -1288,8 +1341,8 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
           micStatus(s, ear.id, 'missed');
           if (ear.codec === 'opus' && ++ear.misses === 2) requestPCM(s.room, ear.id);
         }
-      } else if (gap >= 40) {
-        feed(ear, ear.codec === 'opus' ? OPUS_SILENCE : SILENCE);
+      } else if (gap >= TALK_GAP_MS) {
+        for (const owed = Math.floor(gap / 20); ear.padded < owed; ear.padded++) feed(ear, ear.codec === 'opus' ? OPUS_SILENCE : SILENCE);
         // Capture already supplied 400 ms of quiet. Flush outstanding
         // speech once, even if the recogniser never signals an endpoint.
         if (gap >= 550 && !ear.flushed) {
@@ -1319,6 +1372,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
       case 'close': closeSeat(s, id); break;
       case 'decide': decide(s, msg); break;
       case 'listen': listen(s, msg); break;
+      case 'context': context(s, msg); break;
       case 'end': end(room); break;
       default: break;
     }

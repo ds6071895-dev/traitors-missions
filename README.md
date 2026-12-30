@@ -160,7 +160,10 @@ cheap paid model if you allow it.
   fallback for a line the server could not read (no key, or the voice service refused it).
 - **How it works.** The room server keeps the keys in memory (`server/ai-bridge.js`).
   Each human has a separate AssemblyAI realtime transcription stream
-  (`assemblyai-stt-3-7-realtime-agent`) so the host knows who spoke. Each AI line is a
+  (`assemblyai-stt-3-7-realtime-agent`) so the host knows who spoke. It is told what
+  kind of game it is listening to, the players' names, and the last line an AI said to
+  that person, and has Voice Focus on for laptop and phone microphones
+  (`ASSEMBLYAI_VOICE_FOCUS=near-field` for headsets, `off` for none). Each AI line is a
   call to OpenRouter (`server/llm.js`) with the seat's own system prompt and memory, then
   AssemblyAI streaming text-to-speech. Every model pick has fallbacks: a slow, busy or
   missing model is replaced by the next. A line that steps out of the game ("is this a
@@ -172,7 +175,8 @@ cheap paid model if you allow it.
   speed everywhere; a vote's reasoning is its reason field.
 - **Cost.** A 45-minute night is roughly $0.50–1 of AssemblyAI credit (transcription per
   person plus the AIs' and Claudia's speech) and, on a paid model, about $0.20 of
-  OpenRouter credit (the lobby estimates both).
+  OpenRouter credit (the lobby estimates both); Voice Focus and prompting are up to
+  $0.11 of the first, per person.
 - **Without a key** nothing changes: Claudia uses the browser's speech voice, and the
   host's moderator still ends a discussion when everybody has spoken and the room is quiet.
 

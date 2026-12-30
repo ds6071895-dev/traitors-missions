@@ -177,6 +177,9 @@ const AI = (() => {
   const hush = (id, on) => { const a = agents.get(id); if (a && on) a.speaking = false; send({ op: 'hush', id, on: !!on }); };
   const close = (id) => { agents.delete(id); send({ op: 'close', id }); };
   const listen = (humans) => send({ op: 'listen', humans });
+  /* A line just said aloud, and the people who heard it: helps their
+     transcription make out the answer. */
+  const context = (to, text) => { if (to.length && text) send({ op: 'context', to, text }); };
   function end() { send({ op: 'end' }); agents.clear(); }
 
   /* A fresh id for a new voice, in the shape the room's audio expects. */
@@ -189,7 +192,7 @@ const AI = (() => {
 
   return {
     CLAUDIA, on, configure, models, connectOpenRouter, decide, settings, saveChoice,
-    spawn, prompt, say, ask, tool, hush, close, listen, end, newId,
+    spawn, prompt, say, ask, tool, hush, close, listen, context, end, newId,
     storedKey, remember,
     get info() { return info; },
     get catalog() { return catalog; },

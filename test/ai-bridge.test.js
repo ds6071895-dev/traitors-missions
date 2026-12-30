@@ -12,7 +12,7 @@
 const http = require('node:http');
 const { WebSocketServer, WebSocket } = require('ws');
 const { createServer } = require('../server');
-const { CLAUDIA_ID, CLAUDIA_LINE_ID, cleanSpoken, OUT_OF_GAME, spokenStream } = require('../server/ai-bridge');
+const { createAIBridge, CLAUDIA_ID, CLAUDIA_LINE_ID, cleanSpoken, OUT_OF_GAME, spokenStream } = require('../server/ai-bridge');
 const LLM = require('../server/llm');
 const H = require('./harness');
 const { atest, test, eq, ok, report } = H;
@@ -31,7 +31,7 @@ const MODELS = ['anthropic/claude-haiku-5.5', 'openai/gpt-6-luna', 'deepseek/dee
 const REFUSAL = "I can't poison a real person — tell me if this is a game?";
 
 function fakes() {
-  const seen = { chats: [], speech: [], speak: [], ears: [], keyterms: [], terminated: 0, forced: 0 };
+  const seen = { chats: [], speech: [], speak: [], ears: [], keyterms: [], contexts: [], terminated: 0, forced: 0 };
   const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
   const server = http.createServer((req, res) => {
     let body = '';
@@ -128,6 +128,10 @@ function fakes() {
       ws.send(JSON.stringify({ type: 'Error', error_code: 1008, error: 'Unauthorized Connection: Invalid API key' }));
       return ws.close(1008, 'See Error message for details');
     }
+    if (seen.refuseExtras && /voice_focus/.test(req.url)) {
+      ws.send(JSON.stringify({ type: 'Error', error_code: 3006, error: 'Validation error: voice_focus' }));
+      return ws.close(3006, 'See Error message for details');
+    }
     ws.send(JSON.stringify({ type: 'Begin', id: 'session', expires_at: 0 }));
     let pending = false, silence = 0, order = 0;
     const finish = () => {
@@ -140,7 +144,8 @@ function fakes() {
     ws.on('message', (data, binary) => {
       if (!binary) {
         const m = JSON.parse(data.toString());
-        if (m.type === 'UpdateConfiguration') seen.keyterms.push(m.keyterms_prompt);
+        if (m.type === 'UpdateConfiguration' && m.keyterms_prompt) seen.keyterms.push(m.keyterms_prompt);
+        if (m.type === 'UpdateConfiguration' && m.agent_context) seen.contexts.push({ ear, text: m.agent_context });
         if (m.type === 'ForceEndpoint') { seen.forced++; if (pending) finish(); }
         if (m.type === 'Terminate') { seen.terminated++; ws.send(JSON.stringify({ type: 'Termination' })); }
         return;
@@ -158,6 +163,36 @@ function fakes() {
     });
   });
   return { server, wss, seen };
+}
+
+/* ---------------- a late line is not a silence ---------------- */
+
+async function stalledSpeech() {
+  await atest('a stall on the line puts no silence inside what somebody is saying', async () => {
+    const EventEmitter = require('events');
+    let sock;
+    class FakeSocket extends EventEmitter {
+      constructor() { super(); this.readyState = 1; this.sent = []; sock = this; setTimeout(() => this.emit('message', Buffer.from('{"type":"Begin"}'), false), 1); }
+      send(d) { this.sent.push(d); }
+      close() {}
+    }
+    const bridge = createAIBridge({ WebSocketImpl: FakeSocket, relayAudio() {}, toHost() {}, env: {} });
+    const id = 'p'.repeat(36), room = { code: 'STALL', members: new Map([[id, {}]]), voiceCodec: 'opus' };
+    bridge.handle(room, { op: 'listen', humans: [] });
+    Object.assign(bridge.rooms.get('STALL'), { speech: 'assemblyai', speechKey: 'k' });
+    bridge.handle(room, { op: 'listen', humans: [{ id, name: 'Ana' }] });
+    await delay(20);
+    const voice = Buffer.from([1, 2, 3, 4]), clump = (n) => { for (let i = 0; i < n; i++) bridge.heard(room, id, voice, 1); };
+    for (let i = 0; i < 4; i++) { clump(8); await delay(160); }        // frames held up, then all at once
+    clump(8);
+    const audio = () => sock.sent.filter(Buffer.isBuffer);
+    eq(audio().length, 40, 'only what they said');
+    ok(audio().every(b => b.equals(voice)));
+    await delay(700);
+    const quiet = audio().length - 40;
+    ok(quiet >= 28 && quiet <= 36, 'and once they stop, real-time quiet with the wait made up: ' + quiet + ' frames in 700 ms');
+    bridge.handle(room, { op: 'end' });
+  });
 }
 
 /* ---------------- offline: what a model wrote, made fit to say ---------------- */
@@ -213,6 +248,7 @@ test('thinking is off where a model allows it, and as little as it allows where 
 });
 
 (async () => {
+  await stalledSpeech();
   const fx = fakes();
   await new Promise(r => fx.server.listen(0, '127.0.0.1', r));
   const base = '127.0.0.1:' + fx.server.address().port;
@@ -438,9 +474,13 @@ test('thinking is off where a model allows it, and as little as it allows where 
       eq(ear.auth, 'aai-good');
       await until(() => fx.seen.keyterms.length === 1);
       const terms = fx.seen.keyterms[0];
-      for (const term of ['Ana', 'Bo', 'Fergus', 'Claudia', 'Wise One', 'Round Table', 'shield', 'Banish Again']) {
+      for (const term of ['Ana', 'Bo', 'Fergus', 'Claudia', 'Wise One', 'Round Table', 'shield holder', 'Banish Again']) {
         ok(terms.includes(term), 'missing keyterm ' + term);
       }
+      for (const term of ['shield', 'poison', 'pouch', 'murdered']) ok(!terms.includes(term), 'an everyday word is not a hint: ' + term);
+      const how = new URL(ear.url, 'ws://x').searchParams;
+      ok(/party game/.test(how.get('prompt')) && how.get('prompt').length < 1750, 'told what kind of talk it is');
+      eq([how.get('min_turn_silence'), how.get('voice_focus')], ['400', 'far-field']);
       ok(!terms.includes('X'), 'ignores non-members');
       eq(new Set(terms.map(t => t.toLowerCase())).size, terms.length, 'unique hints');
       for (let n = 0; n < 3; n++) B.Party.room.sendAudio(new Int16Array(480).fill(1000).buffer);
@@ -460,6 +500,29 @@ test('thinking is off where a model allows it, and as little as it allows where 
       await until(() => fx.seen.keyterms.length === 2);
       ok(fx.seen.keyterms[1].includes('Bo Jo') && !fx.seen.keyterms[1].includes('Bo'), 'refreshes a renamed player');
       eq(fx.seen.ears.length, 1, 'updates AssemblyAI in place');
+    });
+
+    await atest('what an AI said goes to the ears of the people who heard it, and no others', async () => {
+      A.Party.ai({ op: 'context', to: [A.Party.selfId(), 'not-in-room'], text: 'A word in the turret.' });
+      A.Party.ai({ op: 'context', to: [B.Party.selfId()], text: ' Where were you,  Bo? ' });
+      await until(() => fx.seen.contexts.length);
+      await delay(50);
+      eq(fx.seen.contexts.map(c => c.text), ['Where were you, Bo?']);
+      ok(fx.seen.contexts[0].ear === fx.seen.ears[0], 'to that person\'s own ear');
+    });
+
+    await atest('a service that will not have the extra settings is asked plainly instead', async () => {
+      const s = app.ai.rooms.get(A.Party.code), me = A.Party.selfId();
+      const both = [{ id: B.Party.selfId(), name: 'Bo Jo' }, { id: me, name: 'Ana' }];
+      fx.seen.refuseExtras = true;
+      const before = fx.seen.ears.length;
+      A.Party.ai({ op: 'listen', humans: both });
+      await until(() => fx.seen.ears.length >= before + 2 && s.ears.get(me) && s.ears.get(me).ready, 6000);
+      ok(/voice_focus/.test(fx.seen.ears[before].url) && !/voice_focus|prompt|min_turn/.test(fx.seen.ears[before + 1].url), 'the second try is plain');
+      fx.seen.refuseExtras = false;
+      s.plainEars = false;
+      A.Party.ai({ op: 'listen', humans: both.slice(0, 1) });
+      await until(() => !s.ears.has(me));
     });
 
     await atest('a turn left open is ended once the speaker has gone quiet', async () => {

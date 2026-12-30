@@ -1816,6 +1816,7 @@ const AIDirector = (() => {
       if (!claudiaScripted) Net.send({ type: 'cue', text: m.text, voice: true, id: 'claudia' });
       else Net.send({ type: 'cue', text: m.text, voice: true, id: 'claudia', quiet: true });
       claudiaScripted = false;
+      if (AI.context) AI.context(s.players.filter(p => !p.bot).map(p => p.id), m.text);
       return;
     }
     const b = bots.find(x => x.id === m.id);
@@ -1873,6 +1874,7 @@ const AIDirector = (() => {
       note(b.id, b.name, m.text, turret ? 'turret' : 'room', turret ? null : earsOf(b.id), addressee);
       if (turn && noted && noted.who === b.id) turn.line = noted;
     }
+    if (turn && !turn.heardBy) turn.heardBy = s.players.filter(p => !p.bot && hears(p.id, b.id, s)).map(p => p.id);
     if (turn?.origin) turn.answer = ((turn.answer || '') + ' ' + m.text).trim().slice(-500);
     if (thread?.from === b.id) thread.text = (thread.text + ' ' + m.text).trim().slice(-400);
     spokeTo(b, m.text, s);
@@ -1916,6 +1918,10 @@ const AIDirector = (() => {
     if (speaking && speaking.id === id) {
       const end = Date.now();
       for (let i = lines.length - 1; i >= 0 && lines[i].t >= speaking.since - 50; i--) if (lines[i].who === id) lines[i].until = end;
+    }
+    // the people who heard it will answer it: their transcription is told what it was
+    if (speaking && speaking.id === id && !speaking.chat && speaking.audioAt !== null && speaking.heardBy && speaking.line && AI.context) {
+      AI.context(speaking.heardBy, speaking.line.text);
     }
     const st = state.get(id);
     if (st) { st.last = Date.now(); st.said++; }

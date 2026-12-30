@@ -90,6 +90,42 @@ function world(opts = {}) {
   return W;
 }
 
+section('ai — what an AI said helps make out the answer');
+
+test('a spoken line goes to the transcription of the people who heard it, once it has been said', () => {
+  const W = world({ random: [0.99] });
+  const told = [];
+  W.ctx.AI.context = (to, text) => told.push({ to: [...to], text });
+  W.say('p1', 'Morag, where were you last night?');
+  W.step(2.5);
+  W.emit('text', { id: 'm', text: 'In the kitchen.' });
+  W.emit('speaking', { id: 'm' });
+  W.emit('text', { id: 'm', text: 'Where were you?' });
+  eq(told.length, 0, 'not while it is still talking');
+  W.speaking.delete('m');
+  W.emit('done', { id: 'm' });
+  eq(told, [{ to: ['p1', 'p2'], text: 'In the kitchen. Where were you?' }], 'whole, once, to the people and not the AIs');
+});
+
+test('a line only one person was near enough to hear goes to that person alone', () => {
+  const W = world({ phase: 'tasks', random: [0.99] });
+  const told = [];
+  W.ctx.AI.context = (to, text) => told.push([...to]);
+  const N = W.ctx.CastleNet;
+  N.publish('p1', 0, 10, 0);
+  N.publish('m', 1, 10, 0);
+  for (const id of ['p2', 'i', 'f', 's']) N.publish(id, 0, -22, 0);
+  W.step(6);
+  W.say('p1', 'Morag, where were you last night?');
+  W.step(4);
+  eq(W.asked.at(-1).id, 'm');
+  W.emit('text', { id: 'm', text: 'Keep this to yourself.' });
+  W.emit('speaking', { id: 'm' });
+  W.speaking.delete('m');
+  W.emit('done', { id: 'm' });
+  eq(told, [['p1']]);
+});
+
 section('ai — answering the room');
 
 test('bots stay silent throughout the hill and the first castle introduction', () => {
