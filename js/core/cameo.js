@@ -12,7 +12,7 @@
 ------------------------------------------------------------------ */
 const Cameo = (() => {
 
-  const W = 156, H = 192;          // twice the size it is on the page
+  const W = 152, H = 152;          // twice the size it is on the page: a round frame
   const TOP = 6;
   // what is on her face after each tap
   const FACE = ['calm', 'smug', 'peeved', 'cross', 'livid', 'livid', 'furious'];
@@ -64,7 +64,7 @@ const Cameo = (() => {
     const { fig, camera } = s;
     Figure.setMood(fig, delight > 0 ? 'happy' : FACE[Math.min(TOP, level)]);
     // she leans in at you the crosser she gets, and trembles at the very end
-    const h = 1.56, tall = 0.66 - 0.13 * heat;
+    const h = 1.56, tall = 0.59 - 0.06 * heat;
     const dist = tall / 2 / Math.tan(camera.fov * Math.PI / 360);
     camera.position.set(0.3 * (1 - heat * 0.7), h + 0.07 - 0.05 * heat, dist);
     camera.lookAt(0, h - 0.012, 0);

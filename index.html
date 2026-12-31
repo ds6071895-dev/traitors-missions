@@ -184,11 +184,11 @@
         <!-- your host: the figure herself is drawn over this one (cameo.js) -->
         <div class="lr-cameo" id="lobby-cameo" aria-hidden="true">
           <span class="lc-says" id="lobby-cameo-says"></span>
-          <svg viewBox="0 0 60 74">
-            <ellipse cx="30" cy="37" rx="28" ry="35" fill="#2a1a12" stroke="#d9ae5c" stroke-width="3.4"/>
-            <ellipse cx="30" cy="37" rx="24" ry="31" fill="#47222b"/>
-            <clipPath id="lc-oval"><ellipse cx="30" cy="37" rx="24" ry="31"/></clipPath>
-            <g clip-path="url(#lc-oval)">
+          <svg viewBox="0 0 60 60">
+            <circle cx="30" cy="30" r="28" fill="#2a1a12" stroke="#d9ae5c" stroke-width="3"/>
+            <circle cx="30" cy="30" r="25" fill="#47222b"/>
+            <clipPath id="lc-round"><circle cx="30" cy="30" r="25"/></clipPath>
+            <g clip-path="url(#lc-round)"><g transform="translate(0 -5)">
               <path d="M8 74c1-15 10-19 22-19s21 4 22 19z" fill="#14161d"/><path d="M25 55l5 8 5-8z" fill="#8d1230"/>
               <path d="M15 47c-3-24 3-33 15-33s18 9 15 33c-4 2-8 1-9-2H24c-1 3-5 4-9 2z" fill="#241a16"/>
               <path d="M20 32c0 13 4 20 10 20s10-7 10-20z" fill="#e9c3a4"/><path d="M18 34c1-9 5-12 12-12s11 3 12 12c-8-2-16-2-24 0z" fill="#241a16"/>
@@ -196,7 +196,7 @@
               <g class="lc-brows" stroke="#241a16" stroke-width="1.5" stroke-linecap="round"><path class="l" d="M23 35.2h4.6"/><path class="r" d="M32.4 35.2H37"/></g>
               <path class="lc-mouth" d="M27 46.4h6" stroke="#8d1230" stroke-width="1.8" stroke-linecap="round" fill="none"/>
               <path class="lc-grin" d="M25.4 45c2.6 4.4 6.6 4.4 9.2 0z" fill="#8d1230"/>
-            </g>
+            </g></g>
           </svg>
         </div>
       </div>
