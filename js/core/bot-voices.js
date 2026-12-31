@@ -24,10 +24,10 @@ const BotVoices = (() => {
   const STORE = 'traitors.bots.assemblyai';
   const PARAM = 'assemblyai';
   const KEEP = 60;                 // lines kept, so one heard twice is paid for once
-  // the same voices the room server uses (server/speech.js)
+  // the same voices the room server uses (server/speech.js), less the one Mr Pibble has (pibble.js)
   const CLAUDIA = 'aai-charlotte';
   const F = ['aai-selena', 'aai-darla', 'aai-kendra', 'aai-nancy', 'aai-lawanda'];
-  const M = ['aai-montgomery', 'aai-wallace', 'aai-arno', 'aai-ernest', 'aai-peter', 'aai-irwin', 'aai-hoyt',
+  const M = ['aai-montgomery', 'aai-wallace', 'aai-arno', 'aai-ernest', 'aai-peter', 'aai-irwin',
              'aai-brayden', 'aai-arvid', 'aai-gregorio'];
   const WOMEN = new Set(['Morag', 'Isla', 'Catriona', 'Elspeth', 'Mhairi', 'Senga']);
   const MEN = new Set(['Struan', 'Fergus', 'Hamish', 'Rab', 'Douglas', 'Ainsley']);
@@ -71,7 +71,7 @@ const BotVoices = (() => {
     });
   }
   function stop() { hush(); key = ''; told = null; cast.clear(); lines.clear(); }
-  const voiceOf = (speaker) => cast.get(speaker) || CLAUDIA;
+  const voiceOf = (speaker) => cast.get(speaker) || (speaker === Pibble.NAME ? Pibble.ASSEMBLY : CLAUDIA);
 
   function refuse(why) {
     refused = why;
@@ -90,6 +90,7 @@ const BotVoices = (() => {
     lines.set(id, line);
     while (lines.size > KEEP) lines.delete(lines.keys().next().value);
     const wake = () => { if (line.wake) line.wake(); };
+    const nose = voice === Pibble.ASSEMBLY ? Pibble.warble(RATE) : null;
     (async () => {
       const res = await fetch(URL_SPEECH, {
         method: 'POST', referrerPolicy: 'no-referrer', credentials: 'omit',
@@ -112,7 +113,7 @@ const BotVoices = (() => {
         if (!b.length) continue;
         const view = new DataView(b.buffer, b.byteOffset, b.length), out = new Float32Array(b.length / 2);
         for (let i = 0; i < out.length; i++) out[i] = view.getInt16(i * 2, true) / 32768;
-        line.pcm.push(out);
+        line.pcm.push(nose ? nose(out) : out);
         wake();
       }
       if (!line.pcm.length) throw new Error('AssemblyAI sent no sound');
@@ -178,7 +179,7 @@ const BotVoices = (() => {
     });
   }
 
-  function prefetch(text) { if (key && !refused && awake()) read(text, CLAUDIA); }
+  function prefetch(text, speaker) { if (key && !refused && awake()) read(text, voiceOf(speaker)); }
   function hush() { if (playing) playing.stop(); }
 
   return { keyFrom, start, stop, say, prefetch, hush, voiceOf, CLAUDIA, F, M,

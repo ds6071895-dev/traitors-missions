@@ -409,7 +409,7 @@ smoke test after deployment.
 ?bots=all&traitor=none      nobody is
 ?bots=finale&target=you     and they all name you
 ?bots=all&claudia=1         the thing the lobby does not mention (js/scenes/claudia-gag.js)
-?bots=all#assemblyai=KEY    Claudia and the bots in AssemblyAI voices, on your own key
+?bots=all#assemblyai=KEY    Claudia, the bots and the butler in AssemblyAI voices, on your own key
 ```
 
 The key is best after the `#`, which browsers never send to a server. It is taken out of the

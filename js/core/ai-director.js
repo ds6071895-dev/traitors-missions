@@ -3942,6 +3942,12 @@ const AIDirector = (() => {
     if (text) note(AI.CLAUDIA, 'Claudia', text, 'room');
   }
 
+  /* The butler's lines are heard out loud too: written down, so a
+     microphone that picks him up is not taken for its owner talking. */
+  function pibbleLine(text) {
+    if (active && Session.isHost && text) note(AI.CLAUDIA, 'Mr Pibble the butler', text, 'room');
+  }
+
   /* The moderator's judge, when Claudia is a live voice. The rules still
      find the candidate moment — everybody has spoken, the room has gone
      quiet — and then she is asked whether this is it. If she does not
@@ -4103,7 +4109,7 @@ const AIDirector = (() => {
   }
 
   return {
-    start, stop, pauseBots, botTalking, talksToGone, turnGap, startEncounter, convoWith, claudiaLine, claudiaJudge, discussionStarted, discussionEnded, mentions,
+    start, stop, pauseBots, botTalking, talksToGone, turnGap, startEncounter, convoWith, claudiaLine, pibbleLine, claudiaJudge, discussionStarted, discussionEnded, mentions,
     distrusts, moved, threats, hearNames,
     // the Traitors' standing order, for the castle bots' choice of victim
     order: (id) => (active ? (id ? targetFor(id) : liveOrder()) : null),

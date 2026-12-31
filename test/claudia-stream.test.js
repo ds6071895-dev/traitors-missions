@@ -31,7 +31,7 @@ const fake = http.createServer((req, res) => {
   req.on('data', d => { body += d; });
   req.on('end', () => {
     const text = JSON.parse(body).text;
-    speaks.push({ text, at: Date.now() });
+    speaks.push({ text, at: Date.now(), model: new URL(req.url, 'http://x').searchParams.get('model') });
     const words = text.split(' ').length;
     const pcm = Buffer.alloc(words * 960, 7);
     res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
@@ -123,6 +123,18 @@ const fake = http.createServer((req, res) => {
       ok(Date.now() - t0 < 60, 'and it started at once: ' + (Date.now() - t0) + 'ms');
       eq(B.claudia('f').filter(x => x.op === 'done').length, 0, 'prefetch itself never plays or replies');
       await until(() => B.claudia('f').some(x => x.op === 'done'));
+    });
+
+    await atest('the butler is read in his own voice, faster, and never mixed up with hers', async () => {
+      const text = Array.from({ length: 40 }, (_, i) => 'um' + i).join(' '), before = speaks.length, f0 = B.lineFrames().length;
+      for (const m of [A, B]) m.send({ type: 'claudia', op: 'say', text, line: 'pib', as: 'pibble' });
+      await until(() => [A, B].every(m => m.claudia('pib').some(x => x.op === 'done')));
+      eq(speaks.slice(before).map(x => x.model), ['aura-2-draco-en'], 'read once for everybody');
+      const n = B.lineFrames().length - f0;
+      ok(n > 24 && n < 34, 'forty frames of actor, ' + n + ' of butler');
+      B.send({ type: 'claudia', op: 'say', text, line: 'her' });
+      await until(() => B.claudia('her').some(x => x.op === 'done'));
+      eq(speaks[speaks.length - 1].model, 'aura-2-pandora-en');
     });
 
     await atest('one clock keeps a second of speech to a second, through a stalled event loop', async () => {

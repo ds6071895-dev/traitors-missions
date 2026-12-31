@@ -75,6 +75,15 @@ const Voice = (() => {
     return voices.slice().sort((a, b) => score(b) - score(a))[0] || null;
   }
 
+  /* The butler's, when the browser has to do him: a man's voice if there
+     is one, British first, so that sending it up to the ceiling is funny. */
+  function butler() {
+    const men = voices.filter(v => MALE.test(v.name || '') && !/female/i.test(v.name || '') && score(v) > -500);
+    return men.sort((a, b) => score(b) - score(a))[0] || best();
+  }
+  // whether a line said now would be heard at all, by any voice
+  const audible = () => !muted && (canRemote() || !!(supported && best()));
+
   function list() {
     refresh();
     return voices.slice()
@@ -227,24 +236,24 @@ const Voice = (() => {
     else if (remotePlaying && typeof Party !== 'undefined' && Party.claudia) Party.claudia({ op: 'hush' });
     remotePlaying = false;
   }
-  function askRemote(text, start, speaker) {
+  function askRemote(text, start, speaker, as) {
     const line = 'l' + (++remoteLine);
     remotePlaying = true;
     if (reader) return reader.say(text, speaker, start).then((r) => { if (line === 'l' + remoteLine) remotePlaying = false; return r; });
     return new Promise((resolve) => {
       remoteWaits.set(line, { start, end: (r) => { if (line === 'l' + remoteLine) remotePlaying = false; resolve(r); } });
-      Party.claudia({ op: 'say', text, line });
+      Party.claudia({ op: 'say', text, line, as });
     });
   }
 
   /* A line she is about to say, read ahead by the server so it is ready
      the moment it is asked for. Nothing is played. */
-  function prefetch(text) {
+  function prefetch(text, as) {
     const body = String(text || '').trim();
     if (!body || muted) return;
-    if (reading()) { reader.prefetch(body); return; }
+    if (reading()) { reader.prefetch(body, as === 'pibble' ? Pibble.NAME : undefined); return; }
     if (!remote || !canRemote()) return;
-    Party.claudia({ op: 'prefetch', text: body });
+    Party.claudia({ op: 'prefetch', text: body, as });
   }
 
   /* Claudia does not talk over an AI that is mid-sentence: she waits
@@ -305,7 +314,9 @@ const Voice = (() => {
          still will not come it is held as subtitles for its reading time.
          A robot voice halfway through a night of real voices is worse than a
          line read in silence. */
-      if ((claudia && remote || reading()) && !opts.silent && !muted) {
+      // the butler is read by whoever reads Claudia, and is never lost for a voice of some kind
+      const pibble = opts.as === 'pibble';
+      if (((claudia || pibble) && remote || reading()) && !opts.silent && !muted) {
         if (typeof Music !== 'undefined' && Music.duckAll) Music.duckAll(0.45, 0.6);
         let clock = false, heard = false, begun = false;
         const speaker = opts.speaker === undefined ? 'Claudia' : opts.speaker;
@@ -331,12 +342,12 @@ const Voice = (() => {
             else { begin(false); heard = true; if (clock) done(); }
             return;
           }
-          askRemote(body, () => begin(true), speaker).then((r) => {
+          askRemote(body, () => begin(true), speaker, opts.as).then((r) => {
             if (t !== token || !live) return;
             if (r.ok) { begin(); heard = true; lastSpoke.at = Date.now(); if (clock) done(); return; }
             if (r.hushed) return;
             // a rehearsal falls back on the browser's own voice, as one without a key has all along
-            if (reader && (r.final || n >= 1)) {
+            if ((reader || pibble) && (r.final || n >= 1)) {
               clearTimeout(live.timer);
               begun = true;
               show(speaker, body);
@@ -360,7 +371,7 @@ const Voice = (() => {
          table is read, not performed, because hearing yourself dubbed by
          the host's voice is worse than reading it. */
       const voice = supported && !opts.silent
-        ? (opts.voiceURI ? (voices.find(v => v.voiceURI === opts.voiceURI) || best()) : best())
+        ? (opts.as === 'pibble' ? butler() : opts.voiceURI ? (voices.find(v => v.voiceURI === opts.voiceURI) || best()) : best())
         : null;
       if (!supported || muted || opts.silent || !voice) {
         live.timer = setTimeout(done, duration);
@@ -369,7 +380,7 @@ const Voice = (() => {
 
       if (typeof Music !== 'undefined' && Music.duckAll) Music.duckAll(0.45, 0.6);
 
-      const parts = sentences(body);
+      const parts = opts.as === 'pibble' ? Pibble.phrases(body) : sentences(body).map(s => ({ text: s }));
       let i = 0, finished = false;
       held = [];
 
@@ -382,11 +393,12 @@ const Voice = (() => {
       const next = () => {
         if (t !== token || !live || finished) return;
         if (i >= parts.length) { finished = true; if (clock) done(); return; }
-        const u = new SpeechSynthesisUtterance(parts[i++]);
+        const part = parts[i++];
+        const u = new SpeechSynthesisUtterance(part.text);
         u.voice = voice;
         u.lang = voice.lang || 'en-GB';
-        u.rate = opts.rate === undefined ? 0.94 : opts.rate;
-        u.pitch = opts.pitch === undefined ? 1.0 : opts.pitch;
+        u.rate = part.rate || (opts.rate === undefined ? 0.94 : opts.rate);
+        u.pitch = part.pitch || (opts.pitch === undefined ? 1.0 : opts.pitch);
         u.volume = opts.volume === undefined ? 1 : opts.volume;
         /* One hand-off per utterance, whichever event arrives. Engines
            differ on whether a cancelled or failed sentence gets `onend`
@@ -398,7 +410,7 @@ const Voice = (() => {
           u._handed = true;
           if (t === token) setTimeout(next, ms);
         };
-        u.onend = () => advance(GAP);
+        u.onend = () => advance(part.gap === undefined ? GAP : part.gap);
         u.onerror = () => advance(60);
         // Chrome garbage-collects an utterance nothing holds, and its
         // `onend` never fires — which silently drops every later
@@ -489,7 +501,7 @@ const Voice = (() => {
     wake();
   }
 
-  return { init, unlock, say, prefetch, stop, clear, show, list, setVoice, setMuted, refresh, setRemote, setReader, setHostSpeaking,
+  return { init, unlock, say, prefetch, stop, clear, show, list, setVoice, setMuted, refresh, setRemote, setReader, setHostSpeaking, audible,
            get remote() { return remote; },
            /* Whether a line is still running its clock. Not "is the
               synthesiser making a noise" — a muted player and a machine

@@ -7,7 +7,7 @@ const { URLSearchParams } = require('url');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function world(o = {}) {
-  const calls = [], spoken = [], shown = [];
+  const calls = [], spoken = [], said = [], shown = [];
   let url = 'http://x/' + (o.link || '');
   const store = o.store || new Map();
   const at = () => new URL(url);
@@ -17,13 +17,13 @@ function world(o = {}) {
     createBuffer: (c, n, r) => ({ duration: n / r, getChannelData: () => new Float32Array(n) }),
     createBufferSource: () => ({ connect() {}, start(w) { this.at = w; audio.played.push(this); }, stop() { this.stopped = true; } }), played: [] };
   const elements = new Map();
-  const ctx = H.load(['js/core/voice.js', 'js/core/bot-voices.js'], {
+  const ctx = H.load(['js/core/pibble.js', 'js/core/voice.js', 'js/core/bot-voices.js'], {
     location, history: { state: null, replaceState(s, t, to) { url = new URL(to, url).href; } },
     sessionStorage: { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
     document: { getElementById(id) { if (!elements.has(id)) elements.set(id, { set textContent(v) { if (id === 'cine-sub' && v) shown.push(v); }, classList: { toggle() {} } }); return elements.get(id); }, addEventListener() {} },
     addEventListener() {}, console: Object.assign({}, console, { warn() {} }), URLSearchParams, Uint8Array, Float32Array, DataView,
     GameState: { settings: {}, save() {} }, AudioBus: { ctx: audio, bus: () => ({}) },
-    speechSynthesis: { getVoices: () => [{ name: 'Sonia', lang: 'en-GB' }], cancel() {}, addEventListener() {}, speak(u) { spoken.push(u.text); setTimeout(() => u.onend(), 5); } },
+    speechSynthesis: { getVoices: () => [{ name: 'Sonia', lang: 'en-GB' }, { name: 'Google UK English Female', lang: 'en-GB' }, { name: 'Daniel', lang: 'en-GB' }], cancel() {}, addEventListener() {}, speak(u) { spoken.push(u.text); said.push(u); setTimeout(() => u.onend(), 5); } },
     SpeechSynthesisUtterance: function (t) { this.text = t; },
     fetch: async (to, init) => {
       calls.push({ to, init, body: JSON.parse(init.body) });
@@ -36,7 +36,7 @@ function world(o = {}) {
   ctx.Voice.init();
   const q = () => { const m = new Map(); for (const raw of [location.search, location.hash]) new URLSearchParams(raw.replace(/^[?#]/, '')).forEach((v, k) => m.set(k, v)); return m; };
   const begin = (key = 'k') => { ctx.BotVoices.start(key, [{ name: 'Me', local: true }, { name: 'Morag' }, { name: 'Fergus' }, { name: 'Isla' }]); ctx.Voice.setReader(ctx.BotVoices); };
-  return { ctx, calls, spoken, shown, store, q, begin, audio, V: ctx.BotVoices, url: () => url };
+  return { ctx, calls, said, spoken, shown, store, q, begin, audio, V: ctx.BotVoices, url: () => url };
 }
 
 (async () => {
@@ -59,6 +59,17 @@ function world(o = {}) {
     ok(w.V.F.includes(v[0]) && w.V.M.includes(v[1]) && w.V.F.includes(v[2]));
     const S = require('../server/speech.js');
     ok([...w.V.F, ...w.V.M, w.V.CLAUDIA].every(x => S.ASSEMBLY_VOICES.has(x)), 'the ones the server uses');
+  });
+
+  test('the wobble is the same however the sound arrives, and nothing is lost', () => {
+    const P = require('../js/core/pibble.js'), x = Float32Array.from({ length: 48000 }, (_, i) => Math.sin(i / 20));
+    const whole = P.warble()(x), f = P.warble(), bits = [];
+    for (let i = 0, n = 1; i < x.length; i += n, n = (n * 7) % 997 + 1) bits.push(...f(x.subarray(i, i + n)));
+    ok(Math.abs(whole.length - bits.length) < 2 && whole.every((v, i) => i >= bits.length || Math.abs(v - bits[i]) < 1e-3));
+    ok(whole.length > 30000 && whole.length < 40000, 'two seconds become ' + whole.length / 24000);
+    const speeds = Array.from({ length: 400 }, (_, i) => P.speed(i / 100));
+    ok(Math.min(...speeds) > 1.1 && Math.max(...speeds) > 1.8, 'never slower than life, and it cracks');
+    for (const g of ['Um. Hello. I am Pibble.', 'Effect.', 'It says here: pause for effect.']) eq(P.phrases(g).map(p => p.text).join(' '), g);
   });
 
   await Promise.all([
@@ -86,10 +97,27 @@ function world(o = {}) {
       await w.ctx.Voice.say('Now.');
       eq(w.calls.length, 0);
     }),
-    atest('the butler is still only a mumble, and a line cut off stops at once', async () => {
+    atest('the butler has a voice of his own, sped up and wobbling', async () => {
       const w = world(); w.begin();
-      await w.ctx.Voice.say('Um.', { speaker: 'Mr Pibble', silent: true });
-      eq(w.calls.length, 0);
+      ok(![...w.V.F, ...w.V.M, w.V.CLAUDIA].includes(w.V.voiceOf('Mr Pibble')), 'and no bot has it');
+      w.ctx.Voice.prefetch('Um.', 'pibble');
+      await w.ctx.Voice.say('Um.', { speaker: 'Mr Pibble', as: 'pibble' });
+      eq(w.calls.map(c => c.body.voice_id), ['aai-hoyt'], 'read ahead, and only once');
+      const secs = w.audio.played.reduce((a, s) => a + s.buffer.duration, 0);
+      ok(secs > 0.18 && secs < 0.25, '0.3 s of actor is ' + secs.toFixed(2) + ' s of butler');
+    }),
+    atest('without a key the browser does him: a man, squeaking on the last word', async () => {
+      const w = world();
+      ok(w.ctx.Voice.audible());
+      await w.ctx.Voice.say('I do the towels.', { speaker: 'Mr Pibble', as: 'pibble', rate: 1.12 });
+      eq(w.said.map(u => [u.text, u.pitch, u.voice.name]), [['I do the', 1.5, 'Daniel'], ['towels.', 2, 'Daniel']]);
+      eq(w.shown[w.shown.length - 1], 'I do the towels.', 'captioned as one line');
+      const c = world();
+      await c.ctx.Voice.say('Good evening.');
+      eq([c.said[0].pitch, c.said[0].rate], [1, 0.94], 'and Claudia is not touched');
+    }),
+    atest('a line cut off stops at once', async () => {
+      const w = world(); w.begin();
       const p = w.ctx.Voice.say('A long one.');
       await sleep(30);
       w.ctx.Voice.skip ? w.ctx.Voice.skip() : w.ctx.Voice.stop();

@@ -39,6 +39,7 @@
 const { WebSocket } = require('ws');
 const LLM = require('./llm');
 const Speech = require('./speech');
+const Pibble = require('../js/core/pibble');
 
 const ASSEMBLY_STT_URL = process.env.ASSEMBLYAI_STT_URL || 'wss://streaming.assemblyai.com/v3/ws';
 const ASSEMBLY_STT_MODEL = process.env.ASSEMBLYAI_STT_MODEL || 'assemblyai-stt-3-7-realtime-agent';
@@ -1046,9 +1047,12 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
 
   const claudiaVoice = (s) => (s.speech === 'assemblyai' ? Speech.ASSEMBLY_CLAUDIA : Speech.DEEPGRAM_CLAUDIA);
 
-  function lineEntry(s, text, r) {
+  // the butler, for the minute she is not there to read (js/core/pibble.js)
+  const pibbleVoice = (s) => (s.speech === 'assemblyai' ? Pibble.ASSEMBLY : Pibble.DEEPGRAM);
+
+  function lineEntry(s, text, r, pibble) {
     const lines = s.lines || (s.lines = new Map());
-    const key = claudiaVoice(s) + '|' + text;
+    const key = (pibble ? 'pibble' : claudiaVoice(s)) + '|' + text;
     let e = lines.get(key);
     if (e && !e.error) {
       lines.delete(key); lines.set(key, e);          // most recently used last
@@ -1058,7 +1062,7 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     if (r && overBudget(r, text.length)) return null;
     e = { frames: [], done: false, error: null, waiters: new Set(), at: Date.now(), bytes: 0 };
     lines.set(key, e);
-    fetchLine(s, text, e).catch(() => {});
+    fetchLine(s, text, e, pibble).catch(() => {});
     trimLines(s);
     return e;
   }
@@ -1077,13 +1081,27 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
 
   const wake = (e) => { for (const fn of [...e.waiters]) fn(); };
 
-  async function fetchLine(s, text, e) {
+  // PCM16 in, PCM16 out, through his nose
+  function squeaky() {
+    const warble = Pibble.warble(24000);
+    return (chunk) => {
+      const x = new Float32Array(chunk.length >> 1);
+      for (let i = 0; i < x.length; i++) x[i] = chunk.readInt16LE(i * 2);
+      const y = warble(x), out = Buffer.alloc(y.length * 2);
+      for (let i = 0; i < y.length; i++) out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(y[i]))), i * 2);
+      return out;
+    };
+  }
+
+  async function fetchLine(s, text, e, pibble) {
+    const nose = pibble ? squeaky() : null;
     let pending = Buffer.alloc(0);
     const push = (buf) => { e.frames.push(buf); e.bytes += buf.length; };
     try {
       await Speech.speakLine({ provider: s.speech || 'deepgram', key: s.speechKey || env.DEEPGRAM_API_KEY, text,
-        voice: claudiaVoice(s), fetchImpl, urls: speechUrls,
+        voice: pibble ? pibbleVoice(s) : claudiaVoice(s), fetchImpl, urls: speechUrls,
         onChunk: (chunk) => {
+          if (nose) chunk = nose(chunk);
           pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
           let any = false;
           while (pending.length >= FRAME) { push(pending.subarray(0, FRAME)); pending = pending.subarray(FRAME); any = true; }
@@ -1106,7 +1124,9 @@ function createAIBridge({ relayAudio, toHost, toMember = () => {}, audioTo = () 
     if (!text) return reply({ op: 'done' });
     if (!s || !s.speechKey || !fetchImpl) return reply({ op: 'error', message: 'No voice key.' });
     const r = readerOf(s, memberId);
-    const entries = parts(text).map(t => lineEntry(s, t, r));
+    // he is read whole: his voice cracks where it cracks
+    const pibble = msg.as === 'pibble';
+    const entries = (pibble ? [text] : parts(text)).map(t => lineEntry(s, t, r, pibble));
     if (entries.some(e => !e)) return reply({ op: 'error', message: 'Too much speech this minute.' });
     if (prefetch) return;
     const serial = r.serial;

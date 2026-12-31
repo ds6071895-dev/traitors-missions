@@ -24,6 +24,38 @@ const ClaudiaGag = (() => {
 
   const PIBBLE = 'Mr Pibble';
 
+  // everything he has to say, but for her card
+  const SAYS = {
+    fire: {
+      hello: 'Um. Hello. I am Pibble. I do the towels.',
+      card: 'There is a card. It says\u2026 Claudia was.',
+      host: 'She was a good host. She was so rude to me.',
+      without: 'Without her, the game cannot continue.',
+      pause: 'Nobody else knows how to pause before a name.',
+      alight: 'Madam. You are still slightly on fire.',
+    },
+    table: {
+      evening: 'Good evening. I am, um. Claudia.',
+      here: 'It says here: pause for effect.',
+      effect: 'Effect.',
+      look: 'It says: look at them as if you know something.',
+      not: 'I do not.',
+      towel: 'Would anybody like a towel?',
+    },
+    down: {
+      morning: 'Good morning. I am Pibble. I do the towels.',
+      late: 'Claudia is, um. Late. She is never late.',
+    },
+    breakfast: {
+      all: 'Everybody is here! Then nobody is\u2026',
+      where: 'Oh no. Where is Claudia?',
+      glare: 'She has been poisoned. I shall have to learn to glare.',
+      roll: 'Um. The game cannot continue. Take a roll.',
+    },
+  };
+  // read ahead, so that he is ready to be nervous the moment he is looked at
+  const rehearse = (lines) => { if (Voice.prefetch) lines.forEach(t => Voice.prefetch(t, 'pibble')); };
+
   // what she turned out to have been: [on the card, under it, how the butler reads it]
   const WAS = [
     ['THREE BADGERS IN A COAT', 'They had worked very hard.', 'Three badgers. In a coat.'],
@@ -208,8 +240,8 @@ const ClaudiaGag = (() => {
   }
 
   /* ---------------- the butler ----------------
-     Nobody has ever asked him to speak before. He is read, not voiced:
-     a caption and a mumble, because one Claudia is enough. */
+     Nobody has ever asked him to speak before, and he sounds like it
+     (pibble.js). Where nothing can be heard at all he is a mumble. */
   function hire(g, at) {
     if (g.butler) return g.butler;
     const L = Look.LISTS;
@@ -229,8 +261,10 @@ const ClaudiaGag = (() => {
     return Scenes.run([{ then: () => {
       const g = scene._gag;
       if (g && g.butler) { Figure.setSpeaking(g.butler, true); Figure.act(g.butler, ['neckRub', 'open', 'shrug', 'self'][text.length % 4]); }
-      sound('gag-mumble', { n: Math.min(16, Math.max(3, Math.round(text.length / 5))) });
-      return Voice.say(text, { speaker: PIBBLE, silent: true, rate: 1.12 }).then(() => {
+      const heard = !Voice.audible || Voice.audible();
+      if (!heard) sound('gag-mumble', { n: Math.min(16, Math.max(3, Math.round(text.length / 5))) });
+      if (typeof AIDirector !== 'undefined' && AIDirector.pibbleLine) AIDirector.pibbleLine(text);
+      return Voice.say(text, { speaker: PIBBLE, as: 'pibble', silent: !heard, rate: 1.12 }).then(() => {
         if (g && g.butler) Figure.setSpeaking(g.butler, false);
         Voice.clear();
       });
@@ -346,6 +380,7 @@ const ClaudiaGag = (() => {
     const nap = (s) => Scenes.wait(s);
     const by = Session.playerById(info.by);
     const y0 = st.land.heightAt(0, 0);
+    rehearse([...Object.values(SAYS.fire), wasFor(info.seed)[2]]);
     if (RoomUI.hideBoard) RoomUI.hideBoard();
     try {
       // a pouch like any other
@@ -423,9 +458,9 @@ const ClaudiaGag = (() => {
       sound('gag-steps');
       await walk(g, b, [V(-0.9, 0, -4.2), V(home.x, 0, home.z)], 1.9, V(0, 0, 3));
       if (!ok()) return;
-      await mutter(scene, 'Um. Hello. I am Pibble. I do the towels.');
+      await mutter(scene, SAYS.fire.hello);
       if (!ok()) return;
-      await mutter(scene, 'There is a card. It says\u2026 Claudia was.');
+      await mutter(scene, SAYS.fire.card);
       if (!ok()) return;
       const was = wasFor(info.seed);
       card('Claudia was\u2026', '\u00b7 \u00b7 \u00b7', '', 'slate', 'heat-3');
@@ -450,7 +485,7 @@ const ClaudiaGag = (() => {
       await D.faces(st, others(scene).slice(0, 4), { each: 1.9, push: 0.14, speed: 0.3, acts: ['handsFace', 'headDown', 'shake', 'handsFace'], alive: ok });
       if (!ok()) return;
       D.shot(st, 'claudia', { cut: true });
-      await mutter(scene, 'She was a good host. She was so rude to me.');
+      await mutter(scene, SAYS.fire.host);
       if (!ok()) return;
       card('In loving memory', 'CLAUDIA', 'Host. Icon. Slightly flammable.', 'ceremony', 'ceremony');
       D.shot(st, 'fireTight', { cut: true, push: 0.1, speed: 0.3 });
@@ -458,9 +493,9 @@ const ClaudiaGag = (() => {
       if (!ok()) return;
       Scenes.Cine.card(null);
       D.shot(st, 'claudiaTight', { cut: true });
-      await mutter(scene, 'Without her, the game cannot continue.');
+      await mutter(scene, SAYS.fire.without);
       if (!ok()) return;
-      await mutter(scene, 'Nobody else knows how to pause before a name.');
+      await mutter(scene, SAYS.fire.pause);
       if (!ok()) return;
       card('We regret to announce', 'THE GAME CANNOT CONTINUE', 'Please collect your coats. Mind the ashes.', 'traitor', 'last');
       D.shot(st, 'wide', { cut: true });
@@ -518,7 +553,7 @@ const ClaudiaGag = (() => {
       if (!ok()) return;
       await scene._say('gagFireHell', {}, null);
       if (!ok()) return;
-      await mutter(scene, 'Madam. You are still slightly on fire.');
+      await mutter(scene, SAYS.fire.alight);
       if (!ok()) return;
       await scene._say('gagFireKnow', {}, 'claudiaTight');
       if (!ok()) return;
@@ -577,6 +612,7 @@ const ClaudiaGag = (() => {
     const middle = V(0, 0, 0);
     const names = (info.names || []).map(id => Session.playerById(id)).filter(Boolean);
     const last = names[names.length - 1];
+    rehearse(Object.values(SAYS.table));
     try {
       if (st.claudiaCircle) st.claudiaCircle(false);
       Scenes.Drama.hush(st, null, 'claudia', { hold: 0, silent: false, cut: true });
@@ -654,25 +690,25 @@ const ClaudiaGag = (() => {
       st.setGaze(V(home.x, home.y + 1.5, home.z));
       play(m, 'gagSneak');
       D.shot(st, 'claudia', { cut: true });
-      await mutter(scene, 'Good evening. I am, um. Claudia.');
+      await mutter(scene, SAYS.table.evening);
       if (!ok()) return;
-      await mutter(scene, 'It says here: pause for effect.');
+      await mutter(scene, SAYS.table.here);
       if (!ok()) return;
       sound('gag-crickets');
       await nap(1.9);
       if (!ok()) return;
       D.shot(st, 'claudiaTight', { cut: true });
-      await mutter(scene, 'Effect.');
+      await mutter(scene, SAYS.table.effect);
       if (!ok()) return;
-      await mutter(scene, 'It says: look at them as if you know something.');
+      await mutter(scene, SAYS.table.look);
       if (!ok()) return;
       await D.faces(st, others(scene).slice(0, 2), { each: 1.1, acts: ['shrug', 'glance'], alive: ok });
       if (!ok()) return;
       D.shot(st, 'claudiaTight', { cut: true });
-      await mutter(scene, 'I do not.');
+      await mutter(scene, SAYS.table.not);
       if (!ok()) return;
       everybody(scene, ['laugh', 'smirk', 'laugh']);
-      await mutter(scene, 'Would anybody like a towel?');
+      await mutter(scene, SAYS.table.towel);
       if (!ok()) return;
 
       // that is quite enough of that
@@ -730,9 +766,10 @@ const ClaudiaGag = (() => {
     const g = rig(scene), home = scene.stage.claudiaPos;
     scene.stage.claudia.visible = false;
     hire(g, home).rotation.y = 0;
-    await mutter(scene, 'Good morning. I am Pibble. I do the towels.');
+    rehearse([...Object.values(SAYS.down), ...Object.values(SAYS.breakfast)]);
+    await mutter(scene, SAYS.down.morning);
     if (!scene._alive) return;
-    await mutter(scene, 'Claudia is, um. Late. She is never late.');
+    await mutter(scene, SAYS.down.late);
   }
 
   // her end of the long table, from over the food: between the two rows, so no hat is in the way
@@ -756,11 +793,11 @@ const ClaudiaGag = (() => {
       headOfTable(st, false);
       await nap(0.3);
       if (!ok()) return;
-      await mutter(scene, 'Everybody is here! Then nobody is\u2026');
+      await mutter(scene, SAYS.breakfast.all);
       if (!ok()) return;
       cut(m);
       await nap(0.9);
-      await mutter(scene, 'Oh no. Where is Claudia?');
+      await mutter(scene, SAYS.breakfast.where);
       if (!ok()) return;
       everybody(scene, ['gasp', 'handsFace', 'gasp']);
       if (m && m.strike) m.strike('gag-wah', { breath: 0.4, then: 'gagMourn' });
@@ -774,9 +811,9 @@ const ClaudiaGag = (() => {
       await D.faces(st, others(scene).slice(0, 3), { each: 1.9, push: 0.14, speed: 0.3, acts: ['handsFace', 'headDown', 'shake'], alive: ok });
       if (!ok()) return;
       headOfTable(st, true);
-      await mutter(scene, 'She has been poisoned. I shall have to learn to glare.');
+      await mutter(scene, SAYS.breakfast.glare);
       if (!ok()) return;
-      await mutter(scene, 'Um. The game cannot continue. Take a roll.');
+      await mutter(scene, SAYS.breakfast.roll);
       if (!ok()) return;
       // a silence much longer than anybody is comfortable with
       if (m && m.silence) m.silence(true, 1.2);
@@ -984,5 +1021,5 @@ const ClaudiaGag = (() => {
     });
   }
 
-  return { fire, table, breakfast, breakfastOpen, teaTable, offered, wasFor, rig, hire, room, headsIn, WAS, PIBBLE };
+  return { fire, table, breakfast, breakfastOpen, teaTable, offered, wasFor, rig, hire, room, headsIn, WAS, SAYS, PIBBLE };
 })();
