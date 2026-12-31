@@ -54,6 +54,7 @@ const ClaudiaGag = (() => {
       step(dt) {
         g.t += dt;
         for (const j of [...jobs]) if (j(dt) === false) jobs.delete(j);
+        headroom(g, dt);
         if (g.butler) {
           Figure.update(g.butler, dt, g.t);
           Figure.lookAt(g.butler, g.butlerLook || g.stage.camera.position);
@@ -108,12 +109,81 @@ const ClaudiaGag = (() => {
           else o.traverse((m) => { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); });
         });
         g.props.length = 0;
+        g.shift = 0;
+        if (g.stage.camera.clearViewOffset) g.stage.camera.clearViewOffset();
         g.butler = null; g.ash = null; g.flame = null;
       },
     };
     const ends = new Set();
     scene._gag = g;
     return g;
+  }
+
+  /* ---------------- nobody behind a card ----------------
+     The cards in here hang from the top of the picture, and nobody's face
+     may be under one. Whoever is in the shot, wherever they have walked
+     to and whatever the shape of the screen, the picture is slid down
+     (the lens is shifted, not turned, so the framing is the same one)
+     until the highest head under the card is clear of it. */
+  const MARGIN = 0.02, MOST = 0.3;                 // shares of the height of the picture
+  let fresh = false;                               // a card has just gone up
+
+  /* How far down the picture has to go, as a share of its height. `card`
+     is { bottom, half }: its lower edge, and half its width as a share of
+     the picture's. `heads` are { top, chin }, in the world. */
+  function room(camera, heads, card) {
+    let need = 0;
+    const _p = new THREE.Vector3(), _q = new THREE.Vector3();
+    for (const h of heads) {
+      _p.copy(h.top).applyMatrix4(camera.matrixWorldInverse);
+      if (_p.z > -1.1) continue;                    // behind the lens, or brushing past it
+      const tan = Math.tan(camera.fov * Math.PI / 360);
+      const x = _p.x / (-_p.z * tan * camera.aspect) / 2, top = 0.5 - _p.y / (-_p.z * tan) / 2;
+      _q.copy(h.chin).applyMatrix4(camera.matrixWorldInverse);
+      const chin = 0.5 - _q.y / (-_q.z * tan) / 2, wide = (chin - top) * 0.5 / camera.aspect;
+      if (Math.abs(x) - wide > card.half || chin < -0.05 || top > 1) continue;
+      need = Math.max(need, card.bottom + MARGIN - top);
+    }
+    return Math.min(MOST, need);
+  }
+
+  // everybody who has a face and is facing us
+  function headsIn(g) {
+    const st = g.stage, eye = st.camera.position, out = [];
+    const add = (fig) => {
+      if (!fig || !fig.visible || (fig.userData && fig.userData.hidden) || !fig.userData.rig) return;
+      const at = Figure.headAt(fig), k = (fig.userData.h || 1.72) / 1.72;
+      const y = fig.rotation.y + U.clamp(fig.userData.yawWant || 0, -1.2, 1.2);
+      if (Math.sin(y) * (eye.x - at.x) + Math.cos(y) * (eye.z - at.z) < 0) return;     // the back of a head
+      const crown = g.flame && fig === st.claudia ? 0.44 : 0.27;       // a hat, or a small fire
+      out.push({ top: V(at.x, at.y + crown * k, at.z), chin: V(at.x, at.y - 0.08 * k, at.z) });
+    };
+    st.figures.forEach(add); add(st.claudia); add(g.butler);
+    if (g.ash && g.ash.visible) out.push({ top: V(0, g.ash.position.y + 0.87, g.ash.position.z), chin: V(0, g.ash.position.y + 0.28, g.ash.position.z) });
+    return out;
+  }
+
+  function cardNow(g) {
+    const c = document.getElementById('cine-card');
+    if (!c || !c.classList || !c.classList.contains('on') || !c.classList.contains('gag')) return null;
+    const box = c.offsetParent || document.documentElement;
+    if (!c.offsetHeight || !box.clientHeight) return null;
+    return { bottom: (c.offsetTop + c.offsetHeight) / box.clientHeight, half: c.offsetWidth / box.clientWidth / 2 };
+  }
+
+  function headroom(g, dt) {
+    const cam = g.stage.camera, on = g.stage.cinematic !== false;
+    if ((g.look = (g.look || 0) - dt) <= 0 || fresh) { fresh = false; g.look = 0.2; g.card = on ? cardNow(g) : null; }
+    let want = 0;
+    if (g.card) { cam.updateMatrixWorld(true); want = room(cam, headsIn(g), g.card); }
+    if (!g.eye) g.eye = cam.position.clone();
+    const cut = cam.position.distanceTo(g.eye) > 0.8;    // a new shot starts where it means to stay
+    g.eye.copy(cam.position);
+    const at = g.shift || 0;
+    g.shift = cut ? want : at + (want - at) * (1 - Math.exp(-5 * dt));
+    if (g.shift < 0.0005 && !want) g.shift = 0;
+    if (g.shift) cam.setViewOffset(cam.aspect, 1, 0, -g.shift, cam.aspect, 1);
+    else if (at) cam.clearViewOffset();
   }
 
   // a figure along a line of points, on the ground, at a walk (or a scuttle)
@@ -167,8 +237,10 @@ const ClaudiaGag = (() => {
     }, hold: 0.15 }], scene);
   }
 
-  const card = (kicker, title, sub, tone, cls) =>
+  const card = (kicker, title, sub, tone, cls) => {
+    fresh = true;
     Scenes.Cine.card({ kicker, title, sub: sub || '', tone: tone || 'slate', cls: 'gag ' + (cls || '') });
+  };
 
   // the band, from wherever it was: cut dead, then the next silly thing
   const cut = (m) => { sound('gag-scratch'); if (m && m.silence) m.silence(true, 0.05); };
@@ -912,5 +984,5 @@ const ClaudiaGag = (() => {
     });
   }
 
-  return { fire, table, breakfast, breakfastOpen, teaTable, offered, wasFor, rig, WAS, PIBBLE };
+  return { fire, table, breakfast, breakfastOpen, teaTable, offered, wasFor, rig, hire, room, headsIn, WAS, PIBBLE };
 })();

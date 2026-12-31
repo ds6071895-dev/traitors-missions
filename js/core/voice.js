@@ -200,7 +200,13 @@ const Voice = (() => {
     }
     if (!remote) hushRemote();
   }
-  const canRemote = () => remote && typeof Party !== 'undefined' && Party.connected
+  /* A rehearsal has no room server to read for it. Given a key in its
+     link it reads for itself (bot-voices.js), and for the bots as well as
+     for her: `reader` is { ready, say(text, speaker, onStart), prefetch, hush }. */
+  let reader = null;
+  function setReader(r) { if (reader && !r) reader.hush(); reader = r || null; }
+  const reading = () => !!(reader && reader.ready);
+  const canRemote = () => reading() || remote && typeof Party !== 'undefined' && Party.connected
     && Party.serverRoom && typeof Party.claudia === 'function';
   const lastSpoke = { at: 0 };
   /* "She has finished" can be lost — a turn cut off, a reconnect — and a
@@ -217,12 +223,14 @@ const Voice = (() => {
   function hushRemote() {
     for (const w of remoteWaits.values()) w.end({ ok: false, hushed: true });
     remoteWaits.clear();
-    if (remotePlaying && typeof Party !== 'undefined' && Party.claudia) Party.claudia({ op: 'hush' });
+    if (reader) reader.hush();
+    else if (remotePlaying && typeof Party !== 'undefined' && Party.claudia) Party.claudia({ op: 'hush' });
     remotePlaying = false;
   }
-  function askRemote(text, start) {
+  function askRemote(text, start, speaker) {
     const line = 'l' + (++remoteLine);
     remotePlaying = true;
+    if (reader) return reader.say(text, speaker, start).then((r) => { if (line === 'l' + remoteLine) remotePlaying = false; return r; });
     return new Promise((resolve) => {
       remoteWaits.set(line, { start, end: (r) => { if (line === 'l' + remoteLine) remotePlaying = false; resolve(r); } });
       Party.claudia({ op: 'say', text, line });
@@ -233,7 +241,9 @@ const Voice = (() => {
      the moment it is asked for. Nothing is played. */
   function prefetch(text) {
     const body = String(text || '').trim();
-    if (!body || !remote || muted || !canRemote()) return;
+    if (!body || muted) return;
+    if (reading()) { reader.prefetch(body); return; }
+    if (!remote || !canRemote()) return;
     Party.claudia({ op: 'prefetch', text: body });
   }
 
@@ -295,7 +305,7 @@ const Voice = (() => {
          still will not come it is held as subtitles for its reading time.
          A robot voice halfway through a night of real voices is worse than a
          line read in silence. */
-      if (claudia && remote && !opts.silent && !muted) {
+      if ((claudia && remote || reading()) && !opts.silent && !muted) {
         if (typeof Music !== 'undefined' && Music.duckAll) Music.duckAll(0.45, 0.6);
         let clock = false, heard = false, begun = false;
         const speaker = opts.speaker === undefined ? 'Claudia' : opts.speaker;
@@ -321,10 +331,18 @@ const Voice = (() => {
             else { begin(false); heard = true; if (clock) done(); }
             return;
           }
-          askRemote(body, () => begin(true)).then((r) => {
+          askRemote(body, () => begin(true), speaker).then((r) => {
             if (t !== token || !live) return;
             if (r.ok) { begin(); heard = true; lastSpoke.at = Date.now(); if (clock) done(); return; }
             if (r.hushed) return;
+            // a rehearsal falls back on the browser's own voice, as one without a key has all along
+            if (reader && (r.final || n >= 1)) {
+              clearTimeout(live.timer);
+              begun = true;
+              show(speaker, body);
+              speakLocal(body, opts, t, done, false, duration);
+              return;
+            }
             console.warn('Claudia line did not come back from the server:', r.message);
             if (n < 3 && !/No (?:Deepgram|voice) key/.test(r.message || '')) setTimeout(() => attempt(n + 1), 400 + n * 700);
             else { begin(false); heard = true; if (clock) done(); }   // silent: the subtitles carry it
@@ -471,7 +489,7 @@ const Voice = (() => {
     wake();
   }
 
-  return { init, unlock, say, prefetch, stop, clear, show, list, setVoice, setMuted, refresh, setRemote, setHostSpeaking,
+  return { init, unlock, say, prefetch, stop, clear, show, list, setVoice, setMuted, refresh, setRemote, setReader, setHostSpeaking,
            get remote() { return remote; },
            /* Whether a line is still running its clock. Not "is the
               synthesiser making a noise" — a muted player and a machine

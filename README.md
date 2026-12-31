@@ -409,7 +409,12 @@ smoke test after deployment.
 ?bots=all&traitor=none      nobody is
 ?bots=finale&target=you     and they all name you
 ?bots=all&claudia=1         the thing the lobby does not mention (js/scenes/claudia-gag.js)
+?bots=all#assemblyai=KEY    Claudia and the bots in AssemblyAI voices, on your own key
 ```
+
+The key is best after the `#`, which browsers never send to a server. It is taken out of the
+address bar once read, kept for that tab only (so a reload still has it) and sent only to
+AssemblyAI. `#assemblyai=off` forgets it. Click the page once: browsers play nothing before that.
 
 Both rehearsal levers — choosing the Traitor and skipping parts — are refused unless the
 call that started the game declared itself a rehearsal, and `Bots` is the only thing that

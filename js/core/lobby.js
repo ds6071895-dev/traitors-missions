@@ -118,6 +118,7 @@ const Lobby = (() => {
       start.disabled = !enough || n > Party.MAX || aiWaiting || Party.reconnecting;
       const opts = el('lobby-opts');
       if (opts) opts.hidden = !Party.isHost;
+      if (typeof Cameo !== 'undefined') Cameo.mount(el('lobby-cameo'));
       paintTask();
       paintCast();
       paintWant();
@@ -304,12 +305,13 @@ const Lobby = (() => {
       line = on ? 'Good. My dignity is restored.' : 'Fine. Let us see you try it on me.';
       if (typeof AudioBus !== 'undefined') AudioBus.play(on ? 'gag-slide' : 'gag-kazoo', on ? { secs: 0.6 } : {});
     }
+    if (typeof Cameo !== 'undefined') { if (pokes) Cameo.cross(pokes); else Cameo.pleased(); }
     if (pokes && typeof AudioBus !== 'undefined') AudioBus.play(pokes > 2 ? 'gag-boing' : 'ui-click');
     c.classList.toggle('cross', pokes > 2);
     c.classList.toggle('game', !pokes && !on && Party.isHost);
     if (line) out.textContent = line;
     c.classList.toggle('says', !!line);
-    pokeRest = setTimeout(() => { pokes = 0; c.classList.remove('says', 'cross', 'game', 'poke'); }, 3200);
+    pokeRest = setTimeout(() => { pokes = 0; c.classList.remove('says', 'cross', 'game', 'poke'); if (typeof Cameo !== 'undefined') Cameo.calm(); }, 3200);
   }
 
   /* How long the day in the castle lasts: the host's to set, never under

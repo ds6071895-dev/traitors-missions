@@ -270,6 +270,11 @@ const FigureClips = (() => {
     smug:    { fidget: 0.4, slump: -0.03, smile: 0.35, brow: 0.0, browIn: 0.0, lids: 0.22, smirk: 0.5 },
     sad:     { fidget: 0.4, slump: 0.08, smile: 0.00, brow: 0.0, browIn: 0.6, lids: 0.25, frown: 0.5 },
     angry:   { fidget: 1.1, slump: -0.02, smile: 0.00, brow: 0.0, browIn: 0.9, lids: 0.15, frown: 0.3 },
+    // Claudia's portrait in the lobby, tap by tap (cameo.js)
+    peeved:  { fidget: 0.4, slump: 0.00, browIn: 0.35, frown: 0.2, lids: 0.30, squint: 0.1 },
+    cross:   { fidget: 0.6, slump: -0.02, browIn: 0.8, frown: 0.5, lids: 0.15, squint: 0.2 },
+    livid:   { fidget: 1.0, slump: 0.00, browIn: 1.2, frown: 0.8, squint: 0.3 },
+    furious: { fidget: 1.4, slump: 0.03, browIn: 1.7, frown: 1.1, squint: 0.4, jaw: 0.3 },
     happy:   { fidget: 0.8, slump: -0.02, smile: 0.7, brow: 0.2, browIn: 0.0, lids: 0.1 },
   };
 

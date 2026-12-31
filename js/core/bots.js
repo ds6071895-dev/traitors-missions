@@ -30,6 +30,9 @@
      ?bots=all&overrule=yes        a bot Wise One overrules its first table
                                    (`no` never; left out, now and then)
 
+     ?bots=all#assemblyai=KEY      real voices, on your own AssemblyAI key
+                                   (bot-voices.js)
+
    Everything else is optional: `seed`, `names`, `pace`. A `#bots=…`
    works as well as a `?bots=…`, because a hash is what survives being
    typed into a phone.
@@ -453,7 +456,8 @@ const Bots = (() => {
 
   /* ---------------- lifecycle ---------------- */
 
-  function start(c) {
+  // `voiceKey` is kept out of `c`, which is printed and may be looked at
+  function start(c, voiceKey) {
     if (running) stop();
     cfg = c;
     rng = U.makeRng(((cfg.seed ^ 0xb07) >>> 0) || 11);
@@ -467,12 +471,17 @@ const Bots = (() => {
 
     AudioBus.resume();
     Voice.unlock();
+    const players = roster(cfg);
+    if (voiceKey && typeof BotVoices !== 'undefined') {
+      BotVoices.start(voiceKey, players, () => { if (running) banner(); });
+      Voice.setReader(BotVoices);
+    }
     Game.enterShow();
     Show.beginParty({
       solo: true,
       host: true,
       seed: cfg.seed,
-      players: roster(cfg),
+      players,
       parts: cfg.parts,
       traitorSeat: cfg.traitorSeat,
       twists: cfg.twists !== false,
@@ -493,6 +502,7 @@ const Bots = (() => {
     clearAll();
     chatKey = null;
     if (offNet) { offNet(); offNet = null; }
+    if (typeof BotVoices !== 'undefined' && Voice.setReader) { Voice.setReader(null); BotVoices.stop(); }
     const b = el('bots-flag');
     if (b) b.remove();
   }
@@ -517,15 +527,19 @@ const Bots = (() => {
             : cfg.traitorSeat < 0 ? 'none' : seatName(cfg.traitorSeat);
     b.textContent = 'bots · ' + (cfg.count || 5) + ' seats · ' + cfg.parts.join(' ')
                   + ' · traitor ' + t + (Number.isInteger(cfg.wise) ? ' · wise ' + seatName(cfg.wise) : '')
-                  + ' · seed ' + cfg.seed;
+                  + ' · seed ' + cfg.seed
+                  + (typeof BotVoices === 'undefined' ? '' : BotVoices.refused ? ' · ' + BotVoices.refused
+                     : BotVoices.ready ? ' · AssemblyAI voices' : '');
   }
 
   /* Read once at boot. */
   function openFromLink() {
     const c = fromLocation();
     if (!c) return false;
+    // read (and taken out of the address bar) before anything is printed
+    const voiceKey = typeof BotVoices !== 'undefined' ? BotVoices.keyFrom(params()) : '';
     console.info('[bots] rehearsal night:', c);
-    start(c);
+    start(c, voiceKey);
     return true;
   }
 
